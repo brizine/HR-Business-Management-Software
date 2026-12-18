@@ -5892,9 +5892,13 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   app restarts on the new version in a few seconds; save what you're in the middle of first). The bottom of the
   **More** tab shows the version and when it was last updated, with **Check for updates**. Now and then a change
   needs a new version from the App Store or Google Play; the office will say when.
+- **Clock** (a tab of its own, beside Today): clock in and out, lunch and breaks, and your hours (see the Time Clock
+  above). After signing in, or opening the app with a saved sign-in, it opens on **Clock** when you're clocked out
+  (or out to lunch) and on **Today** when you're on the clock; clocking in moves you on to Today. Switching into or
+  out of the test company doesn't count as signing in.
 - **Work orders** (Today): yours for the next week with the customer, the address (tap it for directions), gate
   code, pets, the services, tags and notes, **Visit forms** to fill in and sign (tap one), **Add photo** (take one
-  or choose several), and **Arrived**, **Completed** (with notes) and **Skip** (with a reason). **Add photo** first
+  or choose several), and **▶ Start**, **■ Stop** and **Skip** (with a reason). **Add photo** first
   asks what the photo shows: tap **Before**, **After**, **Problem** or **Proof of service** (or none), then **Take
   photo** or **Choose photos**. Under the work order's own tags, **Property tags** lists the tags on the property
   itself (a dog, a locked gate). When the office has put a measurement on the property, **Lawn picture →** under
@@ -5905,24 +5909,44 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   never goes to the customer. Your own notes show under the stop as sent, read, or added to the property's notes.
   **Photos at this property (N) →** opens every photo from the work orders there, newest first, with buttons to
   show just one kind (Problem, Before…); tap a photo to see it full screen with its work order and caption.
-  - **Stop for now (not finished):** after **Arrived**, a job you can't finish (out of product, rain, the customer
-    asked you to come back) can be left to come back to. Tap **Stop for now (not finished)**, say why if you like
+  - **The open stop, things not to miss:** a **WHAT TO TREAT** box lists each service with its part of the lawn:
+    **Entire lawn**, or in red capitals **FRONT LAWN ONLY**, **BACK LAWN ONLY**, **OTHER LAWN AREA ONLY**, a size the
+    company added, or a typed size (and **Trees & Shrubs** or **Bare Ground** when that's what it treats). The work
+    order's notes and the office's notes for the stop are in a **⚠️ WORK ORDER NOTES** box in bold on yellow. The
+    stop's card in **My stops** also says **FRONT LAWN ONLY** (or the like) in red.
+  - **📞 Notice before the visit:** a customer (or property) set to **Text ahead**, **Call ahead** or **Email ahead**
+    has 📞 by their name in **My stops**, and the open stop says **📞 Text ahead before the visit** (or Call or Email)
+    in a blue box. With **On my way** switched on, a text-ahead customer is told by tapping **🚚 On my way**.
+  - **The customer's name** (blue, at the top of the open stop) opens the property: its customer, contacts and
+    history, as on the Customers tab. **🧭 Directions** opens the route in Apple Maps (Google Maps on Android).
+  - **▶ Start** when you begin the job: a **Before you start** pop-up shows the part of the lawn (when it isn't the
+    whole lawn), the work order's notes and the notes for the stop, and **Got it** marks the notes read. Nothing to
+    say (the entire lawn, no notes): no pop-up. Start keeps the time (it's what Arrived used to be).
+  - **■ Stop** when you're done there asks **Is the work order complete?** **Yes, it's complete** finishes it (with
+    notes about the work if you like); **No, stop for now** keeps it on your list as not finished (below).
+  - **🧪 Chemicals** (on a work order that applies chemicals): record what was applied at any point, with the same
+    step as before (areas, products, how applied, amounts), and **Save chemicals**. It's kept on the device (the
+    button then reads **Chemicals ✓ recorded**; tap it to look over or change them) and goes with the stop when you
+    complete it. A chemical work order can't be completed without its chemicals: if they weren't recorded, **Yes,
+    it's complete** opens the chemicals step first.
+  - **Stop for now (not finished):** after **Start**, a job you can't finish (out of product, rain, the customer
+    asked you to come back) can be left to come back to. Tap **■ Stop**, answer **No, stop for now**, say why if you like
     (**Ran out of product; back after lunch**), and tap **Stop for now**. It stays on your list with a **Not
     finished** badge and **Not finished · stopped at 10:40 AM · 25 min done**. When you're back, today or another
     day, open it and tap **Start again**: the time counts again from then, and the time it stood stopped is never
-    counted. Then **Completed** as usual (or **Skip** if it won't be finished). A stopped job doesn't become the
-    next stop; the next one on your route does. It works with no signal too, like Arrived and Completed.
+    counted. Then **■ Stop** → **Yes, it's complete** as usual (or **Skip** if it won't be finished). A stopped job
+    doesn't become the next stop; the next one on your route does. It works with no signal too, like Start and Stop.
   - **No signal?** A photo you add is saved on the phone first. With a signal it goes up straight away; with
     none, the app says so and the stop shows **📤 2 photos on this phone, waiting for a signal**. They go up by
     themselves when Crewdesk is open with a signal: when you come back to the app, once a minute while it's
     open, or when you tap that line. They don't go up while the app is closed, so open it once you're back in
     range. If the office's server won't take a photo (the work order was deleted, or already has 40), the stop
     says why, with **Try again** and **Remove**.
-  - **Work without signal:** **Arrived**, **Completed** (with its notes and the chemicals step), **Skip**, a **Note
+  - **Work without signal:** **Start**, completing (with its notes and chemicals), **Skip**, a **Note
     for the office**, **Stop for now** and **Start again**, and **visit forms** (with their photos) work with no
     signal too. Each is saved on the phone and
-    the stop changes straight away (Arrived puts it on site, Completed or Skip finishes it), with **⏳ Waiting to send:
-    Arrived, Completed** on it. They go by themselves in the order you tapped them, the same way photos do, and are
+    the stop changes straight away (Start puts it on site, completing or Skip finishes it), with **⏳ Waiting to send:
+    Started, Completed** on it. Chemicals recorded with **🧪 Chemicals** stay on the device until the stop is completed. They go by themselves in the order you tapped them, the same way photos do, and are
     recorded at the time you tapped them, not when they arrive, so arrival times, the chemical record and the
     weather are right. A form's photos go first, then the form, then Completed. The day's stops are kept on the phone
     as well: opening Today with no signal shows them as they were last loaded, with **No signal: your stops as they
@@ -5932,8 +5956,9 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
     yours arrived, the stop says **Not sent: Completed. This work order is already completed**, with **Try again** and
     **Remove**; tell the office what you did there. **On my way** still needs a signal, because it tells the customer
     straight away. When the office has
-  switched it on, each of today's stops also has **On my way**: tap it as you set off and the customer is told you're
-  on the way; a box says who was told (or that they prefer a call, with the number). Completing a chemical
+  switched it on (Resources → Automations → **On my way (Crewdesk)**, switched off until you turn it on), each of
+  today's stops also has **🚚 On my way**: tap it as you set off, confirm, and the customer is told you're on the
+  way with the ready-made text (or email); a box says who was told (or that they prefer a call, with the number). Completing a chemical
   work order asks what was applied; each product there has a **📄 Label** link when its label is on file.
 - **Product labels** (the **📄 Product labels** button on the Spray Mix tab): every product's label, to search and
   open before mixing or applying. See [Product Labels](#product-labels).
@@ -5951,43 +5976,9 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   emails yet**: type a name or email in the box, tap the customer, and **File them**. They go on that customer's
   timeline, and later emails from the address go to them too. Attachments, the Trash and new emails are on the
   website. On a landscape tablet the conversation opens beside the list.
-- **Office** (a tab for Customers & billing managers; nobody else sees it): the day by crew, as on the dispatch
-  board. The arrows go to the day before or after, with **Back to today**; the top line counts the day's stops, done,
-  on site, not finished, to go and skipped. Each crew (or, for stops with no crew, the person they're given to) has
-  its stops in route order with when they're due or arrived and a badge: open, in progress, **not finished**
-  (stopped for now), completed or skipped. Tap a stop for what you can do with it: **Open the property**, **Move to
-  another day** (pick a day in the next two weeks; it keeps its crew and comes off its route; one on site or stopped
-  for now goes back to not started, keeping the time worked), **Give it to…** (a crew, which brings its people, or
-  one person; it comes off its route) and **Back to the waiting list** (it asks first). None of these tells the
-  customer. A finished stop stays on its day. **Route in Maps** opens the stops still to do as directions in Google
-  Maps (up to ten). **Open the dispatch map on the website** opens the board's map in the phone's browser (sign in
-  there once).
-  - **↕ Change the order** (under a crew's stops, when it has two or more): each stop gets **↑** and **↓**; move them
-    and tap **Save this order**, and that is the crew's route for the day, the same as dragging them on the dispatch
-    board (the planned arrival times follow it). **Shortest drive** asks first, then orders the stops that haven't
-    started to keep the drive shortest, as **Optimize** does on the board (locked stops keep their place). **Cancel**
-    leaves the order as it was. Nobody is told; the crew sees the new order on **Today**. Only a crew's day has a
-    route, so stops given to one person, or to nobody yet, are listed by time; give them to a crew first to order
-    them. Start and end points, time windows and curbside arrival are set on the board.
-
-  At the top:
-  - **Waiting list**: what's waiting to be scheduled with its service, time, price, address and map code, how long
-    it's waited and when it's due (overdue ones outlined in red), with a search. **Include ones not released yet**
-    adds those whose earliest date is still ahead (marked "released Dec 15"). Tap work orders to tick them, then in
-    **Schedule N ticked** pick a day in the next three weeks and, if you like, a crew, and tap **Schedule on …**. One
-    that isn't due yet (its earliest date, or too soon after the last service) asks why you're scheduling it early.
-    **Tell the customers it's scheduled** sends each a text or email the way they asked; it starts off. **Open the
-    property →** under each opens it. Filters, the map and bulk texts are on the website.
-  - **Close Out Day**: the day's numbers (scheduled, completed and their value, not done, skipped, times to check,
-    not on an invoice yet), with the not done (a stopped one says why), completed (time on site against budgeted,
-    and any odd times) and skipped lists. Tap one that's not done for the same actions as on the Office tab (move
-    it, give it to someone, back to the waiting list), plus **Correct times** for one on site. Tap a completed one
-    for **Correct times**: type when they arrived and completed it (9:40 AM) on that day, say why if you like, and
-    **Save the times** (a finish on another day is corrected on the website). **Close the day** closes it once nothing
-    is left not done. Making invoices is on the website.
-  - **KPIs**: the KPI Cockpit's tiles for the last 30 days (close ratio, time to close, lead response, time to get
-    paid, labor efficiency, attrition, what's scheduled today, tomorrow and this week, booked out, customer value,
-    service area). Charts, filters and lists are on the website.
+- **Office** (a tab on a tablet's side menu, for Customers & billing managers): opens Crewdesk's website in the
+  browser (Safari on an iPad), which does everything the office does on a tablet. Sign in there once; the browser
+  keeps you signed in. On a phone it's **More → 🖥️ Open Crewdesk in the browser**.
 - **To-dos** (More → Tasks): yours for the next week with the category and repeat, the customer, the address (tap
   it for directions), gate code and notes; **Start work** / **Stop work** (time tracking), **Done**, **Add photo**
   and **Note for office** (a note for the dispatcher). **Quick add** makes one for yourself for today or tomorrow.
