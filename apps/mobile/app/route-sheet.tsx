@@ -23,6 +23,8 @@ function openMap(address: string, lat?: number | null, lng?: number | null) {
   const q = lat != null && lng != null ? `${lat},${lng}` : encodeURIComponent(address);
   Linking.openURL(Platform.OS === "ios" ? `http://maps.apple.com/?q=${q}` : `geo:0,0?q=${q}`).catch(() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${q}`));
 }
+/** The work order's own notes and the notes for the tech (the rest are the property's: access, gate code, pets). */
+const onOrder = (n: { label: string }) => n.label === "Work order" || n.label === "For the tech";
 const call = (phone: string) => Linking.openURL(`tel:${phone.replace(/[^\d+]/g, "")}`).catch(() => {});
 
 /**
@@ -76,8 +78,17 @@ export default function RouteSheetScreen() {
                 {sv.notes ? <Txt muted>{sv.notes}</Txt> : null}
               </View>
             ))}
-            {s.notes.length ? <Divider /> : null}
-            {s.notes.map((n, i) => (
+            {/* The work order's notes and the notes for the tech: bold on a highlighter yellow, as on the open stop. */}
+            {s.notes.some(onOrder) ? (
+              <View style={{ gap: 6, padding: 10, borderRadius: 8, backgroundColor: "#fde047", borderWidth: 2, borderColor: "#ca8a04", marginTop: 4 }} accessibilityLabel="Work order notes">
+                <Txt style={{ fontWeight: "800", fontSize: 13, letterSpacing: 1, color: "#422006" }}>⚠️ WORK ORDER NOTES</Txt>
+                {s.notes.filter(onOrder).map((n, i) => (
+                  <Txt key={`${n.label}-${i}`} style={{ fontWeight: "800", fontSize: 16, color: "#1c1917" }}>{n.text}</Txt>
+                ))}
+              </View>
+            ) : null}
+            {s.notes.some((n) => !onOrder(n)) ? <Divider /> : null}
+            {s.notes.filter((n) => !onOrder(n)).map((n, i) => (
               <Txt key={`${n.label}-${i}`}><Txt style={{ fontWeight: "700" }}>{n.label}: </Txt>{n.text}</Txt>
             ))}
           </View>

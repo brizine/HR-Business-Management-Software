@@ -35,10 +35,10 @@ const FIELD = [
   "/visit-forms", "/chemical-records", "/field", "/property-photos",
 ];
 /**
- * Looked at, not changed: your hours on the Time Clock, the schedule's time off and balances, the Tasks list's pay periods and
+ * Looked at, not changed: the weather in the top bar, your hours on the Time Clock, the schedule's time off and balances, the Tasks list's pay periods and
  * onboarding steps. (Changing or approving timesheets asks first.)
  */
-const FIELD_READS = ["/time/entries", "/time/who-is-in", "/pay-periods", "/onboarding/tasks", "/onboarding/assigned", "/pto/calendar", "/pto/requests", "/pto/balances"];
+const FIELD_READS = ["/company/forecast", "/time/entries", "/time/who-is-in", "/pay-periods", "/onboarding/tasks", "/onboarding/assigned", "/pto/calendar", "/pto/requests", "/pto/balances"];
 
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 

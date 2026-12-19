@@ -121,3 +121,30 @@ describe("sample route", () => {
     expect((await call("DELETE", "/auth/test-company/sample-route", T.testOwner)).body).toMatchObject({ removed: 0, kept: 1 });
   });
 });
+
+describe("sample stops and chemicals", () => {
+  it("use the first service with chemicals attached, and the stop's Chemicals step brings them in and names the service", async () => {
+    // A plain service first in the Price List, then a chemical one with a product attached.
+    const methods = (await call("GET", "/chemical-tracking/methods", T.testOwner)).body as { id: string; galPer1000: number | null }[];
+    const truck = methods.find((m) => m.galPer1000 != null)!.id;
+    const pre = (await call("POST", "/products", T.testOwner, { name: "Sample Pre-Emergent", productType: "herbicide", epaRegNo: "0000-1", useUnit: "ounces liquid", rates: [{ name: "Truck", amountPer1000: 0.6, applicationMethodId: truck }] })).body;
+    await call("POST", "/service-types", T.testOwner, { name: "Aeration (sample)", pricing: "flat", priceCents: 9000, incomeAccountCode: "4000" });
+    const round = (await call("POST", "/service-types", T.testOwner, { name: "Round 1 (sample)", pricing: "flat", priceCents: 6500, incomeAccountCode: "4000", chemical: true })).body.id;
+    await call("PUT", `/chemical-tracking/services/${round}/products`, T.testOwner, { products: [{ productId: pre.id, productRateId: pre.rates[0].id }] });
+
+    await call("DELETE", "/auth/test-company/sample-route", T.testOwner);
+    expect((await call("POST", "/auth/test-company/sample-route", T.testOwner)).status).toBe(200);
+    const stop = (await myStops(T.testOwner)).find((v) => v.status === "open")!;
+    expect(stop.chemical).toBe(true);
+    const chem = (await call("GET", `/visits/${stop.id}/chemicals`, T.testOwner)).body;
+    expect(chem.items.map((i: any) => i.productName)).toEqual(["Sample Pre-Emergent"]);
+    expect(chem.services).toEqual([{ name: "Round 1 (sample)", attached: 1 }]);
+    expect(chem.products.map((p: any) => p.name)).toContain("Sample Pre-Emergent");
+
+    // Nothing attached: the step says which service it looked at.
+    await call("PUT", `/chemical-tracking/services/${round}/products`, T.testOwner, { products: [] });
+    const bare = (await call("GET", `/visits/${stop.id}/chemicals`, T.testOwner)).body;
+    expect(bare.items).toEqual([]);
+    expect(bare.services).toEqual([{ name: "Round 1 (sample)", attached: 0 }]);
+  });
+});

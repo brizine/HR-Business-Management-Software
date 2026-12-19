@@ -9,6 +9,7 @@ import { CompanyLogo } from "@/components/company-logo";
 import { useAuth } from "@/lib/auth";
 import { UpdateButton } from "@/lib/updates";
 import { ClockChip } from "@/components/clock-chip";
+import { WeatherButton } from "@/components/weather-button";
 import { useTaskCount } from "@/lib/task-count";
 import { land } from "@/lib/landing";
 import { WEB_URL } from "@/lib/api";
@@ -81,16 +82,18 @@ function EmailsIcon() {
 export default function TabsLayout() {
   const t = useTheme();
   const { me, can } = useAuth();
-  // The bar at the top shows the company logo; the name only when there's no logo (they overlapped).
-  const headerTitle = me?.company.hasLogo ? "" : me?.company.name ?? "";
+  // The bar at the top shows the company logo; the name only when there's no logo (they overlapped), and not on a
+  // phone, where the weather, clock and icons take the width.
+  const { width } = useWindowDimensions();
+  const headerTitle = me?.company.hasLogo || width < 500 ? "" : me?.company.name ?? "";
   const tasks = useTaskCount();
   const office = !!me && can("manager", "customers");
   // Wide screens (tablets): the tabs become a rail down the left side.
-  const rail = useWindowDimensions().width >= 768;
+  const rail = width >= 768;
   // Just signed in: clocked out opens the Time Clock, on the clock stays on Today.
   useEffect(() => { if (me) land(); }, [me?.user.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarPosition: rail ? "left" : "bottom", tabBarVariant: rail ? "material" : "uikit", tabBarStyle: rail ? { backgroundColor: t.surface, width: 96, paddingTop: 8 } : { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: rail ? { paddingVertical: 6, alignItems: "center" } : { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><ClockChip /><EmailsIcon /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: 16, flexDirection: "row", alignItems: "center", gap: 8 }}><CompanyLogo /><TestMark /></View> }}>
+    <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarPosition: rail ? "left" : "bottom", tabBarVariant: rail ? "material" : "uikit", tabBarStyle: rail ? { backgroundColor: t.surface, width: 96, paddingTop: 8 } : { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: rail ? { paddingVertical: 6, alignItems: "center" } : { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><WeatherButton /><ClockChip /><EmailsIcon /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: 16, flexDirection: "row", alignItems: "center", gap: 8 }}><CompanyLogo /><TestMark /></View> }}>
       <Tabs.Screen name="index" options={{ title: "Today", tabBarIcon: icon("📋") }} />
       {/* Everyone clocks in and out, so the Time Clock has its own tab (and the app opens on it when you're clocked out). */}
       <Tabs.Screen name="clock" options={{ title: "Clock", tabBarIcon: icon("⏱️") }} />

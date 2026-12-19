@@ -95,7 +95,7 @@ export async function chemicalOptions(visitId: string, companyId: string) {
   const day = v?.date ?? (await companyToday(companyId));
   const [prop] = v?.propertyId ? await db.select({ lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, custom: properties.custom }).from(properties).where(eq(properties.id, v.propertyId)) : [];
   // Each line's own area: the whole lawn, or the front, back or typed size set on it.
-  const lines = (await db.select({ serviceTypeId: visitLines.serviceTypeId, chemical: serviceTypes.chemical, site: serviceTypes.applicationSite, serviceArea: serviceTypes.treatedArea, lawnArea: visitLines.lawnArea, lawnAreaSqFt: visitLines.lawnAreaSqFt, treatedArea: visitLines.treatedArea })
+  const lines = (await db.select({ serviceTypeId: visitLines.serviceTypeId, serviceName: serviceTypes.name, chemical: serviceTypes.chemical, site: serviceTypes.applicationSite, serviceArea: serviceTypes.treatedArea, lawnArea: visitLines.lawnArea, lawnAreaSqFt: visitLines.lawnAreaSqFt, treatedArea: visitLines.treatedArea })
     .from(visitLines).leftJoin(serviceTypes, eq(serviceTypes.id, visitLines.serviceTypeId)).where(eq(visitLines.visitId, visitId)).orderBy(asc(visitLines.sortOrder)))
     .map((l) => ({ ...l, area: lineSqFt(l, prop) }));
   const serviceIds = [...new Set(lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x))];
@@ -152,7 +152,14 @@ export async function chemicalOptions(visitId: string, companyId: string) {
   })).filter((m) => m.items.length);
   // Each treated area makes its own record: its size and site (the first is also given alone, for older phone apps).
   const areas = chemicalAreas(lines, byService, prop?.lawnSqFt ?? null);
+  // The work order's services and how many products and mixes each brings today, so the tech is told plainly when a
+  // service has nothing attached in the Price List (a mix counts once).
+  const services = serviceIds.map((id) => ({
+    name: lines.find((l) => l.serviceTypeId === id)?.serviceName ?? "Service",
+    attached: new Set((byService.get(id) ?? []).filter((p) => p.applies).map((p) => (p.mixId ? `mix:${p.mixId}` : `product:${p.productId}`))).size,
+  }));
   return {
+    services,
     mixes: mixList,
     chemical: lines.some((l) => l.chemical) || items.length > 0,
     areas,

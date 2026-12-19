@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Alert, Platform, Pressable, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from "react-native";
 import {
   TREATED_AREAS, TREATED_AREA_LABELS, amountInSpray, amountOn, checkApplied, fmtGallons, fmtStepAmount, fmtStepRate, formatRateAmount,
   methodsFor, perGallonOf, sprayFor, type TreatedArea,
 } from "@crewdesk/shared";
+import { useAuth } from "@/lib/auth";
 import { openLabel } from "@/lib/labels";
 import { Chips } from "./chips";
 import { Button, Divider, Input, Row, Txt, useTheme } from "./ui";
@@ -25,6 +26,8 @@ export interface ChemicalOptions {
   products: { id: string; name: string; unit: string; ratePer1000: number | null; defaultMethodId: string | null; byMethod: Record<string, number | null>; labelId?: string | null; applied?: "spray" | "dry"; labelMaxPer1000?: number | null }[];
   /** Products that go in one tank together: added in one tap. */
   mixes?: { id: string; name: string; notes: string | null; methodId: string | null; items: { productId: string; ratePer1000: number }[] }[];
+  /** The work order's services and how many products and mixes each brings today (older servers leave it out). */
+  services?: { name: string; attached: number }[];
 }
 /** base: the rate it started at (the service's, the mix's), which it goes back to when it leaves a method with its own rate. spray: gallons of spray, as shown or typed. */
 interface Item { productId: string; name: string; unit: string; used: boolean; methodId: string; rate: string; base: number; amount: string; spray: string; edited: boolean; mixName: string | null; treatedArea: TreatedArea; allMethods: boolean }
@@ -68,7 +71,6 @@ export function ChemicalsStep({ options, busy, onSave, onCancel, saveLabel = "Ma
   ]));
   const sizeOf = (k: TreatedArea) => areas[k]?.size ?? "";
   const [notes, setNotes] = useState("");
-  const [search, setSearch] = useState("");
   const product = (id: string) => options.products.find((x) => x.id === id);
   const galOf = (methodId: string) => options.methods.find((m) => m.id === methodId)?.galPer1000 ?? null;
   /** An item with its amount (and the gallons of spray that carried it) worked out from its rate and area. */
@@ -126,7 +128,6 @@ export function ChemicalsStep({ options, busy, onSave, onCancel, saveLabel = "Ma
     const methodId = p.defaultMethodId ?? options.methods[0]?.id ?? "";
     const rate = p.byMethod?.[methodId] ?? p.ratePer1000 ?? 0;
     setItems((list) => [...list, make({ productId: id, name: p.name, unit: p.unit, methodId, rate, mixName: null, treatedArea: first }, sizeOf(first))]);
-    setSearch("");
   };
   /** A whole mix in one tap: each product at the mix's rate, applied the mix's way (a product already listed takes the mix's). */
   const addMix = (id: string) => {
@@ -147,9 +148,19 @@ export function ChemicalsStep({ options, busy, onSave, onCancel, saveLabel = "Ma
   };
   const setMixUsed = (mixName: string, used: boolean) => setItems((list) => list.map((x) => (x.mixName === mixName ? { ...x, used } : x)));
   const removeMix = (mixName: string) => setItems((list) => list.filter((x) => x.mixName !== mixName));
-  const matches = search.trim().length >= 2
-    ? options.products.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()) && !items.some((i) => i.productId === p.id)).slice(0, 6)
-    : [];
+  // What the two menus offer: every active product and mix, with the ones already here marked.
+  const productChoices: PickOption[] = options.products.map((p) => ({
+    id: p.id, name: p.name, added: items.some((i) => i.productId === p.id && !i.mixName),
+    detail: p.ratePer1000 != null ? `${fmtStepRate(p.ratePer1000)} ${short(p.unit)} per 1,000 sq ft` : short(p.unit),
+  }));
+  const mixChoices: PickOption[] = (options.mixes ?? []).map((m) => ({
+    id: m.id, name: m.name, added: items.some((i) => i.mixName === m.name),
+    detail: m.items.map((i) => product(i.productId)?.name).filter(Boolean).join(", "),
+  }));
+  const isTest = !!useAuth().me?.company.isTest;
+  // Nothing came in from the work order's services: say which services were looked at, and where products are attached.
+  const nothingAttached = !initial?.items.length && !options.items.length;
+  const serviceNames = (options.services ?? []).map((x) => x.name);
   const bad = items.some((i) => i.used && (!i.methodId || !Number.isFinite(num(i.amount)) || !Number.isFinite(num(i.rate))));
   const mixNames = [...new Set(items.filter((i) => i.mixName).map((i) => i.mixName!))];
   // The areas with something on them (or the work order's own, when nothing's used yet), in the usual order.
@@ -239,6 +250,14 @@ export function ChemicalsStep({ options, busy, onSave, onCancel, saveLabel = "Ma
           </Row>
         </View>
       ))}
+      {nothingAttached ? (
+        <View style={{ gap: 4, padding: 10, borderRadius: 8, backgroundColor: t.warnBg, borderWidth: 1, borderColor: t.warn }}>
+          <Txt style={{ fontWeight: "700", color: t.warn }}>
+            {serviceNames.length ? `Nothing is attached to ${serviceNames.join(", ")} in ${isTest ? "the test company's" : "the"} Price List.` : "No products came in from this work order's services."}
+          </Txt>
+          <Txt style={{ fontSize: 13 }}>Use Add a product or Add a mix below for what you applied. The office attaches a service's products and mixes on the website: Chemical Tracking → Services.</Txt>
+        </View>
+      ) : null}
       {items.map((it, n) => (it.mixName ? null : productRow(it, n)))}
       {mixNames.map((mixName) => {
         const used = items.some((i) => i.mixName === mixName && i.used);
@@ -262,24 +281,17 @@ export function ChemicalsStep({ options, busy, onSave, onCancel, saveLabel = "Ma
           </View>
         );
       })}
-      {(options.mixes?.length ?? 0) > 0 ? (
-        <View style={{ gap: 4 }}>
-          <Divider />
-          <Txt style={{ fontWeight: "600" }}>Add a mix</Txt>
-          {options.mixes!.filter((m) => !mixNames.includes(m.name)).map((m) => (
-            <Pressable key={m.id} onPress={() => addMix(m.id)} accessibilityRole="button" accessibilityLabel={`Add the ${m.name} mix`} style={{ paddingVertical: 8 }}>
-              <Txt style={{ color: t.primary }}>+ {m.name} <Txt muted>({m.items.length} product{m.items.length === 1 ? "" : "s"})</Txt></Txt>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
       <Divider />
-      <Input label="Add a product" value={search} onChangeText={setSearch} placeholder="Type a product name" />
-      {matches.map((p) => (
-        <Pressable key={p.id} onPress={() => add(p.id)} accessibilityRole="button" accessibilityLabel={`Add ${p.name}`} style={{ paddingVertical: 8 }}>
-          <Txt style={{ color: t.primary }}>+ {p.name}</Txt>
-        </Pressable>
-      ))}
+      <Row style={{ alignItems: "flex-start" }}>
+        <View style={{ flex: 1 }}>
+          <PickMenu label="Add a product" options={productChoices} onPick={add}
+            empty={`${isTest ? "The test company" : "This company"} has no products yet. The office adds them on the website: Chemical Tracking → Products.`} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <PickMenu label="Add a mix" options={mixChoices} onPick={addMix}
+            empty={`${isTest ? "The test company" : "This company"} has no mixes yet. The office makes them on the website: Chemical Tracking → Mixes.`} />
+        </View>
+      </Row>
       {askNotes ? <Input label="Notes about the work (optional)" value={notes} onChangeText={setNotes} multiline placeholder="Applied round 3; gate was open" /> : null}
       {overList.length ? <Txt style={{ color: t.bad, fontWeight: "600" }}>Over the label max: {overList.map((i) => i.name).join(", ")}. You'll be asked before it's saved.</Txt> : null}
       <Row>
@@ -288,5 +300,54 @@ export function ChemicalsStep({ options, busy, onSave, onCancel, saveLabel = "Ma
       </Row>
       {bad ? <Txt muted>Pick how each product was applied and enter its rate and amount.</Txt> : null}
     </View>
+  );
+}
+
+type PickOption = { id: string; name: string; detail?: string; added?: boolean };
+
+/**
+ * A menu for adding to the step: looks like a drop-down, and opens a list of every choice with a box to type the
+ * name in (it narrows as you type, names starting with what's typed first). Tap one to add it; one already here is
+ * marked. The list opens near the top of the screen so the keyboard doesn't cover it.
+ */
+function PickMenu({ label, options, onPick, empty }: { label: string; options: PickOption[]; onPick: (id: string) => void; empty: string }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const words = q.trim().toLowerCase();
+  const shown = options
+    .filter((o) => !words || o.name.toLowerCase().includes(words))
+    .sort((a, b) => Number(!a.name.toLowerCase().startsWith(words)) - Number(!b.name.toLowerCase().startsWith(words)) || a.name.localeCompare(b.name));
+  return (
+    <>
+      <Pressable onPress={() => { setQ(""); setOpen(true); }} accessibilityRole="button" accessibilityLabel={label}
+        style={{ flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1.5, borderColor: t.text, borderRadius: 10, paddingHorizontal: 12, minHeight: 46, backgroundColor: t.surface }}>
+        <Txt style={{ flex: 1, fontWeight: "600" }} numberOfLines={1}>＋ {label}</Txt>
+        <Txt muted>▾</Txt>
+      </Pressable>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)} supportedOrientations={["portrait", "landscape"]}>
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)", padding: 16, paddingTop: 56 }}>
+          <View style={{ width: "100%", maxWidth: 520, alignSelf: "center", flexShrink: 1, backgroundColor: t.surface, borderRadius: 14, borderWidth: 1, borderColor: t.border, padding: 14, gap: 8 }}
+            accessibilityLabel={label}>
+            <Txt style={{ fontWeight: "700", fontSize: 17 }}>{label}</Txt>
+            {options.length ? (
+              <Input label="Type the name" value={q} onChangeText={setQ} placeholder="Start typing…" autoFocus autoCorrect={false} autoCapitalize="none" returnKeyType="done"
+                onSubmitEditing={() => { const first = shown.find((o) => !o.added); if (words && first) { onPick(first.id); setOpen(false); } }} />
+            ) : null}
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }}>
+              {!options.length ? <Txt muted>{empty}</Txt> : !shown.length ? <Txt muted>Nothing matches "{q.trim()}".</Txt> : shown.map((o) => (
+                <Pressable key={o.id} disabled={o.added} onPress={() => { onPick(o.id); setOpen(false); }} accessibilityRole="button"
+                  accessibilityLabel={o.added ? `${o.name}, already added` : `Add ${o.name}`} accessibilityState={{ disabled: !!o.added }}
+                  style={({ pressed }) => ({ paddingVertical: 10, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: t.border, opacity: o.added ? 0.5 : 1, backgroundColor: pressed ? t.bg : "transparent" })}>
+                  <Txt style={{ fontWeight: "600" }}>{o.name}{o.added ? <Txt muted>  ✓ added</Txt> : null}</Txt>
+                  {o.detail ? <Txt muted style={{ fontSize: 13 }}>{o.detail}</Txt> : null}
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Button title="Cancel" kind="secondary" onPress={() => setOpen(false)} />
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </>
   );
 }

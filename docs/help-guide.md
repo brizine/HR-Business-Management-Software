@@ -3852,7 +3852,10 @@ A separate company, named after yours with "(Test)", for trying things out witho
 - **Today's route:** in the test company, **Fill today's route** (More in the phone app, or the yellow **TEST** badge on
   the website) puts up to 10 stops at the sample customers on today, in driving order, on a truck called **Sample
   truck** with you on it. They're on Today in the app (with the map on version 1.2.0) and on the dispatch board,
-  priced with the test company's first service (a sample "Lawn treatment" is added if it has none). Try the stop
+  priced with the test company's first service that has products or a mix attached in its Price List (else its first
+  chemical service, else its first service; a sample "Lawn treatment" is added if it has none), so the stops'
+  **🧪 Chemicals** bring those in. The test company has its own Price List, products and mixes, apart from your real
+  company's: add them there to try the chemicals step. Try the stop
   buttons, photos and the route sheet as a tech would. **Fill today's route** again starts the day over, and **Clear
   it** takes the stops away; a stop you've started (on the way, arrived, stopped for now, completed or skipped) is
   left as it is. It only works in the test company, so the real schedule is never touched.
@@ -3975,8 +3978,9 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
     the door** in place of Paper. That's only when the bill printed matches the invoice: if the work changed after
     printing (a service added on site), the invoice page says so, and it's mailed as before.
 - **Before heading out (phone app):** **My work orders → My route sheet** shows the same sheet for **Today** or
-  **Tomorrow**, so a tech can read every stop's notes before the day starts. Tap an address for directions, or a
-  phone number to call.
+  **Tomorrow**, so a tech can read every stop's notes before the day starts. The work order's notes and the notes for
+  the tech stand out under **⚠️ WORK ORDER NOTES**, bold on highlighter yellow, as on the open stop; the property's
+  access, gate code, pets and notes follow. Tap an address for directions, or a phone number to call.
 - **Photos & documents** (like Homeworks'): on a work order, drop files on the box or **Add** them: photos (JPG,
   PNG, HEIC, WebP, GIF), PDFs and short videos (MP4, MOV), up to 25 MB each and 40 per work order. Big photos are
   shrunk before they're sent. Click one to see it full size (← → to page through), add a **caption** (Before,
@@ -4892,7 +4896,14 @@ Crewdesk takes the rate either way and shows techs per 1,000 sq ft.
    gallons differ from the rate, it says what that works out to per 1,000 sq ft.
 5. A rate (or what the amount works out to) **over the label max** shows in red, and **Mark completed** asks before
    saving it. The record keeps what was really applied.
-6. **Add a mix** or **Add a product** for anything else, then **Mark completed**.
+6. **Add a product** or **Add a mix** for anything else, then **Mark completed**. In the phone app both are menus side
+   by side: tap one for the list of every product (with its usual rate) or every mix (with its products), type part
+   of the name to narrow it, and tap one to add it. One already on the step is marked **✓ added**. A mix comes in
+   whole, each product at the mix's rate and applied the mix's way. With nothing in the company's list yet, the menu
+   says so and where the office adds them (Chemical Tracking → Products or Mixes).
+7. **Nothing came in?** When the work order's services have no products or mixes attached for its day, the step says
+   so in yellow and names the services it looked at ("Nothing is attached to Round 1 in the Price List"). The office
+   attaches them on the website: **Chemical Tracking → Services**. Until then, add what was applied with the menus.
 
 ## Weather
 
@@ -5795,6 +5806,12 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   to open it; **▾ Close** folds it again. Everyone riding a truck that day (its people on the Trucks & Crews page, or
   the day's people when the truck was changed for the day) also sees every stop on that truck, even ones they're not
   on, and can work them. The top of the list says which truck you ride today, its vehicle and who's with you.
+- **Weather** (top bar, on every tab, as on the website): the hour's weather and temperature at the business
+  address, with a red dot when the National Weather Service has a warning out. Tap it for the forecast: warnings, now
+  (wind, chance of rain, humidity), the next 12 hours, the days ahead (tap a day for the Weather Service's words), and
+  links to its 7-day forecast, hourly graph and radar, and the company's own weather sites (Settings → Company Info).
+  It works on a truck tablet opened with a PIN too. On a phone the company name leaves the top bar to make room (the
+  logo stays).
 - **Clock status** (top bar, on every tab): **Clocked in** with your hours today (green), **On lunch** or **On
   break** with how long (amber, red once past the usual length), or **Clocked out**. Tap it for the **Time
   Clock**: **Clock in**; **Lunch**, **Break** or **Clock out**; **End break**; **Back from lunch** or **Done for

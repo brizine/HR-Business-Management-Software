@@ -150,3 +150,20 @@ export function windText(r: { windMph: number | null; windDeg?: number | null; g
   const dir = compass(r.windDeg);
   return `${r.windMph} mph${dir ? ` ${dir}` : ""}${r.gustMph ? `, gusts ${r.gustMph}` : ""}`;
 }
+
+/** A day of the forecast with the night after it (the forecast box, website and phone app). */
+export type ForecastDay = { name: string; icon: ForecastIcon; hi: number | null; lo: number | null; short: string; wind: string; rain: number | null; detail: string };
+/** The forecast a day to a line: each day with the night after it. */
+export function forecastDays(periods: ForecastPeriod[]): ForecastDay[] {
+  const rows: ForecastDay[] = [];
+  const most = (a: number | null, b: number | null) => (a == null ? b : b == null ? a : Math.max(a, b));
+  for (let i = 0; i < periods.length; i++) {
+    const p = periods[i], n = periods[i + 1];
+    const wind = `${p.windDir} ${p.wind}`.trim();
+    if (p.day && n && !n.day) {
+      rows.push({ name: p.name, icon: p.icon, hi: p.tempF, lo: n.tempF, short: p.short, wind, rain: most(p.rainPct, n.rainPct), detail: `${p.detail} ${n.name}: ${n.detail}`.trim() });
+      i++;
+    } else rows.push({ name: p.name, icon: p.icon, hi: p.day ? p.tempF : null, lo: p.day ? null : p.tempF, short: p.short, wind, rain: p.rainPct, detail: p.detail });
+  }
+  return rows.slice(0, 8);
+}

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { statusWord, type Forecast, type ForecastIcon, type ForecastPeriod, type WeatherLink } from "@crewdesk/shared";
+import { forecastDays, statusWord, type Forecast, type ForecastIcon, type WeatherLink } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { Icon } from "@/components/icons";
@@ -46,22 +46,6 @@ const untilLabel = (iso: string | null) => {
   const sameDay = d.toDateString() === new Date().toDateString();
   return ` until ${d.toLocaleString([], sameDay ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", hour: "numeric", minute: "2-digit" })}`;
 };
-
-type DayRow = { name: string; icon: ForecastIcon; hi: number | null; lo: number | null; short: string; wind: string; rain: number | null; detail: string };
-/** The forecast a day to a line: each day with the night after it. */
-export function forecastDays(periods: ForecastPeriod[]): DayRow[] {
-  const rows: DayRow[] = [];
-  const most = (a: number | null, b: number | null) => (a == null ? b : b == null ? a : Math.max(a, b));
-  for (let i = 0; i < periods.length; i++) {
-    const p = periods[i], n = periods[i + 1];
-    const wind = `${p.windDir} ${p.wind}`.trim();
-    if (p.day && n && !n.day) {
-      rows.push({ name: p.name, icon: p.icon, hi: p.tempF, lo: n.tempF, short: p.short, wind, rain: most(p.rainPct, n.rainPct), detail: `${p.detail} ${n.name}: ${n.detail}`.trim() });
-      i++;
-    } else rows.push({ name: p.name, icon: p.icon, hi: p.day ? p.tempF : null, lo: p.day ? null : p.tempF, short: p.short, wind, rain: p.rainPct, detail: p.detail });
-  }
-  return rows.slice(0, 8);
-}
 
 /**
  * The weather icon, left of the search box: the hour's weather at the business address, and a box
