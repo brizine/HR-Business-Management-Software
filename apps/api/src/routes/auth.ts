@@ -325,6 +325,14 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Owners and admins, and managers in Customers & billing, can go into the test company. */
   const canUseTest = (req: FastifyRequest) => hasRole(req.user.role, "admin") || hasRole(roleIn(req, "customers"), "manager");
 
+  /** In the test company: the person's own sign-in in the real company, when they're an owner or admin there (still active). */
+  async function realAdmin(req: FastifyRequest, realCompanyId: string) {
+    const [me] = await db.select({ linked: employees.linkedEmployeeId }).from(employees).where(eq(employees.id, req.user.sub));
+    if (!me?.linked) return null;
+    const [real] = await db.select().from(employees).where(eq(employees.id, me.linked));
+    return real && real.companyId === realCompanyId && !isInactive(real.status) && hasRole(real.role as Role, "admin") ? real : null;
+  }
+
   async function testCompanyOf(realCompanyId: string) {
     const [t] = await db.select().from(companies).where(eq(companies.testOfCompanyId, realCompanyId));
     return t ?? null;
@@ -334,7 +342,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const [company] = await db.select().from(companies).where(eq(companies.id, req.user.companyId));
     if (company.testOfCompanyId) {
       const [real] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, company.testOfCompanyId));
-      return { isTest: true, realCompanyName: real?.name ?? null };
+      return { isTest: true, realCompanyName: real?.name ?? null, canCopyIn: !!(await realAdmin(req, company.testOfCompanyId)) };
     }
     const test = await testCompanyOf(company.id);
     return { isTest: false, exists: !!test, name: test?.name ?? null, canCreate: req.user.role === "owner", canOpen: canUseTest(req), canCopy: hasRole(req.user.role, "admin") };
@@ -420,6 +428,22 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!canUseTest(req)) throw new HttpError(403, "You don't have access to the test company");
     return clearSampleRoute(req.user.companyId, req.user.sub);
   });
+
+  /**
+   * In the test company (owners and admins of the real company): copy the real company's services and packages in,
+   * with the products and mixes they use and every other active product and mix, so the sample stops and the app's
+   * chemicals step work like the real thing. Names the test company already has are left alone; product costs stay
+   * behind (everyone in the test company is an admin there). The GET says what it would do and changes nothing.
+   */
+  async function copyFromReal(req: FastifyRequest, apply: boolean) {
+    const [company] = await db.select().from(companies).where(eq(companies.id, req.user.companyId));
+    if (!company.testOfCompanyId) throw new HttpError(400, "Go into the test company to copy your price list into it");
+    if (!(await realAdmin(req, company.testOfCompanyId))) throw new HttpError(403, "Only owners and admins of the real company can copy its price list into the test company");
+    const [real] = await db.select({ name: companies.name }).from(companies).where(eq(companies.id, company.testOfCompanyId));
+    return { from: real?.name ?? "your company", into: company.name, ...(await copyPriceList(company.testOfCompanyId, company.id, req.user.sub, { apply, everyChemical: true, costs: false })) };
+  }
+  app.get("/test-company/copy-from-real", { preHandler: authenticate }, async (req) => copyFromReal(req, false));
+  app.post("/test-company/copy-from-real", { preHandler: authenticate }, async (req) => copyFromReal(req, true));
 
   app.get("/test-company/copy-price-list", { preHandler: authenticate }, async (req) => copyFromTest(req, false));
   app.post("/test-company/copy-price-list", { preHandler: authenticate }, async (req) => copyFromTest(req, true));

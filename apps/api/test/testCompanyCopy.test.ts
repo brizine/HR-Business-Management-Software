@@ -188,3 +188,63 @@ describe("copying services and packages from the test company", () => {
     expect(await realCount()).toBe(4);
   });
 });
+
+describe("copying the real company's price list into the test company", () => {
+  it("only owners and admins of the real company, from inside the test company", async () => {
+    T.testManager = (await call("POST", "/auth/test-company/open", T.manager)).body.token;
+    T.testAdmin = (await call("POST", "/auth/test-company/open", T.admin)).body.token;
+    expect((await call("GET", "/auth/test-company", T.testOwner)).body).toMatchObject({ isTest: true, canCopyIn: true });
+    expect((await call("GET", "/auth/test-company", T.testAdmin)).body).toMatchObject({ isTest: true, canCopyIn: true });
+    // A manager is an admin inside the test company, but not in the real one: no copy.
+    expect((await call("GET", "/auth/test-company", T.testManager)).body).toMatchObject({ isTest: true, canCopyIn: false });
+    expect((await call("GET", "/auth/test-company/copy-from-real", T.testManager)).status).toBe(403);
+    expect((await call("POST", "/auth/test-company/copy-from-real", T.testManager)).status).toBe(403);
+    // From the real company it's the other copy.
+    expect((await call("GET", "/auth/test-company/copy-from-real", T.owner)).status).toBe(400);
+  });
+
+  it("brings the real services and packages, the chemicals they use and every other active product and mix, without costs", async () => {
+    // New in the real company: a chemical service with a product (and its cost), a product and a mix on no service, and an inactive product.
+    const [pre] = await db.insert(products).values({ companyId: realId, name: "Real Pre-M", useUnit: "oz", productType: "herbicide" }).returning();
+    const [preRate] = await db.insert(productRates).values({ productId: pre.id, name: "Label", amountPer1000: 0.5 }).returning();
+    await db.insert(productCosts).values({ productId: pre.id, costPerPurchaseUnitCents: 12000, effectiveFrom: "2026-01-01" });
+    const [iron] = await db.insert(products).values({ companyId: realId, name: "Real Only Iron", useUnit: "fl oz" }).returning();
+    await db.insert(products).values({ companyId: realId, name: "Retired Product", useUnit: "lb", active: false });
+    const [tank] = await db.insert(chemicalMixes).values({ companyId: realId, name: "Real Only Tank" }).returning();
+    await db.insert(chemicalMixItems).values({ mixId: tank.id, productId: iron.id, ratePer1000: 1.5 });
+    const [r2] = await db.insert(serviceTypes).values({ companyId: realId, name: "Real Round 2", pricing: "flat", priceCents: 6000, chemical: true, sortOrder: 9 }).returning();
+    await db.insert(serviceProducts).values({ serviceTypeId: r2.id, productId: pre.id, productRateId: preRate.id });
+
+    const testServices = async () => (await db.select().from(serviceTypes).where(eq(serviceTypes.companyId, testId))).length;
+    const before = await testServices();
+    const p = await call("GET", "/auth/test-company/copy-from-real", T.testOwner);
+    expect(p.status).toBe(200);
+    expect(p.body).toMatchObject({ from: "Copy Co", into: "Copy Co (Test)" });
+    expect(p.body.services.add).toEqual(["Real Round 2"]);
+    expect(p.body.services.skip).toEqual(expect.arrayContaining(["grub  control", "Round 1 Pre-Emergent", "Aeration"]));
+    expect(p.body.products.add).toEqual(expect.arrayContaining(["Real Pre-M", "Real Only Iron"]));
+    expect(p.body.products.add).not.toContain("Retired Product");
+    expect(p.body.mixes.add).toEqual(["Real Only Tank"]);
+    expect(await testServices()).toBe(before);
+
+    const done = await call("POST", "/auth/test-company/copy-from-real", T.testOwner);
+    expect(done.status).toBe(200);
+    expect(done.body).toEqual(p.body);
+    const [copied] = await db.select().from(serviceTypes).where(and(eq(serviceTypes.companyId, testId), eq(serviceTypes.name, "Real Round 2")));
+    const links = await db.select({ name: products.name, companyId: products.companyId, productId: products.id }).from(serviceProducts).innerJoin(products, eq(products.id, serviceProducts.productId)).where(eq(serviceProducts.serviceTypeId, copied.id));
+    expect(links).toEqual([expect.objectContaining({ name: "Real Pre-M", companyId: testId })]);
+    // Costs stay in the real company.
+    expect(await db.select().from(productCosts).where(eq(productCosts.productId, links[0].productId))).toHaveLength(0);
+    const mix = await one(db.select().from(chemicalMixes).where(and(eq(chemicalMixes.companyId, testId), eq(chemicalMixes.name, "Real Only Tank"))));
+    const items = await db.select({ name: products.name, companyId: products.companyId }).from(chemicalMixItems).innerJoin(products, eq(products.id, chemicalMixItems.productId)).where(eq(chemicalMixItems.mixId, mix.id));
+    expect(items).toEqual([{ name: "Real Only Iron", companyId: testId }]);
+    // The real company is untouched.
+    expect(await db.select().from(serviceTypes).where(and(eq(serviceTypes.companyId, realId), eq(serviceTypes.name, "Real Round 2")))).toHaveLength(1);
+
+    // Again: nothing new to bring.
+    const again = await call("POST", "/auth/test-company/copy-from-real", T.testAdmin);
+    expect(again.body.services.add).toEqual([]);
+    expect(again.body.products.add).toEqual([]);
+    expect(again.body.mixes.add).toEqual([]);
+  });
+});
