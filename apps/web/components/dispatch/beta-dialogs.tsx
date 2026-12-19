@@ -120,6 +120,7 @@ export function RescheduleDialog({ events, today, onClose, onDone }: { events: D
   const [date, setDate] = useState<string | null>(null);
   const { busy, error, run } = useAction();
   const skipped = events.filter((e) => e.status === "skipped").length;
+  const started = events.filter((e) => e.status === "on_site").length;
   const recurring = events.filter((e) => e.seriesId).length;
   return (
     <Dialog title={`Reschedule ${events.length} Event${events.length === 1 ? "" : "s"}`} onClose={onClose} width={360} footer={<>
@@ -129,6 +130,7 @@ export function RescheduleDialog({ events, today, onClose, onDone }: { events: D
       <MiniCal value={date} onPick={setDate} today={today} />
       {date && <p className="dx-note">Moving to <strong>{dateLabel(date, { weekday: "long", month: "long", day: "numeric" })}</strong>. Who does {events.length === 1 ? "it" : "them"} stays the same.</p>}
       {skipped > 0 && <p className="dx-note">{skipped} skipped event{skipped === 1 ? "" : "s"} will be re-opened.</p>}
+      {started > 0 && <p className="dx-note">{started === 1 ? "It was started and isn't finished" : `${started} were started and aren't finished`}: on the new day {started === 1 ? "it goes" : "they go"} back to not started, keeping the time already worked.</p>}
       {recurring > 0 && <p className="dx-note">{recurring === 1 && events.length === 1 ? "This one is part of a recurring series: only this visit moves." : `${recurring} of these repeat: only these visits move, not the rest of each series.`}</p>}
       {events.some((e) => e.route) && <p className="dx-note">Stops on a route come off it; route them again on their new day.</p>}
       {error && <p className="dx-error">{error}</p>}

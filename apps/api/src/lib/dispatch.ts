@@ -676,6 +676,17 @@ export async function assignEvents(companyId: string, b: { keys: string[]; crewI
 
 /* ───────────── Which day ───────────── */
 
+/**
+ * What a work order changing day resets, wherever it's moved from (Edit work orders, dragging it to another day,
+ * Reschedule): a started one (Stop for now, or left running) goes back to not started, keeping the minutes already
+ * worked on it; a skipped one re-opens. A completed one never gets here: it can't change day.
+ */
+export function newDayFields(v: Pick<Visit, "status" | "startedAt" | "completedAt" | "pausedAt" | "resumedAt" | "workedBeforeMinutes">) {
+  if (v.status === "on_site") return { status: "open", startedAt: null, pausedAt: null, resumedAt: null, pauseReason: null, workedBeforeMinutes: visitWorkedMinutes(v) ?? 0 };
+  if (v.status === "skipped") return { status: "open", skippedAt: null, skipReason: null, finishedById: null };
+  return {};
+}
+
 /** Moves events to another day, keeping who does them (and a multi-day one's length). Skipped ones re-open; completed ones can't move. */
 export async function rescheduleEvents(companyId: string, b: { keys: string[]; date: string }) {
   const r = await rowsFor(companyId, b.keys);
@@ -688,9 +699,7 @@ export async function rescheduleEvents(companyId: string, b: { keys: string[]; d
       const length = v.endDate && v.date ? Math.round((Date.parse(v.endDate) - Date.parse(v.date)) / 86_400_000) : 0;
       await tx.update(visits).set({
         date: b.date, endDate: length > 0 ? addDays(b.date, length) : null,
-        ...(v.status === "skipped" ? { status: "open", skippedAt: null, skipReason: null, finishedById: null } : {}),
-        // A started job moved to another day goes back to not started, keeping the minutes already worked on it.
-        ...(v.status === "on_site" ? { status: "open", startedAt: null, pausedAt: null, resumedAt: null, pauseReason: null, workedBeforeMinutes: visitWorkedMinutes(v) ?? 0 } : {}),
+        ...(v.date !== b.date ? newDayFields(v) : {}),
         updatedAt: new Date(),
       }).where(eq(visits.id, v.id));
     }
@@ -939,10 +948,15 @@ export async function setLane(companyId: string, by: string, b: { date: string; 
   const before = b.keys.length ? await eventsFor(companyId, b.keys, false) : [];
   const moved = await db.transaction(async (tx) => {
     const follow: { visitId: string; crewId: string | null; from: string | null; to: string }[] = [];
+    const rowOf = new Map(r.visitRows.map((v) => [v.id, v]));
     for (const e of before) {
       const changed = e.crewId !== to.crewId || e.date !== b.date;
       if (!changed) continue;
-      await tx.update(visits).set({ crewId: to.crewId, date: b.date, endDate: null, waitingSince: null, backReason: null, updatedAt: new Date() }).where(eq(visits.id, e.id));
+      const v = rowOf.get(e.id);
+      await tx.update(visits).set({
+        crewId: to.crewId, date: b.date, endDate: null, waitingSince: null, backReason: null,
+        ...(v && e.date !== b.date ? newDayFields(v) : {}), updatedAt: new Date(),
+      }).where(eq(visits.id, e.id));
       // The new truck's people do it now; on the same truck, another day's people.
       if (e.crewId !== to.crewId) {
         await tx.delete(visitAssignees).where(eq(visitAssignees.visitId, e.id));
@@ -1150,8 +1164,10 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
   }
 
   const date = b.date!;
-  const closed = rows.filter((r) => r.status !== "open");
-  if (closed.length) throw new HttpError(400, `${closed.length} of those ${closed.length === 1 ? "is" : "are"} already started, done or skipped. Take ${closed.length === 1 ? "it" : "them"} out of the selection.`);
+  // Done ones stay where they are; a started or skipped one can move to another day (newDayFields).
+  const closed = rows.filter((r) => r.status === "completed");
+  if (closed.length) throw new HttpError(400, `${closed.length} of those ${closed.length === 1 ? "is" : "are"} already done. Take ${closed.length === 1 ? "it" : "them"} out of the selection.`);
+  const fullRows = new Map((await db.select().from(visits).where(inArray(visits.id, rows.map((r) => r.id)))).map((v) => [v.id, v]));
   const needCard = rows.filter((r) => r.needsCard && r.date !== date);
   if (needCard.length) throw new HttpError(409, `No card on file for ${[...new Set(needCard.map((r) => r.customer.name))].slice(0, 5).join(", ")}${needCard.length > 5 ? "…" : ""}. Add one, or turn the requirement off for them, first`);
   // Only a change of day needs the reason again: one already on the board early was explained when it was put there.
@@ -1168,8 +1184,9 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
   const done = await db.transaction(async (tx) => {
     for (const r of rows) {
       const crewChanged = crewAfter(r) !== r.crewId;
+      const full = fullRows.get(r.id);
       await tx.update(visits).set({
-        date, ...(r.date !== date ? { endDate: null } : {}), waitingSince: null, backReason: null,
+        date, ...(r.date !== date ? { endDate: null, ...(full ? newDayFields(full) : {}) } : {}), waitingSince: null, backReason: null,
         ...(b.crewId !== undefined ? { crewId: b.crewId ?? null } : {}),
         ...(b.windowStart !== undefined ? { windowStart: b.windowStart ?? null, windowEnd: b.windowStart ? b.windowEnd ?? null : null } : {}),
         ...(early.some((e) => e.id === r.id) ? { earlyReason: b.earlyReason!, earlyById: by, earlyAt: new Date() } : {}),

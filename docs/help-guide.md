@@ -1088,7 +1088,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     matching detail (a cell phone for a text, an email address for an email).
   - **Receive service notifications for this property:** tick it and the contact hears about the service at this
     address, the same news the customer can get: when a visit here is **scheduled**, **moved to another day** or
-    **sent back to the waiting list** (when the office ticks "Notify customers by their preference"), and the
+    **sent back to the waiting list** (when the office ticks the box to tell customers, in Edit work orders), and the
     **notice after a chemical application** (once those are on under Chemical Tracking → Customer notices), plus the
     **reminder before a work order**, **On my way** and Crewdesk's **Service completed** message when those
     automations are on. It goes by their Form of Contact; with none picked, by email, else a text to their cell. Someone reached only by
@@ -3933,8 +3933,9 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   finished** everywhere (the work order, both dispatch boards, Close Out Day, the phone) with when it stopped and
   the time worked so far, until **Start again** (on the website or the phone). **Time on site** is the time worked
   in all its stretches, never the time it stood stopped; budgeted hours, planned versus actual, labor efficiency,
-  job costing and the waiting list's learned times all use it. Moving a stopped job to another day, or back to the
-  waiting list, makes it not started there but keeps the minutes already worked. **Undo** reopens it
+  job costing and the waiting list's learned times all use it. Moving a started job to any other day (Edit work
+  orders, Reschedule, dragging it on the board, Close Out Day), or back to the waiting list, makes it not started
+  there but keeps the minutes already worked; only a completed one can't change day. **Undo** reopens it
   (not once it's on an invoice). On a chemical work order, Completed asks what was applied: each product says
   which **treated area** it went on (Lawn, Trees & Shrubs, Bare Ground; its service line's to start with), and
   each area in use has its own **area treated** and **site**. Each area becomes its own chemical record.
@@ -4228,9 +4229,13 @@ the list, then **Edit work orders** to schedule them.
   (left empty, each keeps its own) and **route order** (**Optimize into the route**, **Add to the end**, or **Keep
   the current order**). It shows what it adds to that truck's day ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue
   Nov 24: 5.3 of 8 h") and warns about holidays, missed windows, anyone reached after their time window, and
-  ones that aren't eligible yet (those need a reason). Options: **Also move their later services by as many
-  days** (below), **Make it the assigned truck** for those
-  properties, and **Notify customers by their preference** (a text or an email to those who want one; the ones
+  ones that aren't eligible yet (those need a reason). A job that was started but isn't finished can be moved to
+  any day too: it goes back to not started there, keeping the time worked (a skipped one re-opens). Options: **Also
+  move their later services by as many days** (below), **Also make the truck the assigned truck** for those
+  properties (the truck their future work orders, packages and recurring visits get by default; it only shows for
+  properties that don't have that truck yet, and says which truck they have now; unticked, only these work orders
+  change truck), and **Tell customers about their new day, the way each asked** (a text or an email to those who
+  want one, only when their day changes; the ones
   to call are listed for you). A property's contacts who are ticked to receive its service notifications, such
   as a tenant, are told as well, and counted beside the box. The truck's people for that day are put on any work
   order with nobody on it.
@@ -4545,12 +4550,16 @@ list, then **Edit work orders** to move them.
 - **Status and notes update on their own** every minute as crews start and finish (Open, On site, Done, Skipped).
   **Notes** opens the notes between the office and the crew on that work order.
 - **Edit work orders** (the window): **Move to** the **Dispatch board** or the **Waiting list**.
-  - Dispatch board: the **date**, the **truck / crew** (or keep each one's), an **appointment window**, and the
+  - Dispatch board: the **date**, the **truck / crew** (or **Keep each one's truck**: each stays on the truck it's
+    on now, and it says how many hours move to the new day), an **appointment window**, and the
     **route order**: **Optimize into the route**, **Add to the end**, or **Keep the current order**. Before you
     save it shows what that adds ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue Nov 24: 5.3 of 8 h"), in red
-    when the truck would be over, and lists anyone who would be reached after their time window. Options: make
-    it the properties' **assigned truck**, and **notify customers** by their preference when their day
-    changes.
+    when the truck would be over, and lists anyone who would be reached after their time window. A started job
+    that isn't finished can go to any day (it goes back to not started there, keeping the time worked). Options:
+    make the truck the properties' **assigned truck** (only offered for properties that don't have it already),
+    and **Tell customers about their new day, the way each asked** (a text or an email; the ones who want a call
+    are listed for you). Only customers whose day changes are told: with the date left on the day they're already
+    on, it says there's nothing to send.
   - Waiting list: why (rain, wind, no access, customer asked, other) and a note. They come off their routes.
 - **Drag a row** onto another row to change its place in the route, or onto another crew's heading (or its rows)
   to give it to that crew; in the week view that can also be another day. The crew's heading shows what the drop

@@ -180,6 +180,45 @@ describe("Stop for now and Start again", () => {
     about(r.workedBeforeMinutes, 15);
   });
 
+  it("Edit work orders and dragging to another day move a started job to any day, keeping the time worked; done ones can't", async () => {
+    // Edit work orders (the dispatch board's Edit window) used to refuse a started job.
+    const a = await workOrder("Aerate");
+    await call("POST", `/visits/${a}/start`, "tech", { at: ago(60) });
+    await call("POST", `/visits/${a}/pause`, "tech", { at: ago(40) });
+    const later = plusDays(today, 5);
+    const ed = await call("POST", "/dispatch/edit", "office", { visitIds: [a], to: "board", date: later, routeOrder: "keep" });
+    expect(ed.status, JSON.stringify(ed.body)).toBe(200);
+    let r = await row(a);
+    expect([r.status, r.date, r.startedAt, r.pausedAt, r.pauseReason]).toEqual(["open", later, null, null, null]);
+    about(r.workedBeforeMinutes, 20);
+    // Same day, only the window changes: a started one stays started.
+    const b = await workOrder("Seed");
+    await call("POST", `/visits/${b}/start`, "tech", { at: ago(15) });
+    const same = await call("POST", "/dispatch/edit", "office", { visitIds: [b], to: "board", date: today, windowStart: "13:00", routeOrder: "keep" });
+    expect(same.status, JSON.stringify(same.body)).toBe(200);
+    expect((await row(b)).status).toBe("on_site");
+    // Dragged to another day (a truck's lane): the same, and a skipped one re-opens.
+    const lane = await call("POST", "/dispatch/lane", "office", { date: plusDays(today, 2), crewId: null, keys: [`v:${b}`] });
+    expect(lane.status, JSON.stringify(lane.body)).toBe(200);
+    r = await row(b);
+    expect([r.status, r.date, r.startedAt]).toEqual(["open", plusDays(today, 2), null]);
+    expect(r.workedBeforeMinutes).toBeGreaterThan(14);
+    const c = await workOrder("Lime");
+    await call("POST", `/visits/${c}/skip`, "tech", { reason: "Locked gate" });
+    expect((await row(c)).status).toBe("skipped");
+    const ed2 = await call("POST", "/dispatch/edit", "office", { visitIds: [c], to: "board", date: plusDays(today, 3), routeOrder: "keep" });
+    expect(ed2.status, JSON.stringify(ed2.body)).toBe(200);
+    r = await row(c);
+    expect([r.status, r.skipReason, r.date]).toEqual(["open", null, plusDays(today, 3)]);
+    // A completed one still can't change day.
+    const d = await workOrder("Fertilize");
+    await call("POST", `/visits/${d}/start`, "tech", { at: ago(20) });
+    await call("POST", `/visits/${d}/complete`, "tech", { at: ago(5) });
+    const no = await call("POST", "/dispatch/edit", "office", { visitIds: [d], to: "board", date: later, routeOrder: "keep" });
+    expect(no.status).toBe(400);
+    expect(no.body.error ?? no.body.message).toMatch(/already done/);
+  });
+
   it("back to the waiting list (from the list or the board) keeps the time worked and clears the stop", async () => {
     const a = await workOrder("Mulch");
     await call("POST", `/visits/${a}/start`, "tech", { at: ago(40) });
