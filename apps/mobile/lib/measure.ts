@@ -1,4 +1,4 @@
-import { WAYBACK_ATTRIBUTION, formatCapturedDate, isLeafOffDate, measureTotals, waybackTileUrl, type ImagerySource, type MeasureShape, type WaybackVersion } from "@crewdesk/shared";
+import { WAYBACK_ATTRIBUTION, formatCapturedDate, isLeafOffDate, measureShapes, snapDrawPoint, waybackTileUrl, type ImagerySource, type MeasureShape, type SnapKind, type WaybackVersion } from "@crewdesk/shared";
 
 /** What's being traced: a front, back or other lawn area, or a cut-out (a bed, the drive, the house). */
 export type Part = "front" | "back" | "other" | "cut";
@@ -16,8 +16,48 @@ export const sqft = (n: number | null | undefined) => `${Math.round(n ?? 0).toLo
 
 /** The totals the way the website's Measure page works them out: lawn areas less cut-outs, and the front and back parts. */
 export function totalsOf(shapes: Drawn[]) {
-  const t = measureTotals(shapes.filter((s) => s.kind !== "line" && s.points.length >= 3));
-  return { net: t.netSqFt, front: t.frontSqFt, back: t.backSqFt };
+  // measureShapes, as the website does: the totals and each area's own size (a lawn area less its cut-outs).
+  const t = measureShapes(shapes.filter((s) => s.kind !== "line" && s.points.length >= 3));
+  return { net: t.netSqFt, front: t.frontSqFt, back: t.backSqFt, byId: t.byId };
+}
+
+/** What a part makes an area: Front and Back are lawn with that zone, Other is lawn, Cut-out is a cut-out. */
+export const shapeOfPart = (part: Part): Pick<Drawn, "kind" | "zone"> =>
+  part === "cut" ? { kind: "cut", zone: null } : { kind: "turf", zone: part === "front" || part === "back" ? part : null };
+
+const DEG = 111_320;
+/** Ground meters to screen points around `o` (north up, so angles on screen are true angles), and back. */
+const toPx = (o: Pt, p: Pt, mpp: number) => ({ x: ((p[1] - o[1]) * DEG * Math.cos((o[0] * Math.PI) / 180)) / mpp, y: (-(p[0] - o[0]) * DEG) / mpp });
+const fromPx = (o: Pt, q: { x: number; y: number }, mpp: number): Pt => [o[0] - (q.y * mpp) / DEG, o[1] + (q.x * mpp) / (DEG * Math.cos((o[0] * Math.PI) / 180))];
+
+/** How far apart two spots are, in screen points at this zoom. */
+export const pointsApart = (a: Pt, b: Pt, mpp: number) => { const q = toPx(a, b, mpp); return Math.hypot(q.x, q.y); };
+
+/**
+ * Where the next corner goes with Snap on: the website Measure page's rules (snapDrawPoint), on the screen as it is
+ * (`mpp` = ground meters per screen point), in order: onto a corner of another area nearby (or the first corner, which
+ * closes the area); the corner that finishes a rectangle; square, straight on or 45° to the last side; and for the
+ * first side, due north–south or east–west. Otherwise exactly where it is.
+ */
+export function snapCorner(at: Pt, points: Pt[], others: Drawn[], mpp: number): { point: Pt; kind: SnapKind | null; closes: boolean } {
+  if (!(mpp > 0)) return { point: at, kind: null, closes: false };
+  const px = (p: Pt) => toPx(at, p, mpp);
+  const n = points.length;
+  const vertices = others.flatMap((s) => s.points);
+  const r = snapDrawPoint({ x: 0, y: 0 }, {
+    last: n ? px(points[n - 1]) : null,
+    prev: n >= 2 ? px(points[n - 2]) : null,
+    first: n >= 3 ? px(points[0]) : null,
+    second: n >= 3 ? px(points[1]) : null,
+    vertices: vertices.map(px),
+  });
+  if (r.kind === "corner" && r.corner) {
+    // Landed on a corner: that corner's exact spot (not the round trip through the screen).
+    const all: Pt[] = [...vertices, ...(n >= 3 ? [points[0]] : [])];
+    const hit = all.find((v) => { const q = px(v); return Math.abs(q.x - r.corner!.x) < 0.01 && Math.abs(q.y - r.corner!.y) < 0.01; });
+    if (hit) return { point: [hit[0], hit[1]], kind: "corner", closes: n >= 3 && hit === points[0] };
+  }
+  return { point: r.kind ? fromPx(at, r.point, mpp) : at, kind: r.kind, closes: false };
 }
 
 /** An aerial photo to trace on: one of the company's sources (a WMS service or map tiles), an Esri date, or Apple's own. */

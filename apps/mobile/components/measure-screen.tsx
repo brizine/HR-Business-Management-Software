@@ -3,10 +3,11 @@ import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, Sw
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { router } from "expo-router";
-import { distanceMeters, findWaybackVersions, formatFeet, type ImagerySource, type WaybackVersion } from "@crewdesk/shared";
+import { SNAP_LABELS, distanceMeters, findWaybackVersions, formatFeet, type ImagerySource, type WaybackVersion } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import type { FieldSearch, FieldSearchRow } from "@/lib/field";
-import { APPLE, COLORS, PARTS, photoOf, sqft, totalsOf, waybackPhoto, zoomOf, type Drawn, type Part, type Photo, type Pt } from "@/lib/measure";
+import { APPLE, COLORS, PARTS, partOf, photoOf, pointsApart, shapeOfPart, snapCorner, sqft, totalsOf, waybackPhoto, zoomOf, type Drawn, type Part, type Photo, type Pt } from "@/lib/measure";
+import { store } from "@/lib/store";
 import { MeasureMapView, type MeasureMapHandle } from "./measure-map";
 
 /** Where the measuring is: a customer's property (Save can put the sizes on it) or just an address. */
@@ -104,6 +105,14 @@ function SaveIcon() {
     </View>
   );
 }
+function SnapIcon() {
+  return (
+    <View style={{ width: 22, height: 22 }}>
+      <View style={{ position: "absolute", left: 3, top: 3, width: 16, height: 16, borderLeftWidth: 2.5, borderBottomWidth: 2.5, borderColor: WHITE }} />
+      <View style={{ position: "absolute", left: 1, bottom: 1, width: 6, height: 6, borderRadius: 3, backgroundColor: WHITE }} />
+    </View>
+  );
+}
 function Glyph({ ch, size = 24 }: { ch: string; size?: number }) {
   return <Text allowFontScaling={false} style={{ color: WHITE, fontSize: size, fontWeight: "700", lineHeight: 26 }}>{ch}</Text>;
 }
@@ -173,7 +182,9 @@ const Badge = ({ text, color, bg }: { text: string; color: string; bg: string })
  * - Save: a name, and for a customer's property whether to put the sizes on it (else it goes on the website's Measure list).
  * Corners go where the crosshair is (Drop point) or where the map is tapped.
  */
-export function MeasureScreen({ start, initial, place: place0 }: { start: { lat: number; lng: number }; initial: Drawn[]; place: MeasurePlace | null }) {
+const SNAP_KEY = "crewdesk.measureSnap";
+
+export function MeasureScreen({ start, initial, place: place0, pin: pin0 = null }: { start: { lat: number; lng: number }; initial: Drawn[]; place: MeasurePlace | null; pin?: Pt | null }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const wide = width >= 700;
@@ -186,9 +197,19 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
   const [mid, setMid] = useState<Pt>([start.lat, start.lng]);
   const [delta, setDelta] = useState(0.0012);
   const [place, setPlace] = useState<MeasurePlace | null>(place0);
-  const [menu, setMenu] = useState<null | "search" | "photos" | "save">(null);
+  const [menu, setMenu] = useState<null | "search" | "photos" | "save" | "areas">(null);
   const [dirty, setDirty] = useState(false);
   const count = useRef(initial.length);
+  // The pin on the house being measured.
+  const [pin, setPin] = useState<Pt | null>(pin0);
+  // Snap (as on the website's Measure page): on unless turned off, remembered on this device.
+  const [snap, setSnap] = useState(true);
+  useEffect(() => { store.getItemAsync(SNAP_KEY).then((v) => { if (v === "off") setSnap(false); }, () => {}); }, []);
+  const toggleSnap = () => { const next = !snap; setSnap(next); store.setItemAsync(SNAP_KEY, next ? "on" : "off").catch(() => {}); };
+  // A finished area opened again to change it: what it was and where it sat, to close it in the same place or put it back.
+  const [reopened, setReopened] = useState<{ original: Drawn; index: number } | null>(null);
+  // A corner of the area being traced, picked (tapped) to move or remove.
+  const [selected, setSelected] = useState<number | null>(null);
 
   // Photos: the server's list (Oklahoma's leaf-off photo first), or Apple's own until it has loaded.
   const [photos, setPhotos] = useState<Photo[] | null>(null);
@@ -203,28 +224,90 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
     }, (e) => { setPhotos([]); setPhotosError((e as Error).message); });
   }, []);
 
-  const current: Drawn | null = points.length >= 3 ? { id: "tracing", kind: part === "cut" ? "cut" : "turf", zone: part === "front" || part === "back" ? part : null, points } : null;
+  const current: Drawn | null = points.length >= 3 ? { id: reopened?.original.id ?? "tracing", ...shapeOfPart(part), points } : null;
   // With the area being traced counted as soon as it has three corners.
   const totals = totalsOf(current ? [...shapes, current] : shapes);
   const partLabel = PARTS.find((x) => x.value === part)!.long;
   const changed = (next: Drawn[]) => { setShapes(next); setDirty(true); setSaved(null); };
 
+  /** The drawing with the area being traced closed into it: a reopened one back where it was, under its own id. */
+  const closedInto = (list: Drawn[]): Drawn[] => {
+    if (!current) return list;
+    if (reopened) { const next = [...list]; next.splice(Math.min(reopened.index, next.length), 0, { ...current, id: reopened.original.id }); return next; }
+    count.current += 1;
+    return [...list, { ...current, id: `a${count.current}` }];
+  };
   const finish = () => {
     if (!current) return;
-    count.current += 1;
-    changed([...shapes, { ...current, id: `a${count.current}` }]);
-    setPoints([]);
+    changed(closedInto(shapes));
+    setPoints([]); setReopened(null); setSelected(null);
   };
   const undo = () => {
+    setSelected(null);
     if (points.length) { setPoints((p) => p.slice(0, -1)); return; }
     if (shapes.length) ask("Remove the last area?", "The last area you finished comes off the drawing.", "Remove it", () => changed(shapes.slice(0, -1)));
+  };
+
+  // Ground meters across one point of the screen at this zoom (for the snapping reach and picking a corner).
+  const mpp = (delta * 111_320 * Math.cos((mid[0] * Math.PI) / 180)) / Math.max(width, 1);
+  /** Where a corner put at `at` goes: snapped (Snap on) to the Measure page's rules, or exactly there. */
+  // With Snap off a corner goes exactly where it's put, except right on the first corner, which still closes the area.
+  const placeFor = (at: Pt) =>
+    snap ? snapCorner(at, points, shapes, mpp) : { point: at, kind: null, closes: points.length >= 3 && pointsApart(points[0], at, mpp) <= 10 };
+  /** Puts the next corner at `at` (snapped); landing on the first corner closes the area. */
+  const putCorner = (at: Pt) => {
+    const s = placeFor(at);
+    if (s.closes) { finish(); return; }
+    setPoints((p) => [...p, s.point]);
+    setDirty(true);
   };
   // Drop point asks the map exactly where its middle is now (under the crosshair), not where it was last reported.
   const drop = async () => {
     const at = (await map.current?.center()) ?? mid;
-    setPoints((p) => [...p, at]);
-    setDirty(true);
+    if (selected != null) { moveCorner(at); return; }
+    putCorner(at);
   };
+  /** A tap on the map: on a corner of the area being traced, picks that corner (to move or remove); otherwise a corner there. */
+  const tap = (at: Pt) => {
+    const near = points.findIndex((p) => pointsApart(p, at, mpp) <= 22);
+    if (near === 0 && points.length >= 3 && selected == null) { finish(); return; }
+    if (near >= 0) { setSelected(selected === near ? null : near); return; }
+    if (selected != null) { setSelected(null); return; }
+    putCorner(at);
+  };
+  /** Moves the picked corner to `at` (onto another area's corner when close, with Snap on). */
+  const moveCorner = (at: Pt) => {
+    if (selected == null) return;
+    const s = snap ? snapCorner(at, [], shapes, mpp) : { point: at };
+    setPoints((p) => p.map((x, i) => (i === selected ? s.point : x)));
+    setSelected(null); setDirty(true);
+  };
+  const removeCorner = () => {
+    if (selected == null) return;
+    setPoints((p) => p.filter((_, i) => i !== selected));
+    setSelected(null); setDirty(true);
+  };
+
+  // ── Areas: reopen one to change it, change what it is, or take it off ──────────────────────────────────────────
+  const reopen = (id: string) => {
+    if (points.length) return;
+    const index = shapes.findIndex((x) => x.id === id);
+    if (index < 0) return;
+    const original = shapes[index];
+    setReopened({ original, index });
+    setShapes(shapes.filter((x) => x.id !== id));
+    setPart(partOf(original));
+    setPoints(original.points.map((p) => [p[0], p[1]] as Pt));
+    setSelected(null); setMenu(null);
+  };
+  const putBack = () => {
+    if (!reopened) return;
+    const next = [...shapes];
+    next.splice(Math.min(reopened.index, next.length), 0, reopened.original);
+    setShapes(next); setPoints([]); setReopened(null); setSelected(null);
+  };
+  const retype = (id: string, to: Part) => changed(shapes.map((x) => (x.id === id ? { ...x, ...shapeOfPart(to) } : x)));
+  const removeArea = (id: string) => ask("Remove this area?", "It comes off the drawing.", "Remove it", () => changed(shapes.filter((x) => x.id !== id)));
   const back = () => {
     if (dirty && (shapes.length || points.length)) ask("Leave without saving?", "What you've drawn here isn't saved.", "Leave", () => router.back());
     else router.back();
@@ -251,10 +334,11 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
     return () => clearTimeout(timer);
   }, [q, menu]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Moves to a new spot, first asking to clear what's drawn (it belongs to the old spot). */
-  const goTo = (lat: number, lng: number, next: MeasurePlace, drawing: Drawn[] = []) => {
+  /** Moves to a new spot, first asking to clear what's drawn (it belongs to the old spot). `house` is where the pin goes. */
+  const goTo = (lat: number, lng: number, next: MeasurePlace, drawing: Drawn[] = [], house: Pt | null = null) => {
     const go = () => {
       setShapes(drawing); setPoints([]); setPlace(next); setDirty(false); setSaved(null); savedId.current = null;
+      setPin(house); setReopened(null); setSelected(null);
       setName(next.customer ?? next.address); setOnProperty(true);
       count.current = drawing.length;
       map.current?.moveTo(lat, lng);
@@ -268,10 +352,11 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
     setFinding(true); setSearchError(null);
     try {
       const r = await api<{ lat: number; lng: number; label: string }>("/field/measure/find", { body: { query: text } });
-      goTo(r.lat, r.lng, as ?? { address: r.label });
+      goTo(r.lat, r.lng, as ?? { address: r.label }, [], [r.lat, r.lng]);
     } catch (e) { setSearchError((e as Error).message); } finally { setFinding(false); }
   };
-  const pickAddress = (s: Suggestion) => { if (s.lookUp) void find(s.label); else goTo(s.lat, s.lng, { address: s.label }); };
+  // A pin on the house for an address (not for a whole street or a town).
+  const pickAddress = (s: Suggestion) => { if (s.lookUp) void find(s.label); else goTo(s.lat, s.lng, { address: s.label }, [], s.kind === "address" ? [s.lat, s.lng] : null); };
   const pickProperty = async (row: FieldSearchRow) => {
     setFinding(true); setSearchError(null);
     try {
@@ -279,7 +364,7 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
       const next: MeasurePlace = { propertyId: row.propertyId, customer: m.customer, address: m.address, hasMeasurement: !!m.measurement };
       const drawing = (m.measurement?.shapes ?? []).filter((s) => s.kind !== "line");
       const at = m.measurement ? { lat: m.measurement.lat, lng: m.measurement.lng } : m.center;
-      if (at) goTo(at.lat, at.lng, next, drawing);
+      if (at) goTo(at.lat, at.lng, next, drawing, m.center ? [m.center.lat, m.center.lng] : null);
       else await find(m.address, next);
     } catch (e) { setSearchError((e as Error).message); } finally { setFinding(false); }
   };
@@ -310,7 +395,7 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
   const save = async (replace = false) => {
     // An area still being traced with three corners or more is finished first.
     let all = shapes;
-    if (current) { count.current += 1; all = [...shapes, { ...current, id: `a${count.current}` }]; setShapes(all); setPoints([]); }
+    if (current) { all = closedInto(shapes); setShapes(all); setPoints([]); setReopened(null); setSelected(null); }
     else if (points.length) { setSaveError("Finish the area you're tracing (3 corners or more), or Undo its corners, first."); return; }
     if (!all.some((s) => s.kind === "turf")) { setSaveError("Trace at least one lawn area first."); return; }
     const toProperty = !!place?.propertyId && onProperty;
@@ -323,7 +408,7 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
         setPlace({ ...place!, hasMeasurement: true });
         setSaved(`Saved on ${place!.customer ?? "the property"}'s property: ${sqft(r.sizes.lawnSqFt)}.`);
       } else {
-        const body = { ...common, name: name.trim(), address: place?.address ?? null };
+        const body = { ...common, name: name.trim(), address: place?.address ?? null, pinLat: pin?.[0] ?? null, pinLng: pin?.[1] ?? null };
         const r = savedId.current
           ? await api<{ id: string; name: string; netSqFt: number }>(`/field/measure/${savedId.current}`, { method: "PUT", body })
           : await api<{ id: string; name: string; netSqFt: number }>("/field/measure", { body });
@@ -340,7 +425,7 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
   };
 
   const closeSearch = () => { setMenu(null); Keyboard.dismiss(); };
-  const openMenu = (m: "photos" | "save") => { Keyboard.dismiss(); setMenu(menu === m ? null : m); };
+  const openMenu = (m: "photos" | "save" | "areas") => { Keyboard.dismiss(); setMenu(menu === m ? null : m); };
 
   // ── Layout ──────────────────────────────────────────────────────────────────────────────────────────────────────
   // A tablet's top bar is one row (Back, the search field in the middle, the totals); a phone's puts the totals under it.
@@ -354,10 +439,16 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
     totals.front ? `Front ${Math.round(totals.front).toLocaleString("en-US")}` : null,
     totals.back ? `Back ${Math.round(totals.back).toLocaleString("en-US")}` : null,
     cuts ? `${cuts} cut-out${cuts === 1 ? "" : "s"}` : null,
-    points.length ? `tracing ${partLabel} · ${points.length} point${points.length === 1 ? "" : "s"}` : null,
+    points.length ? `${reopened ? "reopened" : "tracing"} ${partLabel} · ${points.length} point${points.length === 1 ? "" : "s"}` : null,
   ].filter(Boolean).join(" · ");
   const started = shapes.length > 0 || points.length > 0;
-  const aimLabel = points.length ? formatFeet(distanceMeters({ lat: points[points.length - 1][0], lng: points[points.length - 1][1] }, { lat: mid[0], lng: mid[1] }) * 3.28084) : null;
+  // Where a corner would go now (snapped), so the dashed lines and the distance show it before you drop it.
+  const aimed = selected == null ? placeFor(mid) : { point: mid, kind: null, closes: false };
+  const last = points.length ? points[points.length - 1] : null;
+  const aimLabel = [
+    last && selected == null ? formatFeet(distanceMeters({ lat: last[0], lng: last[1] }, { lat: aimed.point[0], lng: aimed.point[1] }) * 3.28084) : null,
+    aimed.closes ? "closes it" : aimed.kind ? SNAP_LABELS[aimed.kind] : null,
+  ].filter(Boolean).join(" · ") || null;
   const credit = photo.kind === "apple" ? null : photo.credit ?? null;
   // A corner's dot is about 12 points across at the current zoom (it's drawn on the map, in meters).
   const dotMeters = Math.max(0.05, (6 * delta * 111_320 * Math.cos((mid[0] * Math.PI) / 180)) / Math.max(width, 1));
@@ -374,9 +465,10 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
   return (
     <View style={{ flex: 1, backgroundColor: "#000" }}>
       <StatusBar style="light" />
-      <MeasureMapView ref={map} start={start} photo={photo} shapes={shapes} points={points} part={part} aim={mid} dotMeters={dotMeters}
+      <MeasureMapView ref={map} start={start} photo={photo} shapes={shapes} points={points} part={part} aim={aimed.point} dotMeters={dotMeters}
+        selected={selected} pin={pin} pinLabel={place?.customer ?? place?.address}
         onMove={(m, d, settled) => { setMid(m); if (settled) setDelta(d); }}
-        onTap={(p) => { setPoints((x) => [...x, p]); setDirty(true); }} />
+        onTap={tap} />
       <Crosshair label={aimLabel} />
 
       {credit ? (
@@ -385,13 +477,31 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
           style={{ position: "absolute", left: 12 + insets.left, ...(wide ? { bottom: insets.bottom + 34 } : { top: top + 8 }), maxWidth: width - RAIL - 48, color: "#ffffffd9", fontSize: wide ? 11 : 10, textShadowColor: "#000", textShadowRadius: 2 }}>{credit}</Text>
       ) : null}
 
-      {/* Drop point: a corner where the crosshair is. */}
-      <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: insets.bottom + 24, alignItems: "center" }}>
-        <Pressable onPress={() => void drop()} accessibilityRole="button" accessibilityLabel="Drop point"
-          style={({ pressed }) => ({ width: wide ? 240 : 180, height: 60, borderRadius: 30, backgroundColor: "#1f6feb", alignItems: "center", justifyContent: "center",
-            opacity: pressed ? 0.85 : 1, shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, elevation: 6 })}>
-          <Text allowFontScaling={false} style={{ color: WHITE, fontSize: 19, fontWeight: "700" }}>＋ Drop point</Text>
-        </Pressable>
+      {/* Drop point: a corner where the crosshair is. With a corner picked: move it to the crosshair, or remove it. */}
+      <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: wide ? 0 : RAIL + railRight, bottom: insets.bottom + 24, alignItems: "center", gap: 8 }}>
+        {selected != null ? (
+          <>
+            <Text allowFontScaling={false} style={{ color: WHITE, fontSize: 13, fontWeight: "600", backgroundColor: "rgba(0,0,0,0.6)", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, overflow: "hidden" }}>
+              Corner {selected + 1} picked: put the crosshair where it belongs
+            </Text>
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <Pressable onPress={() => void drop()} accessibilityRole="button" accessibilityLabel="Move corner here"
+                style={({ pressed }) => ({ paddingHorizontal: 20, height: 56, borderRadius: 28, backgroundColor: "#1f6feb", alignItems: "center", justifyContent: "center", opacity: pressed ? 0.85 : 1 })}>
+                <Text allowFontScaling={false} style={{ color: WHITE, fontSize: 17, fontWeight: "700" }}>Move corner here</Text>
+              </Pressable>
+              <Pressable onPress={removeCorner} accessibilityRole="button" accessibilityLabel="Remove corner"
+                style={({ pressed }) => ({ paddingHorizontal: 16, height: 56, borderRadius: 28, backgroundColor: WHITE, borderWidth: 2, borderColor: "#b42318", alignItems: "center", justifyContent: "center", opacity: pressed ? 0.85 : 1 })}>
+                <Text allowFontScaling={false} style={{ color: "#b42318", fontSize: 16, fontWeight: "700" }}>Remove</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : (
+          <Pressable onPress={() => void drop()} accessibilityRole="button" accessibilityLabel="Drop point"
+            style={({ pressed }) => ({ width: wide ? 240 : 180, height: 60, borderRadius: 30, backgroundColor: "#1f6feb", alignItems: "center", justifyContent: "center",
+              opacity: pressed ? 0.85 : 1, shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, elevation: 6 })}>
+            <Text allowFontScaling={false} style={{ color: WHITE, fontSize: 19, fontWeight: "700" }}>＋ Drop point</Text>
+          </Pressable>
+        )}
       </View>
 
       {/* While searching, a tap anywhere on the map closes the search. */}
@@ -424,6 +534,7 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
       <View style={{ position: "absolute", top: top + 12, right: railRight, bottom: insets.bottom + 12, width: RAIL, backgroundColor: GLASS, borderRadius: 18, overflow: "hidden" }}>
         <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 6, gap: 2 }} showsVerticalScrollIndicator={false}>
           <RailButton label="Photos" icon={<LayersIcon />} on={menu === "photos"} onPress={() => openMenu("photos")} />
+          <RailButton label={snap ? "Snap on" : "Snap off"} a11y={snap ? "Snap is on: tap to turn it off" : "Snap is off: tap to turn it on"} icon={<SnapIcon />} on={snap} onPress={toggleSnap} />
           <Divider />
           {PARTS.map((x) => (
             <RailButton key={x.value} label={x.label} a11y={`Trace ${x.long.toLowerCase()}`} ring={part === x.value ? "#58a6ff" : undefined} onPress={() => setPart(x.value)}
@@ -432,6 +543,8 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
           <Divider />
           <RailButton label="Undo" icon={<Glyph ch="↶" />} onPress={undo} disabled={!points.length && !shapes.length} />
           <RailButton label="Finish" icon={<Glyph ch="✓" size={22} />} onPress={finish} disabled={points.length < 3} />
+          <RailButton label={`Areas${shapes.length || reopened ? ` (${shapes.length + (reopened ? 1 : 0)})` : ""}`} a11y="Areas: reopen, change or remove one" icon={<Glyph ch="☰" size={22} />}
+            on={menu === "areas"} onPress={() => openMenu("areas")} />
           <View style={{ flexGrow: 1, minHeight: 8 }} />
           <RailButton label="Save" icon={<SaveIcon />} fill="#2ea043" on={menu === "save"} onPress={() => { setSaveError(null); openMenu("save"); }} />
         </ScrollView>
@@ -483,6 +596,57 @@ export function MeasureScreen({ start, initial, place: place0 }: { start: { lat:
               )}
             </ScrollView>
             <Text style={{ fontSize: 12, color: "#667085", paddingHorizontal: 4 }}>The same photos as the website&apos;s Measure page. Your tracing stays put when you switch.</Text>
+          </Menu>
+        </View>
+      ) : null}
+
+      {menu === "areas" ? (
+        <View pointerEvents="box-none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: menuRight }}>
+          <Menu title="AREAS" top={top + 12} width={menuWidth} onClose={() => setMenu(null)}>
+            <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ gap: 8 }}>
+              {!shapes.length && !reopened ? <Text style={{ color: "#667085", fontSize: 14 }}>None finished yet. Trace an area and press Finish.</Text> : null}
+              {reopened ? (
+                <View style={{ gap: 6, padding: 10, borderRadius: 10, borderWidth: 2, borderColor: "#1f6feb", backgroundColor: "#eff6ff" }}>
+                  <Text style={{ fontSize: 15, fontWeight: "700", color: "#1c2330" }}>{partLabel}: reopened</Text>
+                  <Text style={{ fontSize: 12, color: "#667085" }}>Keep tracing, or tap one of its corners to move or remove it. Finish closes it again.</Text>
+                  <Pressable onPress={() => { putBack(); setMenu(null); }} accessibilityRole="button" accessibilityLabel="Put back as it was"
+                    style={{ alignSelf: "flex-start", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: "#c9ced6" }}>
+                    <Text style={{ fontSize: 14, fontWeight: "600", color: "#1c2330" }}>Put back as it was</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {shapes.map((x) => {
+                const kind = partOf(x);
+                return (
+                  <View key={x.id} accessibilityLabel={`${PARTS.find((q) => q.value === kind)!.long} area`} style={{ gap: 8, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: "#d2d7df" }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: COLORS[kind] }} />
+                      <Text style={{ flex: 1, fontSize: 15, fontWeight: "700", color: "#1c2330" }}>{PARTS.find((q) => q.value === kind)!.long}</Text>
+                      <Text style={{ fontSize: 14, color: "#1c2330", fontVariant: ["tabular-nums"] }}>{kind === "cut" ? "−" : ""}{sqft(totals.byId[x.id] ?? 0)}</Text>
+                    </View>
+                    <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+                      {PARTS.map((q) => (
+                        <Pressable key={q.value} onPress={() => retype(x.id, q.value)} accessibilityRole="button" accessibilityLabel={`Make it ${q.long.toLowerCase()}`} accessibilityState={{ selected: kind === q.value }}
+                          style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, borderWidth: kind === q.value ? 2 : 1, borderColor: kind === q.value ? COLORS[q.value] : "#c9ced6", backgroundColor: kind === q.value ? `${COLORS[q.value]}22` : WHITE }}>
+                          <Text style={{ fontSize: 13, fontWeight: kind === q.value ? "700" : "500", color: "#1c2330" }}>{q.label}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                    <View style={{ flexDirection: "row", gap: 8 }}>
+                      <Pressable onPress={() => reopen(x.id)} disabled={points.length > 0} accessibilityRole="button" accessibilityLabel="Reopen to change it"
+                        style={{ flex: 1, height: 40, borderRadius: 10, backgroundColor: "#1f6feb", alignItems: "center", justifyContent: "center", opacity: points.length ? 0.45 : 1 }}>
+                        <Text numberOfLines={1} style={{ color: WHITE, fontSize: 14, fontWeight: "700" }}>{wide ? "Reopen to change it" : "Reopen"}</Text>
+                      </Pressable>
+                      <Pressable onPress={() => removeArea(x.id)} accessibilityRole="button" accessibilityLabel="Remove this area"
+                        style={{ paddingHorizontal: 14, height: 40, borderRadius: 10, borderWidth: 1, borderColor: "#b42318", alignItems: "center", justifyContent: "center" }}>
+                        <Text style={{ color: "#b42318", fontSize: 14, fontWeight: "700" }}>Remove</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })}
+              {points.length && !reopened ? <Text style={{ color: "#667085", fontSize: 12 }}>Finish or undo the area you&apos;re tracing to reopen another.</Text> : null}
+            </ScrollView>
           </Menu>
         </View>
       ) : null}

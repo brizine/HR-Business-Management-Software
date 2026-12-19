@@ -1,5 +1,5 @@
 import { Fragment, forwardRef, useImperativeHandle, useRef } from "react";
-import MapView, { Circle, Polygon, Polyline, UrlTile, WMSTile, type MapPressEvent, type Region } from "react-native-maps";
+import MapView, { Circle, Marker, Polygon, Polyline, UrlTile, WMSTile, type MapPressEvent, type Region } from "react-native-maps";
 import { COLORS, partOf, type Drawn, type Part, type Photo, type Pt } from "@/lib/measure";
 
 export interface MeasureMapHandle {
@@ -20,6 +20,11 @@ interface Props {
   aim: Pt;
   /** How big a corner's dot is, in meters on the ground (about 6 points on screen at the current zoom). */
   dotMeters: number;
+  /** The corner of the area being traced that's picked to move or remove (drawn bigger, in yellow). */
+  selected?: number | null;
+  /** The pin on the house being measured (the property's spot, or the address searched for). */
+  pin?: Pt | null;
+  pinLabel?: string;
   /** The map moved: what's under the crosshair, how much of the world is across it, and whether it has stopped. */
   onMove: (mid: Pt, longitudeDelta: number, settled: boolean) => void;
   /** A tap on the map puts a corner there. */
@@ -40,7 +45,7 @@ const ll = (p: Pt) => ({ latitude: p[0], longitude: p[1] });
  * What's under the crosshair is read from the screen point in the middle of the map (Apple Maps' own "centre" can sit
  * a few points off it, below the crosshair on an iPad, as it allows for the status bar and the home bar).
  */
-export const MeasureMapView = forwardRef<MeasureMapHandle, Props>(function MeasureMapView({ start, photo, shapes, points, part, aim, dotMeters, onMove, onTap }, ref) {
+export const MeasureMapView = forwardRef<MeasureMapHandle, Props>(function MeasureMapView({ start, photo, shapes, points, part, aim, dotMeters, selected, pin, pinLabel, onMove, onTap }, ref) {
   const map = useRef<MapView>(null);
   const size = useRef({ w: 0, h: 0 });
   // How far the spot under the crosshair is from Apple Maps' "centre", as last measured (used while the map moves).
@@ -87,9 +92,12 @@ export const MeasureMapView = forwardRef<MeasureMapHandle, Props>(function Measu
           <Polyline coordinates={(points.length > 1 ? [points[points.length - 1], aim, points[0]] : [points[0], aim]).map(ll)} strokeColor={color} strokeWidth={2} lineDashPattern={[8, 6]} />
         ) : null}
         {points.map((p, i) => (
-          <Circle key={`${i}-${p[0]}-${p[1]}`} center={ll(p)} radius={dotMeters} strokeColor={color} strokeWidth={3} fillColor="#ffffff" />
+          <Circle key={`${i}-${p[0]}-${p[1]}-${i === selected}`} center={ll(p)} radius={i === selected ? dotMeters * 1.8 : dotMeters}
+            strokeColor={i === selected ? "#000000" : color} strokeWidth={3} fillColor={i === selected ? "#fde047" : "#ffffff"} />
         ))}
       </Fragment>
+      {/* The house being measured: a pin, so you know you're on the right lawn. */}
+      {pin ? <Marker coordinate={ll(pin)} pinColor="red" title={pinLabel} tracksViewChanges={false} /> : null}
     </MapView>
   );
 });

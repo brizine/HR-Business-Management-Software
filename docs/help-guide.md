@@ -5932,13 +5932,34 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
     spot, with when each was taken and **Winter** on the leaf-off ones. What's traced stays put when you switch. The
     photo's credit shows on the map. A chosen photo comes in piece by piece; Apple's own photo doesn't show under it,
     so a piece still on its way shows as an empty square (not a summer photo with leaves) until it arrives.
+  - **The house pin:** a red pin marks the property being measured. Opening a customer's property puts it on the
+    property's saved location (the website's Property Info → Pin Location); picking an address from the search puts
+    it on that address. Saving to the Measure list keeps the pin with the measurement. If it's in the wrong spot, fix
+    the property's Pin Location on the website.
   - **Front, Back, Other, Cut-out:** what you're tracing (the one with the blue ring). Front is blue, back purple,
     other lawn green and cut-outs red, as on the website.
   - **Tracing:** move the map until the crosshair sits on a corner and tap **＋ Drop point** (or tap the corner on
     the map). The corner goes exactly under the centre of the crosshair, and shows as a small ring drawn on the map. Dashed lines run from the last corner to the crosshair and back to the first, and the distance from
     the last corner shows beside the crosshair. Zoom right in for accuracy. The total counts the area as soon as it
-    has three corners. **✓ Finish** closes it. **↶ Undo** takes off the last corner; with no corners placed, it asks,
-    then takes off the last area.
+    has three corners. **✓ Finish** closes it, and so does dropping a corner on the first one. **↶ Undo** takes off
+    the last corner; with no corners placed, it asks, then takes off the last area.
+  - **Snap** (the button under Photos; on to start, and the phone remembers the choice): while it's on, a corner
+    lines up with what's already drawn when it's close: onto a corner already placed (this area's or another
+    area's), a square corner, straight on from the last side, 45°, or the first side running north–south or
+    east–west. The crosshair says which (**on corner**, **square corner**, **90°**, **straight**, **45°**,
+    **N–S / E–W**, or **closes it** on the first corner), and the dashed line shows where the corner will really go.
+    Tap **Snap on** to turn it off for curved beds and odd angles: each corner then goes exactly under the crosshair
+    (one dropped right on the first corner still closes the area).
+  - **Fix a corner:** tap a corner of the area you're tracing to pick it (it turns big and yellow). The bottom shows
+    **Corner N picked** with **Move corner here** (move the map until the crosshair is where the corner belongs,
+    then tap it) and **Remove**. Tap the corner again, or anywhere else on the map, to let go. Tapping the first
+    corner once there are three or more closes the area instead. A moved corner only snaps onto other areas'
+    corners.
+  - **Areas** (the ☰ button, with how many there are): each finished area with its colour and size.
+    **Front, Back, Other, Cut-out** under it change what it is. **Reopen to change it** (**Reopen** on a phone)
+    brings it back with all its corners, to add, move or remove corners; **✓ Finish** puts it back in its place,
+    and **Put back as it was** at the top of the list drops the changes. **Remove** takes the area off (it asks
+    first). Finish or undo the area you're tracing before reopening another.
   - **Save** (the green button at the bottom): a name (the customer or the address to start), and on a customer's
     property **Put the sizes on the property** (on to start): the drawing goes on the property as Property Info →
     Measurement does on the website and its sizes become the property's. A property that already has a measurement

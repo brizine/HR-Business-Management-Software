@@ -54,6 +54,7 @@ export default function MeasureRoute() {
     <>
       {header}
       <MeasureScreen start={start} initial={(data?.measurement?.shapes ?? []).filter((s) => s.kind !== "line")}
+        pin={data?.center ? [data.center.lat, data.center.lng] : null}
         place={data ? { propertyId: id, customer: data.customer, address: data.address, hasMeasurement: !!data.measurement } : null} />
     </>
   );
