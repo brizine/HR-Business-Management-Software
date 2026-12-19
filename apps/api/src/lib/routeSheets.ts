@@ -1,11 +1,12 @@
 import { and, asc, eq, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
-import { TREATED_AREA_LABELS, asTreatedArea, customerName, eventKey, formatAddress, formatPhone, formatTodoTime, lineSqFt, visitNumber } from "@crewdesk/shared";
+import { TREATED_AREA_LABELS, areaNames, asTreatedArea, customerName, eventKey, formatAddress, formatPhone, formatTodoTime, lineSqFt, treatWords, visitNumber } from "@crewdesk/shared";
 import { db } from "../db";
 import {
   customers, dispatchRoutes, dispatchStops, employees, properties, propertyAssignments, propertyContacts, serviceTypes, visitAssignees, visitLines, visits,
 } from "../db/schema";
 import { aboutTime, routeDayText, routePlans } from "./routePlan";
 import { crewNotes } from "./techNotes";
+import { fieldsFor } from "./customFields";
 
 /** One stop on a tech's route sheet: where, who (and how to call them), what's being done, and every note for it. */
 export interface RouteStop {
@@ -19,7 +20,8 @@ export interface RouteStop {
   /** Tenants and other people at the property (and residents with their own customer record). */
   people: { name: string; relation: string; phones: string[]; notes: string | null }[];
   lawnSqFt: number | null;
-  services: { name: string; sqFt: number | null; treatedArea: string | null; notes: string | null; hours: number | null }[];
+  /** treat: which part of the lawn ("Entire lawn", "Front lawn only", "Back lawn only", a company size, a typed size). */
+  services: { name: string; sqFt: number | null; treatedArea: string | null; treat: string | null; notes: string | null; hours: number | null }[];
   budgetedHours: number | null;
   /** Everything the tech should read first: notes for the tech, the work order's notes, access, gate code, pets, property notes. */
   notes: { label: string; text: string }[];
@@ -95,6 +97,8 @@ export async function routeSheets(companyId: string, date: string, o: { employee
     .innerJoin(customers, eq(customers.id, propertyAssignments.customerId))
     .where(and(inArray(propertyAssignments.propertyId, propIds), eq(propertyAssignments.role, "resident"), lte(propertyAssignments.startDate, date), or(isNull(propertyAssignments.endDate), gte(propertyAssignments.endDate, date)))) : [];
   const notes = await crewNotes(onSheets, date);
+  // A company's own lawn sizes ("Side Yard") name a line set to one of them.
+  const sizeNames = lines.some((x) => x.l.lawnArea.startsWith("cf:")) ? areaNames(await fieldsFor(companyId, "property")) : null;
   // About when each stop is reached, from the day's routes (the dispatch boards' arrival times).
   const plan = await routePlans(companyId, { from: date, to: date }).catch(() => ({ stops: new Map(), routes: [] }) as Awaited<ReturnType<typeof routePlans>>);
 
@@ -125,7 +129,8 @@ export async function routeSheets(companyId: string, date: string, o: { employee
       lawnSqFt: p?.lawnSqFt ?? null,
       services: mine.map(({ l, name, teamNotes }) => ({
         name: l.description || name || "Service", sqFt: l.serviceTypeId ? lineSqFt(l, p) : null,
-        treatedArea: l.serviceTypeId ? TREATED_AREA_LABELS[asTreatedArea(l.treatedArea)] : null, notes: teamNotes ?? null, hours: l.budgetedHours,
+        treatedArea: l.serviceTypeId ? TREATED_AREA_LABELS[asTreatedArea(l.treatedArea)] : null,
+        treat: l.serviceTypeId ? treatWords(l, sizeNames).words : null, notes: teamNotes ?? null, hours: l.budgetedHours,
       })),
       budgetedHours: v.budgetedHours,
       notes: said,

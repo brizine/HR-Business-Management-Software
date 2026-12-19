@@ -9,7 +9,7 @@ type Stop = {
   address: string; propertyName: string | null; mapCode: string | null; lat: number | null; lng: number | null;
   customer: { name: string; phones: string[] };
   people: { name: string; relation: string; phones: string[]; notes: string | null }[];
-  services: { name: string; sqFt: number | null; treatedArea: string | null; notes: string | null; hours: number | null }[];
+  services: { name: string; sqFt: number | null; treatedArea: string | null; treat?: string | null; notes: string | null; hours: number | null }[];
   budgetedHours: number | null;
   notes: { label: string; text: string }[];
 };
@@ -74,7 +74,8 @@ export default function RouteSheetScreen() {
             <Divider />
             {s.services.map((sv, i) => (
               <View key={`${sv.name}-${i}`} style={{ gap: 2 }}>
-                <Txt style={{ fontWeight: "600" }}>{sv.name}{sv.treatedArea ? <Txt muted> · {sq(sv.sqFt)}, {sv.treatedArea}</Txt> : null}</Txt>
+                {/* The service, its size and treated area, then which part of the lawn in the service's own bold. */}
+                <Txt style={{ fontWeight: "600" }}>{sv.name}{sv.treatedArea ? <Txt muted> · {sq(sv.sqFt)}, {sv.treatedArea}</Txt> : null}{sv.treat ? <Txt style={{ fontWeight: "600" }}> · {sv.treat}</Txt> : null}</Txt>
                 {sv.notes ? <Txt muted>{sv.notes}</Txt> : null}
               </View>
             ))}

@@ -103,7 +103,7 @@ function stopRows(stop: RouteStop, reg: PDFFont, bold: PDFFont): Row[] {
   for (const p of stop.people) para([`${p.name} (${p.relation.toLowerCase()})`, ...p.phones, p.notes].filter(Boolean).join(" · "), { size: 9.5 });
   rows.push({ runs: [], h: 3 });
   for (const sv of stop.services) {
-    para([sv.name, sv.treatedArea ? `${sq(sv.sqFt)}, ${sv.treatedArea}` : null].filter(Boolean).join(" · "), { size: 10, bold: true });
+    para([sv.name, sv.treatedArea ? `${sq(sv.sqFt)}, ${sv.treatedArea}` : null, sv.treat].filter(Boolean).join(" · "), { size: 10, bold: true });
     if (sv.notes) para(sv.notes, { size: 9, muted: true, indent: 10 });
   }
   if (stop.notes.length) rows.push({ runs: [], h: 3 });

@@ -159,8 +159,8 @@ function ManagerView() {
 
 /**
  * Truck tablets: nothing to set up. Any tablet running the Crewdesk app acts as the truck's tablet: whoever runs the
- * truck signs in the usual way and clocks in, it locks when left alone and opens with their PIN, and clocking out signs
- * them out. This card says so, with where the lock time is set and what to do about a lost tablet.
+ * truck signs in the usual way and clocks in, the tablet's own passcode keeps it shut, and clocking out signs them out.
+ * This card says so, with what to do about a lost tablet.
  */
 function TruckTablets() {
   return (
@@ -168,13 +168,12 @@ function TruckTablets() {
       <h2>Truck Tablets</h2>
       <p className="muted" style={{ marginTop: 0 }}>
         Nothing to set up. On any tablet with the Crewdesk app, whoever runs the truck signs in the usual way and clocks in.
-        Their truck&apos;s stops are on Today (trucks are set on the <Link href="/crews">Trucks &amp; Crews</Link> page). While they&apos;re on the
-        clock, the tablet locks when it&apos;s left alone and opens with their PIN (set in the app under More → Tablet PIN).
-        Clocking out signs them out. With a PIN, field work is open; My Info, documents, time-off requests and office
-        tools ask for their two-factor code or password first.
+        Their truck&apos;s stops are on Today (trucks are set on the <Link href="/crews">Trucks &amp; Crews</Link> page). The
+        tablet&apos;s own passcode keeps it shut when it&apos;s put down, so Crewdesk doesn&apos;t ask for a PIN of its own.
+        Clocking out signs them out, and a tablet left signed in with nobody on the clock signs out after 30 minutes.
       </p>
       <p className="muted" style={{ marginBottom: 0 }}>
-        How long before it locks: <Link href="/attendance?tab=settings">Attendance → Rules &amp; settings</Link> (Truck tablet lock).
+        Give each truck tablet a passcode in its own settings (on an iPad: Settings → Face ID &amp; Passcode).
         A lost tablet: open that person on the People page and use <strong>Sign out everywhere</strong>.
       </p>
     </div>

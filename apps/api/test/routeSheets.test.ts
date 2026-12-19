@@ -57,7 +57,7 @@ describe("route sheets", () => {
   it("a tech's sheet: their stops in route order, with who's there, sizes and every note", async () => {
     ID.late = await wo("Late stop", { people: [ID.ann], startTime: "10:00", notes: "Bring the small spreader" });
     ID.early = await wo("Early stop", { people: [ID.ann], startTime: "08:00" });
-    ID.bos = await wo("Bo's stop", { people: [ID.bo], startTime: "09:00" });
+    ID.bos = await wo("Bo's stop", { people: [ID.bo], startTime: "09:00", lines: [{ serviceTypeId: ID.fert, description: "Fertilizer round", quantity: 1, unitPriceCents: 5000, budgetedHours: 0.5, lawnArea: "front" }] });
     ID.nobody = await wo("Nobody's stop");
     const skipped = await wo("Skipped stop", { people: [ID.ann] });
     await call("POST", `/visits/${skipped}/skip`, "owner", { reason: "Rain" });
@@ -80,7 +80,7 @@ describe("route sheets", () => {
     expect(stop.address).toContain(",");
     expect(stop.customer.name).toMatch(/Jane/);
     expect(stop.people).toEqual([{ name: "Tina Tenant", relation: "Tenant", phones: ["(405) 555-0111"], notes: "Works nights; knock softly" }]);
-    expect(stop.services).toEqual([{ name: "Fertilizer round", sqFt: 8000, treatedArea: "Lawn", notes: "Blow off the driveway after", hours: 0.5 }]);
+    expect(stop.services).toEqual([{ name: "Fertilizer round", sqFt: 8000, treatedArea: "Lawn", treat: "Entire lawn", notes: "Blow off the driveway after", hours: 0.5 }]);
     expect(stop.notes).toEqual([
       { label: "For the tech", text: "Call before arriving" },
       { label: "Work order", text: "Bring the small spreader" },
@@ -103,6 +103,8 @@ describe("route sheets", () => {
     expect(all.techs).toEqual({ people: [{ id: ID.ann, name: "Ann Tech" }, { id: ID.bo, name: "Bo Tech" }], unassigned: 1 });
     const bo = (await call("GET", `/visits/route-sheet?date=${today}&employeeId=${ID.bo}`, "owner")).body;
     expect(bo.sheets.map((s: any) => s.employee.name)).toEqual(["Bo Tech"]);
+    // The part of the lawn to treat comes after the size, so a front-only round says so.
+    expect(bo.sheets[0].stops[0].services.map((x: any) => x.treat)).toEqual(["Front lawn only"]);
     expect((await call("GET", `/visits/route-sheet?date=${tomorrow}`, "ann")).body.sheets[0].stops.map((x: any) => x.title)).toEqual(["Tomorrow's stop"]);
   });
 
@@ -114,7 +116,7 @@ describe("route sheets", () => {
     const words = ops.filter((o) => / text /.test(o)).map((o) => [o.split(" ")[0], JSON.parse(o.slice(o.indexOf('"'), o.lastIndexOf('"') + 1)) as string] as const);
     const on = (page: string) => words.filter(([p]) => p === page).map(([, w]) => w);
     expect(on("p1")).toEqual(expect.arrayContaining(["Route Sheet", "Ann Tech", "Gate code:", "1357", "Call before arriving", "Tina Tenant (tenant) · (405) 555-0111 · Works nights; knock softly"]));
-    expect(on("p1").some((w) => w === "Fertilizer round · 8,000 sq ft, Lawn")).toBe(true);
+    expect(on("p1").some((w) => w === "Fertilizer round · 8,000 sq ft, Lawn · Entire lawn")).toBe(true);
     expect(on("p2")).toEqual(expect.arrayContaining(["Bo Tech"]));
     expect(on("p3")).toEqual(expect.arrayContaining(["Not assigned to anyone"]));
     // A tech's PDF is only theirs.
