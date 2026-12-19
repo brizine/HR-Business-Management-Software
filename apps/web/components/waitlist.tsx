@@ -888,7 +888,13 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
   const needCard = to === "board" ? moving.filter((r) => r.needsCard) : [];
   const early = to === "board" ? moving.filter((r) => r.eligible && date < r.eligible) : [];
   const missed = to === "board" ? rows.filter((r) => r.dueBy && date > r.dueBy) : [];
-  const closed = rows.filter((r) => r.status === "completed" || (to === "board" && r.status !== "open"));
+  // Done ones stay put; a started one (or a skipped one) can move to another day.
+  const closed = rows.filter((r) => r.status === "completed");
+  const restarted = to === "board" ? moving.filter((r) => r.status === "on_site") : [];
+  const reopened = to === "board" ? moving.filter((r) => r.status === "skipped") : [];
+  // The tick box to make the truck picked the properties' assigned truck: only for ones that don't have it already.
+  const notAssigned = aCrew ? [...new Map(rows.filter((r) => r.preferredCrewId !== aCrew).map((r) => [r.property.id, r])).values()] : [];
+  const properties = new Set(rows.map((r) => r.property.id)).size;
   const lane = w.data?.crews.find((c) => (c.id ?? "") === aCrew);
   const holiday = w.data?.holidays[date];
   // Someone on the crew picked has approved time off that day.
@@ -909,7 +915,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
     act.run(async () => {
       const body = to === "waitlist"
         ? { visitIds: scheduled.map((x) => x.id), to, reason, note, notify }
-        : { visitIds: rows.map((x) => x.id), to, date, ...(crewId === KEEP ? {} : { crewId: crewId || null }), ...(windowStart ? { windowStart, windowEnd: windowEnd || null } : {}), routeOrder, makePreferred: makePreferred && !!aCrew, notify, earlyReason: early.length ? earlyReason : null, moveLater: moveLater && followed.length > 0 };
+        : { visitIds: rows.map((x) => x.id), to, date, ...(crewId === KEEP ? {} : { crewId: crewId || null }), ...(windowStart ? { windowStart, windowEnd: windowEnd || null } : {}), routeOrder, makePreferred: makePreferred && !!aCrew && notAssigned.length > 0, notify, earlyReason: early.length ? earlyReason : null, moveLater: moveLater && followed.length > 0 };
       const r = await api<{ to: "board" | "waitlist"; moved: number; scheduled: number; early: number; later?: number } & Told>("/dispatch/edit", { method: "POST", body });
       const where = dayLabel(date, { weekday: "long", month: "short", day: "numeric" });
       const parts = [r.to === "waitlist" ? `${r.moved} back on the waiting list (${BACK_REASON_LABELS[reason].toLowerCase()}).`
@@ -938,7 +944,9 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
             </span>
           </div>
         )}
-        {closed.length > 0 && <div className="alert bad">{closed.length} of these {closed.length === 1 ? "is" : "are"} already {to === "board" ? "started, done or skipped" : "done"}: {closed.slice(0, 5).map((r) => r.property.street).join(", ")}{closed.length > 5 ? "…" : ""}. Unselect {closed.length === 1 ? "it" : "them"} first.</div>}
+        {closed.length > 0 && <div className="alert bad">{closed.length} of these {closed.length === 1 ? "is" : "are"} already done: {closed.slice(0, 5).map((r) => r.property.street).join(", ")}{closed.length > 5 ? "…" : ""}. Unselect {closed.length === 1 ? "it" : "them"} first.</div>}
+        {restarted.length > 0 && <div className="alert warn" data-restarted>{restarted.length === 1 ? "This one was started" : `${restarted.length} of these were started`} and {restarted.length === 1 ? "isn't" : "aren't"} finished: on {dayLabel(date)} {restarted.length === 1 ? "it goes" : "they go"} back to not started, keeping the time already worked.</div>}
+        {reopened.length > 0 && <div className="alert warn">{reopened.length === 1 ? "This one was skipped" : `${reopened.length} of these were skipped`}: {reopened.length === 1 ? "it's" : "they're"} re-opened on {dayLabel(date)}.</div>}
         {to === "waitlist" ? (
           <>
             <div className="formgrid">
@@ -960,7 +968,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
                 <select value={crewId} onChange={(e) => setCrewId(e.target.value)}>
                   {scheduled.length > 0 && <option value={KEEP}>Keep each one&apos;s truck</option>}
                   <option value="">No truck yet</option>
-                  {crews.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === common ? " (preferred)" : ""}</option>)}
+                  {crews.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === common ? " (assigned truck)" : ""}</option>)}
                 </select>
               </label>
               <label>Appointment window from<TimeField value={windowStart} onChange={(v) => setWindowStart(v)} /><span className="muted wl-sub">Left empty, each keeps its own.</span></label>
@@ -981,7 +989,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
                   </>
                 ) : <>Working out how it fits {crewName(aCrew, crews)}&apos;s day…</>}
               </p>
-            ) : <p className="muted wl-adds" style={{ margin: 0 }}>{crewId === KEEP ? `Each stays with its truck${moving.length ? `; ${hoursText(totalsOf(moving).minutes)} h moves to ${dayLabel(date)}` : ""}.` : `${hoursText(t.minutes)} h on site. Pick a truck to see how it fits their day.`}</p>}
+            ) : <p className="muted wl-adds" style={{ margin: 0 }}>{crewId === KEEP ? `Each keeps the truck it's on now${moving.length ? `; ${hoursText(totalsOf(moving).minutes)} h moves to ${dayLabel(date)}` : ""}.` : `${hoursText(t.minutes)} h on site. Pick a truck to see how it fits their day.`}</p>}
             {fit && fit.late.length > 0 && <div className="alert warn">Reached after their time window: {fit.late.slice(0, 6).map((l) => `${l.name} (about ${clock12(l.at)}, wanted by ${time12(l.windowEnd)})`).join("; ")}{fit.late.length > 6 ? "…" : ""}.</div>}
             {holiday && <div className="alert warn">{dayLabel(date)} is a holiday ({holiday}).</div>}
             {awayThen && <div className="alert warn" data-time-off-note>{awayThen.words} on {dayLabel(date)} (approved time off){awayThen.left != null ? `: ${lane!.name} has ${awayThen.left} h that day` : ""}.</div>}
@@ -1002,8 +1010,13 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
               <span className="muted"> ({followed.length} of these {followed.length === 1 ? "is" : "are"} part of a package or a recurring series)</span>
             </label>
           )}
-          {to === "board" && aCrew && <label className="check"><input type="checkbox" checked={makePreferred} onChange={(e) => setMakePreferred(e.target.checked)} /> Make {crewName(aCrew, crews)} the assigned truck for {rows.length === 1 ? "this property" : "these properties"}</label>}
-          <label className="check"><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> Notify customers by their preference{toText || toEmail || toCall || toContacts ? ` (${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")})` : to === "board" && !moving.length ? " (nobody's day changes)" : " (none asked for notice)"}</label>
+          {to === "board" && notAssigned.length > 0 && (
+            <label className="check" data-make-assigned title="A property's assigned truck is the one its new work orders, packages and recurring visits get by default (Property Info → Assigned truck). Ticking this changes it; leaving it unticked only changes the truck for these work orders.">
+              <input type="checkbox" checked={makePreferred} onChange={(e) => setMakePreferred(e.target.checked)} /> Also make {crewName(aCrew, crews)} the assigned truck for {properties === 1 ? "this property" : notAssigned.length === properties ? "these properties" : `${notAssigned.length} of these properties`}
+              <span className="muted"> (the truck their future work goes to by default{notAssigned.some((r) => r.preferredCrewId) ? `; now ${[...new Set(notAssigned.filter((r) => r.preferredCrewId).map((r) => crewName(r.preferredCrewId!, crews)))].join(", ")}` : "; none yet"})</span>
+            </label>
+          )}
+          <label className="check"><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> {to === "board" ? "Tell customers about their new day" : "Tell customers it's put off"}, the way each asked{toText || toEmail || toCall || toContacts ? ` (${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call: you'll get the list`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")})` : to === "board" && !moving.length ? " (nothing to send: their day isn't changing. Pick another date and it counts who gets told)" : " (none of them asked to be told)"}</label>
         </div>
         <ErrorBox error={act.error} />
         <div className="row">
