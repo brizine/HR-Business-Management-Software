@@ -3989,7 +3989,10 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
 - **Before heading out (phone app):** **My work orders → My route sheet** shows the same sheet for **Today** or
   **Tomorrow**, so a tech can read every stop's notes before the day starts. The work order's notes and the notes for
   the tech stand out under **⚠️ WORK ORDER NOTES**, bold on highlighter yellow, as on the open stop; the property's
-  access, gate code, pets and notes follow. Tap an address for directions, or a phone number to call.
+  access, gate code, pets and notes follow. Each service line ends with the part of the lawn to treat, in the
+  service's own bold: **Lawn treatment · 6,800 sq ft, Lawn · Front lawn only** (or **Entire lawn**, **Back lawn
+  only**, a size of your own like **Side Yard only**); the printed route sheet has it too. Tap an address for
+  directions, or a phone number to call.
 - **Photos & documents** (like Homeworks'): on a work order, drop files on the box or **Add** them: photos (JPG,
   PNG, HEIC, WebP, GIF), PDFs and short videos (MP4, MOV), up to 25 MB each and 40 per work order. Big photos are
   shrunk before they're sent. Click one to see it full size (← → to page through), add a **caption** (Before,
@@ -5502,13 +5505,11 @@ The **Shifts** page (Team side of the menu) is the work schedule.
   on the punch (**Paid breaks** on the entries list: how many and how long, with the times on hover).
   Clocking out or going to lunch ends a break.
 - **Truck Tablets** (owners and admins, at the bottom of Time Clock): a reminder of how truck tablets work (there's
-  nothing to set up; see [Phone App](#phone-app)), where the lock time is set, and what to do about a lost tablet:
-  open that person on the People page and use **Sign out everywhere**, which ends their sign-in on every device.
+  nothing to set up; see [Phone App](#phone-app)): give each tablet a passcode of its own, and what to do about a lost
+  tablet: open that person on the People page and use **Sign out everywhere**, which ends their sign-in on every device.
 - **Usual lengths** (Attendance → Rules & settings → Lunch and Breaks): usually 30 minutes for lunch and 15
   for a break. The clock turns red past them; 0 shows no limit. Managers see who's on a break (amber) in **On
   the Clock Now**, and who's out at lunch under it.
-- **Truck tablet lock** (Attendance → Rules & settings → Truck Tablet Lock): how many minutes a truck tablet can be
-  left alone while someone is on the clock before it locks and asks for their PIN (5 to start).
 - Owners and admins see who's on the clock now and weekly timesheets with overtime, can fix, add or delete
   punches, and approve time. Under **Timesheets**, **Entries** lists someone's punches for the week: **Edit**
   changes the times (with a reason) and **Delete** removes one made by mistake (its hours come off the
@@ -5809,6 +5810,8 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
 - **Tabs:** **Today** (where the app opens), **Customers**, **Schedule**, **Spray Mix**, **Fleet** and **More**. More holds
   **Tasks** (to-dos, repair orders, onboarding, documents to sign; its count shows on the More tab), the **Time
   Clock**, and what used to be the Me tab (My Info, attendance, reviews, documents, wiki, training, signing out).
+  On a phone it also has the ways into what a tablet keeps in its side menu (**Open Crewdesk in the browser**, and
+  **Measure a lawn** on version 1.2.0); a tablet's More doesn't repeat them.
 - **Today:** your stops in route order with about when you'll reach each, under **Overdue**, **Today**,
   **Tomorrow** and the days after. The next stop (the one you're at, or the first still to do) is open with
   everything on it; the others are short cards with the customer, about when, the work and the address. Tap one
@@ -5824,7 +5827,7 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   address, with a red dot when the National Weather Service has a warning out. Tap it for the forecast: warnings, now
   (wind, chance of rain, humidity), the next 12 hours, the days ahead (tap a day for the Weather Service's words), and
   links to its 7-day forecast, hourly graph and radar, and the company's own weather sites (Settings → Company Info).
-  It works on a truck tablet opened with a PIN too. On a phone the company name leaves the top bar to make room (the
+  On a phone the company name leaves the top bar to make room (the
   logo stays).
 - **Clock status** (top bar, on every tab): **Clocked in** with your hours today (green), **On lunch** or **On
   break** with how long (amber, red once past the usual length), or **Clocked out**. Tap it for the **Time
@@ -5856,21 +5859,12 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   (email, password and, if their role uses it, the two-factor code) and clocks in. **Today** shows their stops and
   every stop on the truck they ride that day: put someone on Truck 1 on the **Trucks & Crews** page and Truck 1's
   route is theirs when they sign in. Crew members clock in on their own phones as usual.
-  - **While they're on the clock** (lunch and breaks included), the tablet locks once it's been left alone for the
-    lock time (5 minutes to start; set on Attendance → Rules & settings) or put away, and opens again with their
-    **PIN**. No PIN set: their password. Five wrong PINs and it goes back to the usual sign-in. With no signal, a
-    PIN that worked on that tablet earlier the same day still opens it. **Not (name)? Sign out** is on the lock
-    screen for someone else to use the tablet.
-  - **Clocking out** on the tablet signs them out, so the next start is the usual sign-in. Clocked out some other way
-    (on the website, say), the lock screen says so and goes to the usual sign-in. A tablet left signed in with
-    nobody on the clock signs out after 30 minutes untouched.
-  - **Owners and admins use a PIN too.** After opening with a PIN, everyday field work is open: stops, the clock,
-    photos, chemicals, texts with customers, the schedule, fleet, Spray Mix, tasks, training. Anything else (My Info,
-    documents and tax forms, reviews and attendance, time-off requests, changing the PIN, and office tools) first
-    asks **Confirm it's you**: the two-factor code for people who use two-factor (authenticator app, or a code
-    emailed to them), the password for everyone else. That lasts 15 minutes or until the tablet locks again.
-  - **An office tablet:** an owner or Time clock admin can turn the lock off for one tablet (More → **Truck tablet
-    lock**), for an iPad that stays in the office.
+  - **The tablet's own passcode keeps it shut.** Crewdesk doesn't lock or ask for a PIN of its own: give each truck
+    tablet a passcode in its settings (on an iPad: Settings → Face ID & Passcode), and it asks for that whenever it's
+    picked up. (Tablets locked by Crewdesk's old PIN screen open with the PIN or password one last time.)
+  - **Clocking out** on the tablet signs them out, so the next start is the usual sign-in. A tablet left signed in
+    with nobody on the clock signs out after 30 minutes untouched. Signing in stays the same: email, password and, if
+    their role uses it, the two-factor code.
   - **A lost tablet:** on the website, open that person on the People page and use **Sign out everywhere**.
 - **Customers:** find a property by the customer's name, the street or a phone number (4 digits or more); with
   nothing typed, it lists the properties of your stops today in route order, each with its stop number, as on
@@ -5947,8 +5941,6 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
     on. Saving again after more tracing updates the same one. **Done** goes back; **Keep measuring** carries on.
     An area still being traced with three corners or more is finished first. Leaving with something not saved asks
     first.
-- **Tablet PIN** (More): set or change your 4 to 6 digit PIN (not 1111 or 1234), or remove it. Clocking in on a
-  tablet without one offers to set it.
 - **Updates:** the app updates itself. A new version is downloaded in the background and used the next time
   the app is opened; if the app was left open, a blue **Update** button shows at the top instead (tap it and the
   app restarts on the new version in a few seconds; save what you're in the middle of first). The bottom of the

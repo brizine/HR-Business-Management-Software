@@ -424,11 +424,6 @@ export function AttendanceRulesForm() {
           {num("breakMinutes", "Usual break (minutes, paid)", "A paid break stays on the clock; it's kept on the timesheet. The clock turns red past this. 0 means no limit shown.", { max: 120 })}
         </div>
 
-        <h2 style={{ margin: "8px 0 0" }}>Truck Tablet Lock</h2>
-        <div className="formgrid">
-          {num("tabletLockMinutes", "Lock after (minutes)", "On a tablet with the Crewdesk app, while someone is on the clock: left alone this long, it locks and opens with their PIN. Clocking out signs them out.", { min: 1, max: 120 })}
-        </div>
-
         <h2 style={{ margin: "8px 0 0" }}>Clocking In Early</h2>
         <div className="formgrid">
           {num("earlyClockInMinutes", "Clock-in early buffer (minutes)", "Clocking in up to this many minutes before a shift is fine. Earlier counts as clocking in early. 0 means no limit.", { max: 240 })}

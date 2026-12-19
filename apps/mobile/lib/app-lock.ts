@@ -7,11 +7,11 @@ import { clockNow, refreshClock } from "./clock";
 import { store } from "./store";
 
 /**
- * Truck tablets. Nothing to set up: any tablet running Crewdesk is treated as a truck's tablet (an admin can switch
- * that off for one, like an office iPad). Whoever runs the truck signs in the usual way and clocks in; from then until
- * they clock out, the app locks when it's been left alone for the company's lock time (Attendance rules, 5 minutes to
- * start) and opens again with their PIN. Once they've clocked out, clocking out signs them out, and a tablet left
- * signed in with nobody on the clock signs out after half an hour, so the next start is the usual sign-in.
+ * Truck tablets. Nothing to set up: any tablet running Crewdesk is treated as a truck's tablet. Whoever runs the truck
+ * signs in the usual way and clocks in. The tablet's own passcode keeps it shut while they're on the clock, so the app
+ * doesn't lock or ask for a PIN of its own. Clocking out signs them out, and a tablet left signed in with nobody on the
+ * clock signs out after half an hour, so the next start is the usual sign-in. (A tablet an admin switched off as a
+ * truck tablet before, an office iPad, keeps that.) The PIN lock below stays for a tablet still locked from before.
  */
 
 export interface LockStatus {
@@ -98,19 +98,16 @@ export function clearSignInNotice() {
 }
 
 /**
- * Decides, after the app was left alone, whether to lock it (on the clock), sign out (nobody on the clock for a long
- * while) or leave it. `idleMinutes` is how long it was left.
+ * Decides, after the app was left alone, whether to sign out (nobody on the clock for half an hour) or leave it. Someone
+ * on the clock is never locked out: the tablet's own passcode does that. `idleMinutes` is how long it was left.
  */
 async function check(idleMinutes: number, signOut: (notice?: string) => void) {
   if (!isTruckTablet() || state.locked) return;
-  const lockAfter = state.status?.lockMinutes ?? 5;
-  if (idleMinutes < lockAfter) return;
+  if (idleMinutes < IDLE_SIGN_OUT_MINUTES) return;
   await refreshClock();
   const clock = clockNow();
-  // Not known (no signal since the app started): lock, and let the PIN screen sort it out.
-  const on = !clock || clock.state.kind !== "out";
-  if (on) { setConfirmedSession(null); set({ locked: true }); refreshLockStatus(); return; }
-  if (idleMinutes >= Math.max(lockAfter, IDLE_SIGN_OUT_MINUTES)) signOut("You weren't on the clock, so the tablet signed you out. Sign in to start your day.");
+  // Signed out only when it's known nobody is on the clock (no signal: left as it is).
+  if (clock && clock.state.kind === "out") signOut("You weren't on the clock, so the tablet signed you out. Sign in to start your day.");
 }
 
 /**

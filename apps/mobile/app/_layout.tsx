@@ -66,7 +66,6 @@ function Gate() {
       <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
       <Stack.Screen name="route-sheet" options={{ title: "My Route Sheet" }} />
       <Stack.Screen name="tasks" options={{ title: "Tasks" }} />
-      <Stack.Screen name="pin" options={{ title: "Tablet PIN" }} />
       <Stack.Screen name="documents" options={{ title: "Documents" }} />
       <Stack.Screen name="labels" options={{ title: "Product Labels" }} />
       <Stack.Screen name="spray-mix-original" options={{ title: "Original Spray Mix Calculator" }} />
