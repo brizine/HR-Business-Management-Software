@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { timingSafeEqual } from "node:crypto";
 import { HttpError } from "../lib/errors";
 import { runBackup } from "../lib/backup";
-import { runScheduledChecks } from "../lib/jobs";
+import { nightlyCheck, runScheduledChecks } from "../lib/jobs";
 import { copyUploadsToBucket } from "../lib/storage";
 
 /**
@@ -24,7 +24,10 @@ const routes: FastifyPluginAsync = async (app) => {
     // The host's cron is a fallback: the app runs these itself every 5 minutes, so the cron only does when that has
     // stopped (or the app's timer is turned off). `?force=1` runs them anyway.
     const force = (req.query as { force?: string } | undefined)?.force === "1";
-    return runScheduledChecks(new Date(), { ifStalled: !force && process.env.DISABLE_SCHEDULER !== "true" });
+    const r = await runScheduledChecks(new Date(), { ifStalled: !force && process.env.DISABLE_SCHEDULER !== "true" });
+    // The app's own timer had stopped (asleep, say): the night's backup too, if it's due and not made yet.
+    if (!r.skipped) await nightlyCheck().catch((err) => console.error("Nightly backup from the cron failed:", err));
+    return r;
   });
 
   /** Nightly encrypted database backup, for the host's cron (see docs/deploy-siteground.md). */

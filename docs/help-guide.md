@@ -548,7 +548,9 @@ The parts:
 
 ## Backups
 
-Crewdesk backs itself up every night at about 2 AM (Oklahoma time) and checks each backup. **Settings → Backups**
+Crewdesk backs itself up every night at about 2 AM (Oklahoma time) and checks each backup. If the server was asleep
+then (SiteGround stops it when nobody's using Crewdesk), that night's backup is made as soon as it's running again, and
+a **Back up now** during the day doesn't put off the next night's. **Settings → Backups**
 (the owner and admins in Customers & billing) shows how it went. The line at the top goes by the newest backup and
 the newest test restore: **Needs a look** if either had a problem, **Late** if there's been no good backup for over a
 day. An earlier problem that a later good backup followed stays in **History** only.
