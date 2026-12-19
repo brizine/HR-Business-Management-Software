@@ -2,6 +2,8 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import { Pressable, Text, View, type GestureResponderEvent } from "react-native";
 import { COLORS, partOf, type Drawn, type Part, type Photo, type Pt } from "@/lib/measure";
 
+export interface AreaLabel { id: string; n: number; part: Part; at: Pt }
+
 export interface MeasureMapHandle {
   moveTo(lat: number, lng: number): void;
   center(): Promise<Pt | null>;
@@ -18,6 +20,8 @@ interface Props {
   selected?: number | null;
   pin?: Pt | null;
   pinLabel?: string;
+  labels?: AreaLabel[];
+  spot?: string | null;
   onMove: (mid: Pt, longitudeDelta: number, settled: boolean) => void;
   onTap: (p: Pt) => void;
 }
@@ -30,7 +34,7 @@ const DEG = 111_320;
  * The browser preview has no satellite map (measuring is in the app on iPhone and iPad): a plain stand-in where a click
  * places a corner at that spot, so the tools, totals, search and saving can be tried in a browser.
  */
-export const MeasureMapView = forwardRef<MeasureMapHandle, Props>(function MeasureMapView({ start, shapes, points, part, selected, pin, onMove, onTap }, ref) {
+export const MeasureMapView = forwardRef<MeasureMapHandle, Props>(function MeasureMapView({ start, shapes, points, part, selected, pin, labels, spot, onMove, onTap }, ref) {
   const [center, setCenter] = useState(start);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const here = useRef(center);
@@ -54,7 +58,17 @@ export const MeasureMapView = forwardRef<MeasureMapHandle, Props>(function Measu
       <Text style={{ position: "absolute", left: 16, bottom: 100, color: "#ffffffaa", fontSize: 13 }}>
         The aerial photo shows in the app on an iPhone or iPad. In this preview, click to place corners.
       </Text>
-      {shapes.flatMap((s) => s.points.map((p, i) => dot(p, COLORS[partOf(s)], `${s.id}-${i}`)))}
+      {shapes.flatMap((s) => s.points.map((p, i) => dot(p, s.id === spot ? "#fde047" : COLORS[partOf(s)], `${s.id}-${i}`)))}
+      {(labels ?? []).map((l) => {
+        const lit = l.id === spot;
+        const r = lit ? 15 : 12;
+        return (
+          <View key={l.id} testID={lit ? "area-label-lit" : "area-label"} accessibilityLabel={`Area ${l.n}`} pointerEvents="none"
+            style={{ position: "absolute", left: toXY(l.at).left + 5 - r, top: toXY(l.at).top + 5 - r, minWidth: r * 2, height: r * 2, borderRadius: r, paddingHorizontal: 5, backgroundColor: COLORS[l.part], borderWidth: lit ? 3 : 2, borderColor: lit ? "#fde047" : "#fff", alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ color: "#fff", fontWeight: "800", fontSize: lit ? 15 : 13 }}>{l.n}</Text>
+          </View>
+        );
+      })}
       {points.map((p, i) => (i === selected ? (
         <View key={`p${i}`} testID="selected-corner" pointerEvents="none" style={{ position: "absolute", left: toXY(p).left - 4, top: toXY(p).top - 4, width: 18, height: 18, borderRadius: 9, backgroundColor: "#fde047", borderWidth: 3, borderColor: "#000" }} />
       ) : dot(p, COLORS[part], `p${i}`)))}

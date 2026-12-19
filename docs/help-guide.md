@@ -5956,7 +5956,12 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
     then tap it) and **Remove**. Tap the corner again, or anywhere else on the map, to let go. Tapping the first
     corner once there are three or more closes the area instead. A moved corner only snaps onto other areas'
     corners.
-  - **Areas** (the ☰ button, with how many there are): each finished area with its colour and size.
+  - **Area numbers:** each finished area has a number (1, 2, 3… in the order they were drawn) in a round badge of its
+    colour in the middle of it on the map, and the same number on its card in **Areas**, so you can tell which is
+    which. Removing one renumbers the rest; a reopened area keeps its number. When you're not tracing, tap a number on
+    the map to open **Areas** at that area (while tracing, a tap there places a corner as usual).
+  - **Areas** (the ☰ button, with how many there are): each finished area with its number, colour and size. Tap an
+    area's name to outline it in yellow on the map (the list lets go when it closes).
     **Front, Back, Other, Cut-out** under it change what it is. **Reopen to change it** (**Reopen** on a phone)
     brings it back with all its corners, to add, move or remove corners; **✓ Finish** puts it back in its place,
     and **Put back as it was** at the top of the list drops the changes. **Remove** takes the area off (it asks

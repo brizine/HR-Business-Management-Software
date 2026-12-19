@@ -1,4 +1,5 @@
-import { Fragment, forwardRef, useImperativeHandle, useRef } from "react";
+import { Fragment, forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { Text, View } from "react-native";
 import MapView, { Circle, Marker, Polygon, Polyline, UrlTile, WMSTile, type MapPressEvent, type Region } from "react-native-maps";
 import { COLORS, partOf, type Drawn, type Part, type Photo, type Pt } from "@/lib/measure";
 
@@ -25,13 +26,34 @@ interface Props {
   /** The pin on the house being measured (the property's spot, or the address searched for). */
   pin?: Pt | null;
   pinLabel?: string;
+  /** Each area's number, shown in a round badge in its colour in the middle of it (the same number as in the Areas list). */
+  labels?: AreaLabel[];
+  /** The area picked in the Areas list: outlined in yellow. */
+  spot?: string | null;
   /** The map moved: what's under the crosshair, how much of the world is across it, and whether it has stopped. */
   onMove: (mid: Pt, longitudeDelta: number, settled: boolean) => void;
   /** A tap on the map puts a corner there. */
   onTap: (p: Pt) => void;
 }
 
+export interface AreaLabel { id: string; n: number; part: Part; at: Pt }
+
 const ll = (p: Pt) => ({ latitude: p[0], longitude: p[1] });
+const LIT = "#fde047";
+
+/** An area's number on the map. A drawn marker is redrawn for a moment after it appears or changes, then left still. */
+function AreaBadge({ label, lit }: { label: AreaLabel; lit: boolean }) {
+  const [track, setTrack] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setTrack(false), 800); return () => clearTimeout(t); }, []);
+  const size = lit ? 30 : 24;
+  return (
+    <Marker coordinate={ll(label.at)} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={track} zIndex={lit ? 3 : 2}>
+      <View style={{ minWidth: size, height: size, borderRadius: size / 2, paddingHorizontal: 5, backgroundColor: COLORS[label.part], borderWidth: lit ? 3 : 2, borderColor: lit ? LIT : "#ffffff", alignItems: "center", justifyContent: "center" }}>
+        <Text allowFontScaling={false} style={{ color: "#ffffff", fontWeight: "800", fontSize: lit ? 15 : 13 }}>{label.n}</Text>
+      </View>
+    </Marker>
+  );
+}
 
 /**
  * The map for measuring (Apple Maps on iPhone and iPad; Android once a Google key is in place): the chosen aerial photo
@@ -45,7 +67,7 @@ const ll = (p: Pt) => ({ latitude: p[0], longitude: p[1] });
  * What's under the crosshair is read from the screen point in the middle of the map (Apple Maps' own "centre" can sit
  * a few points off it, below the crosshair on an iPad, as it allows for the status bar and the home bar).
  */
-export const MeasureMapView = forwardRef<MeasureMapHandle, Props>(function MeasureMapView({ start, photo, shapes, points, part, aim, dotMeters, selected, pin, pinLabel, onMove, onTap }, ref) {
+export const MeasureMapView = forwardRef<MeasureMapHandle, Props>(function MeasureMapView({ start, photo, shapes, points, part, aim, dotMeters, selected, pin, pinLabel, labels, spot, onMove, onTap }, ref) {
   const map = useRef<MapView>(null);
   const size = useRef({ w: 0, h: 0 });
   // How far the spot under the crosshair is from Apple Maps' "centre", as last measured (used while the map moves).
@@ -85,7 +107,7 @@ export const MeasureMapView = forwardRef<MeasureMapHandle, Props>(function Measu
         {own && photo.kind === "wms" && photo.template ? <WMSTile urlTemplate={photo.template} tileSize={256} maximumZ={22} shouldReplaceMapContent /> : null}
         {own && photo.kind === "tiles" && photo.template ? <UrlTile urlTemplate={photo.template} tileSize={256} maximumZ={22} maximumNativeZ={photo.maxNativeZ ?? 19} shouldReplaceMapContent /> : null}
         {shapes.map((s) => (
-          <Polygon key={s.id} coordinates={s.points.map(ll)} strokeColor={COLORS[partOf(s)]} strokeWidth={3} fillColor={`${COLORS[partOf(s)]}47`} />
+          <Polygon key={`${s.id}-${s.id === spot}`} coordinates={s.points.map(ll)} strokeColor={s.id === spot ? LIT : COLORS[partOf(s)]} strokeWidth={s.id === spot ? 6 : 3} fillColor={`${COLORS[partOf(s)]}47`} />
         ))}
         {points.length > 1 ? <Polyline coordinates={points.map(ll)} strokeColor={color} strokeWidth={3} /> : null}
         {points.length ? (
@@ -96,6 +118,8 @@ export const MeasureMapView = forwardRef<MeasureMapHandle, Props>(function Measu
             strokeColor={i === selected ? "#000000" : color} strokeWidth={3} fillColor={i === selected ? "#fde047" : "#ffffff"} />
         ))}
       </Fragment>
+      {/* Each area's number, so the map and the Areas list can be matched up. */}
+      {(labels ?? []).map((l) => <AreaBadge key={`${l.id}-${l.n}-${l.part}-${l.id === spot}-${l.at[0]}-${l.at[1]}`} label={l} lit={l.id === spot} />)}
       {/* The house being measured: a pin, so you know you're on the right lawn. */}
       {pin ? <Marker coordinate={ll(pin)} pinColor="red" title={pinLabel} tracksViewChanges={false} /> : null}
     </MapView>

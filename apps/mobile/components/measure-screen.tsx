@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, Switch, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -6,9 +6,9 @@ import { router } from "expo-router";
 import { SNAP_LABELS, distanceMeters, findWaybackVersions, formatFeet, type ImagerySource, type WaybackVersion } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import type { FieldSearch, FieldSearchRow } from "@/lib/field";
-import { APPLE, COLORS, PARTS, partOf, photoOf, pointsApart, shapeOfPart, snapCorner, sqft, totalsOf, waybackPhoto, zoomOf, type Drawn, type Part, type Photo, type Pt } from "@/lib/measure";
+import { APPLE, COLORS, PARTS, labelSpot, partOf, photoOf, pointsApart, shapeOfPart, snapCorner, sqft, totalsOf, waybackPhoto, zoomOf, type Drawn, type Part, type Photo, type Pt } from "@/lib/measure";
 import { store } from "@/lib/store";
-import { MeasureMapView, type MeasureMapHandle } from "./measure-map";
+import { MeasureMapView, type AreaLabel, type MeasureMapHandle } from "./measure-map";
 
 /** Where the measuring is: a customer's property (Save can put the sizes on it) or just an address. */
 export interface MeasurePlace {
@@ -118,6 +118,15 @@ function Glyph({ ch, size = 24 }: { ch: string; size?: number }) {
 }
 
 /** A button on the side bar: a drawing over a short label. */
+/** An area's number in the Areas list: the same round badge, in the area's colour, as on the map. */
+function AreaNumber({ n, color, lit }: { n: number | undefined; color: string; lit?: boolean }) {
+  return (
+    <View style={{ minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 5, backgroundColor: color, borderWidth: lit ? 2 : 0, borderColor: "#eab308", alignItems: "center", justifyContent: "center" }}>
+      <Text allowFontScaling={false} style={{ color: WHITE, fontWeight: "800", fontSize: 13 }}>{n ?? ""}</Text>
+    </View>
+  );
+}
+
 function RailButton({ label, a11y, icon, onPress, on, ring, disabled, fill }: { label: string; a11y?: string; icon: ReactNode; onPress: () => void; on?: boolean; ring?: string; disabled?: boolean; fill?: string }) {
   return (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={a11y ?? label} accessibilityState={{ selected: !!on || !!ring, disabled: !!disabled }}
@@ -210,6 +219,12 @@ export function MeasureScreen({ start, initial, place: place0, pin: pin0 = null 
   const [reopened, setReopened] = useState<{ original: Drawn; index: number } | null>(null);
   // A corner of the area being traced, picked (tapped) to move or remove.
   const [selected, setSelected] = useState<number | null>(null);
+  // The area picked in the Areas list (outlined in yellow on the map), while the list is open.
+  const [spot, setSpot] = useState<string | null>(null);
+  useEffect(() => { if (menu !== "areas") setSpot(null); }, [menu]);
+  // Opening the list from an area's number on the map scrolls the list to that area's card.
+  const areasList = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrollTo = useRef<string | null>(null);
 
   // Photos: the server's list (Oklahoma's leaf-off photo first), or Apple's own until it has loaded.
   const [photos, setPhotos] = useState<Photo[] | null>(null);
@@ -228,6 +243,14 @@ export function MeasureScreen({ start, initial, place: place0, pin: pin0 = null 
   // With the area being traced counted as soon as it has three corners.
   const totals = totalsOf(current ? [...shapes, current] : shapes);
   const partLabel = PARTS.find((x) => x.value === part)!.long;
+  // The areas in order, numbered 1, 2, 3… (a reopened one keeps its place and number): the same numbers on the map's
+  // badges and in the Areas list, so one can be found in the other.
+  const ordered: { id: string; part: Part; points: Pt[] }[] = shapes.map((x) => ({ id: x.id, part: partOf(x), points: x.points }));
+  if (reopened) ordered.splice(Math.min(reopened.index, ordered.length), 0, { id: reopened.original.id, part, points });
+  const numberOf: Record<string, number> = Object.fromEntries(ordered.map((x, i) => [x.id, i + 1]));
+  const labels: AreaLabel[] = ordered.filter((x) => x.points.length >= 3).map((x) => ({ id: x.id, n: numberOf[x.id], part: x.part, at: labelSpot(x.points) }));
+  /** Opens the Areas list at one area, outlined on the map. */
+  const showArea = (id: string) => { Keyboard.dismiss(); setSelected(null); setSpot(id); scrollTo.current = id; setMenu("areas"); };
   const changed = (next: Drawn[]) => { setShapes(next); setDirty(true); setSaved(null); };
 
   /** The drawing with the area being traced closed into it: a reopened one back where it was, under its own id. */
@@ -269,6 +292,11 @@ export function MeasureScreen({ start, initial, place: place0, pin: pin0 = null 
   };
   /** A tap on the map: on a corner of the area being traced, picks that corner (to move or remove); otherwise a corner there. */
   const tap = (at: Pt) => {
+    // Not tracing: a tap on an area's number opens it in the Areas list.
+    if (!points.length) {
+      const hit = labels.find((l) => pointsApart(l.at, at, mpp) <= 18);
+      if (hit) { showArea(hit.id); return; }
+    }
     const near = points.findIndex((p) => pointsApart(p, at, mpp) <= 22);
     if (near === 0 && points.length >= 3 && selected == null) { finish(); return; }
     if (near >= 0) { setSelected(selected === near ? null : near); return; }
@@ -307,7 +335,7 @@ export function MeasureScreen({ start, initial, place: place0, pin: pin0 = null 
     setShapes(next); setPoints([]); setReopened(null); setSelected(null);
   };
   const retype = (id: string, to: Part) => changed(shapes.map((x) => (x.id === id ? { ...x, ...shapeOfPart(to) } : x)));
-  const removeArea = (id: string) => ask("Remove this area?", "It comes off the drawing.", "Remove it", () => changed(shapes.filter((x) => x.id !== id)));
+  const removeArea = (id: string) => ask(`Remove area ${numberOf[id] ?? ""}?`.replace(" ?", "?"), "It comes off the drawing.", "Remove it", () => changed(shapes.filter((x) => x.id !== id)));
   const back = () => {
     if (dirty && (shapes.length || points.length)) ask("Leave without saving?", "What you've drawn here isn't saved.", "Leave", () => router.back());
     else router.back();
@@ -466,7 +494,7 @@ export function MeasureScreen({ start, initial, place: place0, pin: pin0 = null 
     <View style={{ flex: 1, backgroundColor: "#000" }}>
       <StatusBar style="light" />
       <MeasureMapView ref={map} start={start} photo={photo} shapes={shapes} points={points} part={part} aim={aimed.point} dotMeters={dotMeters}
-        selected={selected} pin={pin} pinLabel={place?.customer ?? place?.address}
+        selected={selected} pin={pin} pinLabel={place?.customer ?? place?.address} labels={labels} spot={spot}
         onMove={(m, d, settled) => { setMid(m); if (settled) setDelta(d); }}
         onTap={tap} />
       <Crosshair label={aimLabel} />
@@ -603,11 +631,14 @@ export function MeasureScreen({ start, initial, place: place0, pin: pin0 = null 
       {menu === "areas" ? (
         <View pointerEvents="box-none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: menuRight }}>
           <Menu title="AREAS" top={top + 12} width={menuWidth} onClose={() => setMenu(null)}>
-            <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ gap: 8 }}>
+            <ScrollView ref={areasList} style={{ maxHeight: 520 }} contentContainerStyle={{ gap: 8 }}>
               {!shapes.length && !reopened ? <Text style={{ color: "#667085", fontSize: 14 }}>None finished yet. Trace an area and press Finish.</Text> : null}
               {reopened ? (
                 <View style={{ gap: 6, padding: 10, borderRadius: 10, borderWidth: 2, borderColor: "#1f6feb", backgroundColor: "#eff6ff" }}>
-                  <Text style={{ fontSize: 15, fontWeight: "700", color: "#1c2330" }}>{partLabel}: reopened</Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <AreaNumber n={numberOf[reopened.original.id]} color={COLORS[part]} />
+                    <Text style={{ flex: 1, fontSize: 15, fontWeight: "700", color: "#1c2330" }}>{partLabel}: reopened</Text>
+                  </View>
                   <Text style={{ fontSize: 12, color: "#667085" }}>Keep tracing, or tap one of its corners to move or remove it. Finish closes it again.</Text>
                   <Pressable onPress={() => { putBack(); setMenu(null); }} accessibilityRole="button" accessibilityLabel="Put back as it was"
                     style={{ alignSelf: "flex-start", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: "#c9ced6" }}>
@@ -617,13 +648,19 @@ export function MeasureScreen({ start, initial, place: place0, pin: pin0 = null 
               ) : null}
               {shapes.map((x) => {
                 const kind = partOf(x);
+                const n = numberOf[x.id];
+                const lit = spot === x.id;
+                const long = PARTS.find((q) => q.value === kind)!.long;
                 return (
-                  <View key={x.id} accessibilityLabel={`${PARTS.find((q) => q.value === kind)!.long} area`} style={{ gap: 8, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: "#d2d7df" }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: COLORS[kind] }} />
-                      <Text style={{ flex: 1, fontSize: 15, fontWeight: "700", color: "#1c2330" }}>{PARTS.find((q) => q.value === kind)!.long}</Text>
+                  <View key={x.id} testID={lit ? "area-card-picked" : undefined} accessibilityLabel={`Area ${n}: ${long}`}
+                    onLayout={(e) => { if (scrollTo.current === x.id) { scrollTo.current = null; const y = e.nativeEvent.layout.y; setTimeout(() => areasList.current?.scrollTo({ y: Math.max(0, y - 4), animated: false }), 0); } }}
+                    style={{ gap: 8, padding: 10, borderRadius: 10, borderWidth: lit ? 2 : 1, borderColor: lit ? "#eab308" : "#d2d7df", backgroundColor: lit ? "#fefce8" : WHITE }}>
+                    <Pressable onPress={() => setSpot(lit ? null : x.id)} accessibilityRole="button" accessibilityLabel={lit ? `Area ${n} is outlined in yellow on the map` : `Show area ${n} on the map`}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <AreaNumber n={n} color={COLORS[kind]} lit={lit} />
+                      <Text style={{ flex: 1, fontSize: 15, fontWeight: "700", color: "#1c2330" }}>{long}</Text>
                       <Text style={{ fontSize: 14, color: "#1c2330", fontVariant: ["tabular-nums"] }}>{kind === "cut" ? "−" : ""}{sqft(totals.byId[x.id] ?? 0)}</Text>
-                    </View>
+                    </Pressable>
                     <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
                       {PARTS.map((q) => (
                         <Pressable key={q.value} onPress={() => retype(x.id, q.value)} accessibilityRole="button" accessibilityLabel={`Make it ${q.long.toLowerCase()}`} accessibilityState={{ selected: kind === q.value }}

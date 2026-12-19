@@ -25,6 +25,44 @@ export function totalsOf(shapes: Drawn[]) {
 export const shapeOfPart = (part: Part): Pick<Drawn, "kind" | "zone"> =>
   part === "cut" ? { kind: "cut", zone: null } : { kind: "turf", zone: part === "front" || part === "back" ? part : null };
 
+/**
+ * Where an area's number goes on the map: its middle (the centroid), or, for an L or U shape whose middle falls outside
+ * it, the middle of the widest stretch across it at that height, so the number always sits inside its own area.
+ */
+export function labelSpot(points: Pt[]): Pt {
+  const n = points.length;
+  if (!n) return [0, 0];
+  const o = points[0];
+  const c = Math.cos((o[0] * Math.PI) / 180);
+  // Flat x (east) and y (north) from the first corner, in degrees of latitude, so the sums keep their precision.
+  const xy = points.map((p) => [(p[1] - o[1]) * c, p[0] - o[0]] as const);
+  let a = 0, cx = 0, cy = 0;
+  for (let i = 0; i < n; i++) {
+    const [x0, y0] = xy[i]; const [x1, y1] = xy[(i + 1) % n];
+    const f = x0 * y1 - x1 * y0;
+    a += f; cx += (x0 + x1) * f; cy += (y0 + y1) * f;
+  }
+  let mx: number, my: number;
+  if (Math.abs(a) < 1e-14) { mx = xy.reduce((t, q) => t + q[0], 0) / n; my = xy.reduce((t, q) => t + q[1], 0) / n; }
+  else { mx = cx / (3 * a); my = cy / (3 * a); }
+  const back = (x: number, y: number): Pt => [o[0] + y, o[1] + x / c];
+  let inside = false;
+  const cuts: number[] = [];
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const [xi, yi] = xy[i]; const [xj, yj] = xy[j];
+    if (yi > my !== yj > my) {
+      const x = xi + ((my - yi) * (xj - xi)) / (yj - yi);
+      cuts.push(x);
+      if (mx < x) inside = !inside;
+    }
+  }
+  if (inside || cuts.length < 2) return back(mx, my);
+  cuts.sort((p, q) => p - q);
+  let best = 0;
+  for (let k = 2; k + 1 < cuts.length; k += 2) if (cuts[k + 1] - cuts[k] > cuts[best + 1] - cuts[best]) best = k;
+  return back((cuts[best] + cuts[best + 1]) / 2, my);
+}
+
 const DEG = 111_320;
 /** Ground meters to screen points around `o` (north up, so angles on screen are true angles), and back. */
 const toPx = (o: Pt, p: Pt, mpp: number) => ({ x: ((p[1] - o[1]) * DEG * Math.cos((o[0] * Math.PI) / 180)) / mpp, y: (-(p[0] - o[0]) * DEG) / mpp });
