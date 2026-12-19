@@ -4,6 +4,7 @@ import { useState } from "react";
 import { WIKI_LEVELS, WIKI_LEVEL_LABELS, hasRole, type Role, type WikiLevel, roleInArea } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useLeave } from "@/lib/back";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "./ui";
 import { Markdown } from "./markdown";
@@ -15,6 +16,7 @@ const HELP = "# Heading · ## Smaller heading · **bold** · *italic* · - bulle
 export function WikiEditor({ page, parentId }: { page?: any; parentId?: string | null }) {
   const { me } = useAuth();
   const router = useRouter();
+  const leave = useLeave();
   const pages = useApi<WikiListItem[]>("/wiki/pages");
   // Their level in the wiki (their role, or what the Permissions page gives them there).
   const role = (me ? roleInArea(me.user.role, me.access?.areas, "wiki") : "employee") as Role;
@@ -48,8 +50,9 @@ export function WikiEditor({ page, parentId }: { page?: any; parentId?: string |
     const saved = creating
       ? await api("/wiki/pages", { body: { title, body, ...access, ...placement, notify, note: note || undefined } })
       : await api(`/wiki/pages/${page.id}`, { method: "PATCH", body: { title, body, ...access, ...placement, notify, note: note || undefined, baseUpdatedAt: page.updatedAt } });
-    // A new page takes the blank form's place, so going back doesn't open an empty form again.
-    if (creating) router.replace(`/wiki/${saved.id}`); else router.push(`/wiki/${saved.id}`);
+    // A new page takes the blank form's place, so going back doesn't open an empty form again; a changed
+    // page goes back to where you were (the page itself, usually), not a new step in front of the form.
+    if (creating) router.replace(`/wiki/${saved.id}`); else leave(`/wiki/${saved.id}`);
   });
 
   return (

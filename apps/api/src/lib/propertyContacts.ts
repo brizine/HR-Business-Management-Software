@@ -86,7 +86,7 @@ export type Reached = { channel: FormOfContact | null; status: "sent" | "failed"
  * they have what it needs, else email, then a text to their cell. Someone reached only by a phone
  * call isn't sent anything; the office is told to call.
  */
-export async function reachContact(companyId: string, c: NotifyContact, company: Company, m: { subject: string; body: string; text: string }, o: { by: string | null; source: "office" | "automation" }): Promise<Reached> {
+export async function reachContact(companyId: string, c: NotifyContact, company: Company, m: { subject: string; body: string; text: string; ready?: { html: string; text: string } }, o: { by: string | null; source: "office" | "automation" }): Promise<Reached> {
   let channel = contactChannel(c);
   if (!channel) return { channel: null, status: "skipped", to: null, detail: `${c.name} has no email address or phone number` };
   // A company that holds texts about the service to people who agreed: without their agreement, an email if they have one.
@@ -107,7 +107,8 @@ export async function reachContact(companyId: string, c: NotifyContact, company:
   if (isUndeliverable(to)) return { channel, status: "skipped", to, detail: "That address can't get email" };
   if (!emailTransport()) return { channel, status: "skipped", to, detail: "Email isn't set up on the server" };
   // A service notice about the address they live or work at: no unsubscribe link (untick them on the property instead).
-  const msg = renderCustomerEmail({ company, subject: m.subject, body: m.body, vars: contactVars(c, company) });
+  // A template already filled in for them (a day-change message), or plain words with {first_name} and the like.
+  const msg = m.ready ? { subject: m.subject, html: m.ready.html, text: m.ready.text } : renderCustomerEmail({ company, subject: m.subject, body: m.body, vars: contactVars(c, company) });
   try {
     await emailTransport()!.send({ to, subject: msg.subject, text: msg.text, html: msg.html, fromName: company.name, replyTo: company.email ?? undefined });
     return { channel, status: "sent", to, detail: null };

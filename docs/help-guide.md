@@ -133,7 +133,10 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   tab, or a link in an email or text) there's nothing to go back to, so it goes to the page above instead: a
   customer goes to **Customers**, an invoice to **Invoices**, a report to its list of reports. A page from the
   menu opened fresh has no arrow until you move on from it. After you save a new estimate, invoice, work order,
-  agreement, course or wiki page, the arrow goes back past the blank form to where you started it.
+  agreement, course or wiki page, the arrow goes back past the blank form to where you started it. Press it three
+  times and you are three pages back, the way the browser's back button works: going to the page above never adds
+  a step, so the arrow never bounces you between the same two pages. **Cancel** and **Save** on an editor (an
+  estimate layout, a prepay offer, a wiki page) take you back the same way.
 - **Time boxes:** every box for a time (a work order's start and end, appointment windows, shifts, clock-ins,
   quiet hours, send-later, opening hours, the dispatch boards' start times) shows the hour, the minutes and **AM**/**PM**,
   each with **▲** and **▼** buttons, so no scroll wheel is needed. The hour buttons move an hour; the minute buttons
@@ -1088,7 +1091,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     matching detail (a cell phone for a text, an email address for an email).
   - **Receive service notifications for this property:** tick it and the contact hears about the service at this
     address, the same news the customer can get: when a visit here is **scheduled**, **moved to another day** or
-    **sent back to the waiting list** (when the office ticks the box to tell customers, in Edit work orders), and the
+    **sent back to the waiting list** (when the office ticks the box to tell customers, in Edit work orders or Rain
+    day; the words are your day-change templates under Resources → Templates, with the contact's name), and the
     **notice after a chemical application** (once those are on under Chemical Tracking → Customer notices), plus the
     **reminder before a work order**, **On my way** and Crewdesk's **Service completed** message when those
     automations are on. It goes by their Form of Contact; with none picked, by email, else a text to their cell. Someone reached only by
@@ -2678,6 +2682,18 @@ Invoice Layout under Invoices).
   you save one from the builder it keeps going out exactly as before.
 - **Crewdesk's own templates** (Invoice, Estimate and Payment receipt) keep their names and can't be deleted.
   Open one, then **Settings → Reset to Crewdesk's wording** puts it back.
+- **Day-change messages:** what customers get when their work's day changes is yours to word, one email and one
+  text for each: **New day (Crewdesk)** (work scheduled from the waiting list, or moved to another day in Edit
+  work orders), **Moved for the weather (Crewdesk)** (Rain day moves it to another day) and **Back to the waiting
+  list (Crewdesk)** (Rain day or Edit work orders sends it back). They go out only when the box to tell customers
+  is ticked, to each customer the way they asked (their Pre Visit Notification: a text or an email), and to the
+  property's contacts ticked for service notifications. The fill-ins for them: `{{EVENT_DATE}}` (the new day),
+  `{{EVENT_PREVIOUS_DATE}}` (the day it was on), `{{EVENT_SERVICE}}` (its first service in lowercase, "lawn
+  treatment"), `{{EVENT_PROPERTY_STREET}}`, `{{EVENT_ARRIVAL_WINDOW}}` ("between 9:00 AM and 12:00 PM", or "during
+  the day") and `{{EVENT_CHANGE_REASON}}` ("rain", "wind", "not being able to get in", "your request" or "a change
+  in our schedule", to read after "because of"). Each says in the editor when it goes out. Texts send from your
+  texting number; emails go out under your company name, with replies to your company email, and are kept with
+  the customer's emails. **Reset to Crewdesk's wording** puts the original back.
 - **Sent / History:** every invoice, estimate, receipt and template email, with a **Search**: Email ID, Subject,
   Content (**View** shows what was sent), Recipient, Status, Sent Time, Open Time, Open Count and Notes (the
   template used, or why it failed). Opens come from a tiny image in the email; some mail apps load it on their
@@ -4235,7 +4251,7 @@ the list, then **Edit work orders** to schedule them.
   properties (the truck their future work orders, packages and recurring visits get by default; it only shows for
   properties that don't have that truck yet, and says which truck they have now; unticked, only these work orders
   change truck), and **Tell customers about their new day, the way each asked** (a text or an email to those who
-  want one, only when their day changes; the ones
+  want one, only when their day changes, worded by your **New day** templates under Resources → Templates; the ones
   to call are listed for you). A property's contacts who are ticked to receive its service notifications, such
   as a tenant, are told as well, and counted beside the box. The truck's people for that day are put on any work
   order with nobody on it.
@@ -4550,7 +4566,7 @@ list, then **Edit work orders** to move them.
 - **Status and notes update on their own** every minute as crews start and finish (Open, On site, Done, Skipped).
   **Notes** opens the notes between the office and the crew on that work order.
 - **Edit work orders** (the window): **Move to** the **Dispatch board** or the **Waiting list**.
-  - Dispatch board: the **date**, the **truck / crew** (or **Keep each one's truck**: each stays on the truck it's
+  - Dispatch board: the **date**, **Assign to truck / crew** (or **Keep each one's truck**: each stays on the truck it's
     on now, and it says how many hours move to the new day), an **appointment window**, and the
     **route order**: **Optimize into the route**, **Add to the end**, or **Keep the current order**. Before you
     save it shows what that adds ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue Nov 24: 5.3 of 8 h"), in red
@@ -4559,8 +4575,10 @@ list, then **Edit work orders** to move them.
     make the truck the properties' **assigned truck** (only offered for properties that don't have it already),
     and **Tell customers about their new day, the way each asked** (a text or an email; the ones who want a call
     are listed for you). Only customers whose day changes are told: with the date left on the day they're already
-    on, it says there's nothing to send.
+    on, it says there's nothing to send. The words are your **New day** email and text (the link under the box
+    opens Resources → Templates).
   - Waiting list: why (rain, wind, no access, customer asked, other) and a note. They come off their routes.
+    **Tell customers it's put off, the way each asked** sends your **Back to the waiting list** email or text.
 - **Drag a row** onto another row to change its place in the route, or onto another crew's heading (or its rows)
   to give it to that crew; in the week view that can also be another day. The crew's heading shows what the drop
   would do while you hold it there.
@@ -4586,7 +4604,8 @@ list, then **Edit work orders** to move them.
   priority, skip (with why), or delete (admins).
 - **Rain or wind day…** (or **Rain day** on a crew's heading) moves the whole day's, or one crew's, open work
   orders in one step: to another day (the next working day is filled in) or back to the waiting list, with why.
-  Ones already started, done or skipped stay.
+  Ones already started, done or skipped stay. **Tell customers, the way each asked** sends your **Moved for the
+  weather** email or text (to another day) or **Back to the waiting list** (sent back), once to each customer.
 - **Waiting list** (the last heading in the list): **Show them** lists the waiting-list services that match the
   filters under the day's work, so you can pick from them; filtering by Map Code shows them automatically.
 

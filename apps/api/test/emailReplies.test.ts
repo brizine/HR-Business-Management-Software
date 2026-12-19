@@ -2017,16 +2017,20 @@ describe("Invoices, estimates, reminders, receipts and notices Crewdesk sends", 
     expect(auto.text).toContain("Unsubscribe: (link taken out of this copy)");
     expect((await thread("lou")).at(-1)).toMatchObject({ id: auto.id, sent: { kind: "automation", what: "Day-before reminder", auto: true, link: null } });
 
-    // A notice about a visit, the way the customer asked to hear (by email), sent when someone schedules it.
+    // A notice about a visit, the way the customer asked to hear (by email), sent when someone schedules it:
+    // the company's "New day" template, filled in from the work order.
     sent.length = 0;
+    const visitId = randomUUID();
+    await pool.query(`insert into visits (id, company_id, customer_id, number, title, date, status) values ($1, $2, $3, 990001, 'Lawn Treatment', '2026-12-22', 'open')`, [visitId, ID.company, ID.lou]);
     const teller = visitTeller(ID.company, office);
-    await teller.tell("email", { id: ID.lou, name: "Lou Lane" }, { sentence: "we're scheduled for your lawn treatment on Friday.", subject: "Your visit is scheduled" });
+    await teller.tell("email", { id: ID.lou, name: "Lou Lane" }, { change: "scheduled", visitId });
     expect(sent).toHaveLength(1);
+    expect(sent[0].text).toContain("We're scheduled for lawn treatment");
     const visit = (await kept("lou")).at(-1);
-    expect(visit).toMatchObject({ via: "visit", by_id: office, about_type: null });
-    expect(visit.subject).toMatch(/Your visit is scheduled$/);
-    expect((await thread("lou")).at(-1)).toMatchObject({ id: visit.id, by: "office Person", sent: { kind: "visit", what: "Visit notice", auto: false, link: null } });
-    expect((await whole("lou")).find((i) => i.emailId === visit.id)).toMatchObject({ title: "Visit notice emailed to Lou Lane", by: "office Person", href: null });
+    expect(visit).toMatchObject({ via: "visit", by_id: office, about_type: "visit", about_id: visitId });
+    expect(visit.subject).toMatch(/your lawn treatment is scheduled for Tuesday, December 22, 2026$/);
+    expect((await thread("lou")).at(-1)).toMatchObject({ id: visit.id, by: "office Person", sent: { kind: "visit", auto: false, link: { href: `/visits/${visitId}` } } });
+    await pool.query(`delete from visits where id = $1`, [visitId]);
   });
 
   it("keeps receipts and notices the same way, each called what it is", async () => {

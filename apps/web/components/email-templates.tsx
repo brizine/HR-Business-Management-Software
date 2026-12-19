@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  DESIGN_DEFAULTS, MESSAGE_KIND_LABELS, brandHeaderRow, contrastText, designHasContent, emptyDesign, newBlock, newRow, recolorHeaderRow, renderDesign, swapHomeworksPictures, withSavedRows,
+  DAY_CHANGE_SENT_WHEN, DESIGN_DEFAULTS, MESSAGE_KIND_LABELS, dayChangeOf, brandHeaderRow, contrastText, designHasContent, emptyDesign, newBlock, newRow, recolorHeaderRow, renderDesign, swapHomeworksPictures, withSavedRows,
   type EmailDesign, type Row, type SavedRow, type TemplateAudience,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -23,7 +23,7 @@ import type { Template } from "./templates";
 /** Homeworks' Insert Tags for the subject line. */
 const SUBJECT_TAGS = ["CUSTOMER FIRST NAME", "CUSTOMER LAST NAME", "CUSTOMER NAME", "CUSTOMER COMPANY NAME", "COMPANY OWNER FIRST NAME", "COMPANY OWNER LAST NAME", "COMPANY NAME", "INVOICE NUMBER", "ESTIMATE NUMBER"];
 type Full = Template & { design: EmailDesign | null };
-type Form = { id: string | null; name: string; subject: string; audience: TemplateAudience; system: boolean };
+type Form = { id: string | null; name: string; subject: string; audience: TemplateAudience; system: boolean; systemKey?: string | null };
 const BLANK: Form = { id: null, name: "", subject: "", audience: "customer", system: false };
 type Saved = SavedRow & { usedIn: number };
 type RowsInfo = { rows: Saved[]; brandColor: string | null; companyName: string; logoUrl: string | null };
@@ -93,7 +93,7 @@ export function EmailTemplatesTab({ list, reload }: { list: Template[]; reload: 
   const open = (t: Template) => void act.run(async () => {
     setAlert(null); setListError(null);
     const full = await api<Full>(`/templates/${t.id}`);
-    setForm({ id: full.id, name: full.name, subject: full.subject ?? "", audience: full.audience, system: full.system });
+    setForm({ id: full.id, name: full.name, subject: full.subject ?? "", audience: full.audience, system: full.system, systemKey: full.systemKey });
     setDesign(full.design ?? emptyDesign());
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
@@ -184,7 +184,7 @@ export function EmailTemplatesTab({ list, reload }: { list: Template[]; reload: 
               <div className="eb-field"><span>Who it&apos;s for</span>
                 <select aria-label="Who it's for" value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value as TemplateAudience })}><option value="customer">Customers</option><option value="internal">Your team</option></select>
               </div>
-              {form.system && <div className="eb-field col"><small>This is one of Crewdesk&apos;s own templates (invoices, estimates, receipts).</small><button type="button" className="eb-primary" disabled={act.busy} onClick={resetOwn}>Reset to Crewdesk&apos;s wording</button></div>}
+              {form.system && <div className="eb-field col"><small data-sent-when="">{dayChangeOf(form.systemKey) ? `One of Crewdesk's own day-change messages. ${DAY_CHANGE_SENT_WHEN[dayChangeOf(form.systemKey)!]}` : "This is one of Crewdesk's own templates (invoices, estimates, receipts)."}</small><button type="button" className="eb-primary" disabled={act.busy} onClick={resetOwn}>Reset to Crewdesk&apos;s wording</button></div>}
             </>
           )} />
         {act.error && <div className="hw-errors">{act.error}</div>}

@@ -6,7 +6,7 @@ import {
   type Block, type CustomValues, type EmailDesign, type FieldTag, type MessageKind, type PaymentMethod, type Props, type Row, type SavedRow, type TemplateDefaults, type TemplateVars,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import { assets, companies, customFields, customerNotes, customers, emailSavedRows, employees, estimateLines, estimates, invoicePayments, serviceTypes, invoices, properties, propertyAssignments, templates, todos, visitAssignees, visits, workOrders } from "../db/schema";
+import { assets, companies, customFields, customerNotes, customers, emailSavedRows, employees, estimateLines, estimates, invoicePayments, serviceTypes, invoices, properties, propertyAssignments, templates, todos, visitAssignees, visitLines, visits, workOrders } from "../db/schema";
 import { PUBLIC_API_URL, WEB_URL, emailTransport, type EmailMessage, type SentEmailKeep } from "./channels";
 import { customerUnsubscribeToken } from "./customerMessages";
 import { cardLinkFor } from "./cardLinks";
@@ -268,6 +268,9 @@ async function arrivalWindowFor(companyId: string, visit: { id: string; date: st
   return arrivalWindowText({ windowStart: visit.windowStart, windowEnd: visit.windowEnd, plannedMinutes });
 }
 
+/** A work order's day as messages say it: "Tuesday, December 22, 2026". */
+export const eventDayText = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+
 /** Every tag's value for a customer (and the invoice, estimate, work order or payment the message is about). */
 export async function templateVars(companyId: string, ctx: TemplateContext): Promise<TemplateVars> {
   const v: TemplateVars = { ...(await companyVars(companyId)), MESSAGE: ctx.message?.trim() ?? "" };
@@ -328,8 +331,12 @@ export async function templateVars(companyId: string, ctx: TemplateContext): Pro
   }
   if (visit) {
     const [p] = visit.propertyId ? await db.select().from(properties).where(eq(properties.id, visit.propertyId)) : [];
+    // Its first service, as a customer reads it ("your lawn treatment"); a work order without one goes by its title.
+    const [line] = await db.select({ name: serviceTypes.name }).from(visitLines).innerJoin(serviceTypes, eq(serviceTypes.id, visitLines.serviceTypeId))
+      .where(eq(visitLines.visitId, visit.id)).orderBy(asc(visitLines.sortOrder)).limit(1);
     Object.assign(v, {
-      EVENT_TITLE: visit.title, EVENT_DATE: visit.date ? new Date(`${visit.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "not scheduled yet",
+      EVENT_TITLE: visit.title, EVENT_DATE: visit.date ? eventDayText(visit.date) : "not scheduled yet",
+      EVENT_SERVICE: (line?.name ?? visit.title).toLowerCase(), EVENT_PROPERTY_STREET: p?.street ?? visit.location ?? "",
       EVENT_SCHEDULED_TIME: time12(visit.startTime), EVENT_PROPERTY_ADDRESS: p ? formatAddress(p) : visit.location ?? "", NOTES_TO_DISPATCHER: visit.notes ?? "",
       EVENT_NOTES: visit.completionNotes ?? "", PROPERTY_NOT_SERVICED_REASON: visit.skipReason ?? "",
       EVENT_ARRIVAL_WINDOW: await arrivalWindowFor(companyId, visit),

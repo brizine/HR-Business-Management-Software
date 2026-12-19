@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
-  BACK_REASON_LABELS, DEFAULT_START_TIME, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, DISPATCH_ROUTING, END, NO_DAY_PLAN, START, TRAFFIC_DEFAULT_CAP, TRAFFIC_PROVIDERS, TRAFFIC_PROVIDER_NAMES, crewFactor, customerName, eventKey, visitStopped, visitWorkedMinutes, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
+  BACK_REASON_LABELS, BACK_REASON_PHRASES, DEFAULT_START_TIME, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, DISPATCH_ROUTING, END, NO_DAY_PLAN, START, TRAFFIC_DEFAULT_CAP, TRAFFIC_PROVIDERS, TRAFFIC_PROVIDER_NAMES, crewFactor, customerName, eventKey, visitStopped, visitWorkedMinutes, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
   type DayPlan, type DispatchEditInput, type DispatchRouting, type DispatchSettings, type DispatchSettingsInput, type DriveModel, type EventKind, type LearningInfo, type Leg, type Measured, type Pt, type RouteOrder, type RoutePointInput, type RouteSaveInput, type TrafficProvider,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -17,6 +17,7 @@ import { driveMatrix, measureLegs, type Step } from "./routing";
 import { clearTrafficCache, sealTrafficKey, trafficTimes, type Drive } from "./traffic";
 import { correctLegs, fitCompany, storedModel } from "./driveLearning";
 import { nobodyTold, visitTeller, type VisitNotice } from "./visitNotices";
+import { eventDayText } from "./templates";
 import { moveLaterServices, movedBy } from "./laterServices";
 import { billingSettings } from "./invoices";
 import { agreementsById, isCovered } from "./levelBilling";
@@ -1022,13 +1023,11 @@ export async function rainDay(companyId: string, by: string, b: { date: string; 
   // Each customer hears once, the way they asked: a text, an email, or the office calls.
   const teller = visitTeller(companyId, by, { once: true });
   if (b.notify) {
-    const reason = BACK_REASON_LABELS[b.reason].toLowerCase();
+    // The words are the company's "Moved for the weather" or "Back to the waiting list" templates.
+    const vars = { EVENT_CHANGE_REASON: BACK_REASON_PHRASES[b.reason], EVENT_PREVIOUS_DATE: eventDayText(b.date) };
     for (const e of await eventsFor(companyId, keys, false)) {
       if (!e.customer) continue;
-      const what = (e.services[0]?.name ?? e.title).toLowerCase();
-      const notice = toDate
-        ? { subject: `your ${what} is moving to ${longDay(toDate)}`, sentence: `because of ${reason}, your ${what} is moving to ${longDay(toDate)}.` }
-        : { subject: `your ${what} on ${longDay(b.date)}`, sentence: `because of ${reason}, we couldn't get to your ${what} on ${longDay(b.date)}. We'll be in touch with a new day.` };
+      const notice: VisitNotice = { change: toDate ? "moved" : "put_off", visitId: e.id, vars };
       await teller.tell(e.notifyBefore, e.customer, notice);
       await teller.tellContacts(e.propertyId, notice);
     }
@@ -1062,7 +1061,6 @@ export async function dispatchList(companyId: string, from: string, to: string):
   };
 }
 
-const time12 = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`; };
 
 /** A crew's work orders on a day, in the order the board shows them: the route's stops in order, then the rest by time. */
 async function laneEvents(companyId: string, date: string, crewId: string) {
@@ -1156,10 +1154,7 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
     if (!scheduled.length) throw new HttpError(400, "Those are on the waiting list already");
     const why = `${BACK_REASON_LABELS[b.reason!]}${b.note ? `: ${b.note}` : ""}`;
     const done = await toWaitlist(companyId, { keys: scheduled.map((r) => eventKey("visit", r.id)), dueBy: "keep" }, why);
-    const told = await tell(scheduled, (r) => ({
-      subject: `your ${r.service.name.toLowerCase()} on ${longDay(r.date!)}`,
-      sentence: `because of ${BACK_REASON_LABELS[b.reason!].toLowerCase()}, we couldn't get to your ${r.service.name.toLowerCase()} on ${longDay(r.date!)}. We'll be in touch with a new day.`,
-    }));
+    const told = await tell(scheduled, (r) => ({ change: "put_off", visitId: r.id, vars: { EVENT_CHANGE_REASON: BACK_REASON_PHRASES[b.reason!], EVENT_PREVIOUS_DATE: eventDayText(r.date!) } }));
     return { to: "waitlist" as const, moved: done.moved, scheduled: 0, early: 0, ...told };
   }
 
@@ -1221,11 +1216,8 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
       await setLane(companyId, by, { date, crewId, keys: w.keys });
     }
   }
-  const window = b.windowStart ? ` ${b.windowEnd ? `between ${time12(b.windowStart)} and ${time12(b.windowEnd)}` : `after ${time12(b.windowStart)}`}` : "";
-  const told = await tell(rows.filter((r) => r.date !== date), (r) => ({
-    subject: `your ${r.service.name.toLowerCase()} is scheduled for ${longDay(date)}`,
-    sentence: `we're scheduled for ${r.service.name.toLowerCase()} at ${r.property.street} on ${longDay(date)}${window}.`,
-  }));
+  // The "New day" templates: the work order's new day and arrival window fill them in.
+  const told = await tell(rows.filter((r) => r.date !== date), (r) => ({ change: "scheduled", visitId: r.id, vars: r.date ? { EVENT_PREVIOUS_DATE: eventDayText(r.date) } : undefined }));
   return { to: "board" as const, moved: moved.length, scheduled: rows.length, early: early.length, later, ...told };
 }
 

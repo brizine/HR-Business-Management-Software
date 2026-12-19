@@ -1,5 +1,6 @@
 "use client";
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 
 /**
  * The back arrow on every page. It works like the browser's back button while you're moving around
@@ -52,6 +53,16 @@ export function useCanGoBack(): boolean {
     () => depth() > 0,
     () => false,
   );
+}
+
+/**
+ * Leaving a page when it's done (Cancel, or Save on an editor): back to the page you came from, like ←;
+ * on a page opened fresh, `fallback` takes this page's place. Never a new step, which would put this
+ * page behind the one you land on, so its ← would bring you straight back here.
+ */
+export function useLeave(): (fallback: string) => void {
+  const router = useRouter();
+  return useCallback((fallback: string) => { if (depth() > 0) router.back(); else router.replace(fallback); }, [router]);
 }
 
 /** Addresses that are only a folder of other pages, not a page of their own. */

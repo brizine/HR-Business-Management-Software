@@ -1,26 +1,35 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { DAY_CHANGE_TEMPLATE_KEYS, systemTemplate, type DayChange, type TemplateVars } from "@crewdesk/shared";
 import { db } from "../db";
-import { customers } from "../db/schema";
+import { customers, templates } from "../db/schema";
 import { emailTransport, isUndeliverable } from "./channels";
-import { companyInfo, messageVars, renderCustomerEmail } from "./customerMessages";
-import { contactLabel, contactsToNotify, reachContact } from "./propertyContacts";
-import { sendCustomerText, textingConfig } from "./texting";
+import { companyInfo } from "./customerMessages";
+import { contactLabel, contactVars, contactsToNotify, reachContact, type NotifyContact } from "./propertyContacts";
+import { ensureSystemTemplates, fillTemplateText, renderTemplateEmail, sendTemplateEmail, sendTemplateText, templateVars } from "./templates";
+import { textingConfig } from "./texting";
 
 /**
  * Telling customers about a visit the way each one asked (their Pre Visit Notification): a text,
  * an email, or a call from the office. Used when work is scheduled, moved to another day, or sent
  * back to the waiting list. A property's contacts who are ticked for service notifications (a
  * tenant, say) are told as well, each by their own form of contact.
+ *
+ * The words are the company's own: one email and one text template for each kind of change, under
+ * Resources → Templates ("New day", "Moved for the weather", "Back to the waiting list").
  */
 
 /** Who was told, and who couldn't be. `toCall` are the customers (and property contacts) the office should phone. */
 export type Told = { texted: number; notTexted: number; emailed: number; notEmailed: number; toCall: string[] };
 export const nobodyTold = (): Told => ({ texted: 0, notTexted: 0, emailed: 0, notEmailed: 0, toCall: [] });
 
-/** What to say: one sentence, without the company's name or a sign-off ("we're scheduled for … on Friday."). */
-export type VisitNotice = { sentence: string; subject: string };
+/**
+ * What to tell them: which change (its templates), the work order (its day, service, street and arrival
+ * window fill the tags), and what only the caller knows (why it changed, the day it was on).
+ */
+export type VisitNotice = { change: DayChange; visitId: string; vars?: TemplateVars };
 
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+type Channel = "email" | "text";
+type Template = { id?: string | null; subject: string | null; body: string };
 
 /**
  * A teller for one request. `once`: a customer with several work orders hears about the first only
@@ -32,22 +41,52 @@ export function visitTeller(companyId: string, by: string | null, o: { once?: bo
   let texting: boolean | null = null;
   let company: Awaited<ReturnType<typeof companyInfo>> | null = null;
   const co = async () => (company ??= await companyInfo(companyId));
+  const kept = new Map<string, Template>();
+  let ensured = false;
+
+  /** The company's template for this change and channel (Crewdesk's own words until they change them). */
+  async function template(change: DayChange, channel: Channel): Promise<Template> {
+    const key = DAY_CHANGE_TEMPLATE_KEYS[change][channel];
+    const have = kept.get(key);
+    if (have) return have;
+    if (!ensured) { await ensureSystemTemplates(companyId); ensured = true; }
+    const [row] = await db.select({ id: templates.id, subject: templates.subject, body: templates.body }).from(templates)
+      .where(and(eq(templates.companyId, companyId), eq(templates.systemKey, key)));
+    const own = systemTemplate(key)!;
+    const t = row ?? { id: null, subject: own.subject ?? null, body: own.body };
+    kept.set(key, t);
+    return t;
+  }
 
   async function email(customerId: string, n: VisitNotice) {
     const [cust] = await db.select().from(customers).where(eq(customers.id, customerId));
     const to = cust?.email?.trim();
     // A service notice (like an invoice): bulk-email unsubscribes don't stop it, but sample customers and dead addresses do.
     if (!cust || cust.companyId !== companyId || cust.sample || !to || isUndeliverable(to) || !emailTransport()) return false;
-    const c = await co();
-    const vars = (await messageVars(companyId, [cust.id], c)).get(cust.id);
-    if (!vars) return false;
-    const m = renderCustomerEmail({ company: c, subject: `${c.name}: ${n.subject}`, body: `Hello {first_name},\n\n${capital(n.sentence)}\n\nThank you,\n${c.name}`, vars });
     try {
-      await emailTransport()!.send({ to, subject: m.subject, text: m.text, html: m.html, fromName: c.name, replyTo: c.email ?? undefined, track: { companyId, customerId: cust.id, keepBody: true, keep: { kind: "visit", byId: by } } });
+      await sendTemplateEmail({
+        companyId, template: await template(n.change, "email"), to, ctx: { customerId: cust.id, visitId: n.visitId }, transactional: true, vars: n.vars,
+        keep: { kind: "visit", byId: by },
+      });
       return true;
     } catch {
       return false;
     }
+  }
+
+  /**
+   * A property contact's copy: the work order's tags, the change's own, and the contact's name where the
+   * customer's would be. Nothing else of the customer's account (a tenant isn't shown the owner's balance).
+   */
+  async function contactCopy(k: NotifyContact, n: VisitNotice) {
+    const all = { ...(await templateVars(companyId, { visitId: n.visitId, forText: true })), ...(n.vars ?? {}) };
+    const c = await co();
+    const who = contactVars(k, c);
+    const vars: TemplateVars = Object.fromEntries(Object.entries(all).filter(([tag]) => tag.startsWith("COMPANY_") || tag.startsWith("EVENT_") || tag in (n.vars ?? {})));
+    Object.assign(vars, { CUSTOMER_FIRST_NAME: who.first_name, CUSTOMER_LAST_NAME: who.last_name, CUSTOMER_NAME: k.name });
+    const [mail, text] = [await template(n.change, "email"), await template(n.change, "text")];
+    const m = await renderTemplateEmail(companyId, mail, vars);
+    return { subject: m.subject, body: "", text: fillTemplateText(text.body, vars), ready: { html: m.html, text: m.text } };
   }
 
   return {
@@ -64,8 +103,8 @@ export function visitTeller(companyId: string, by: string | null, o: { once?: bo
       }
       texting ??= !!(await textingConfig(companyId));
       if (!texting) { told.notTexted++; return; }
-      const s = await sendCustomerText(companyId, customer.id, `${(await co()).name}: ${n.sentence} Reply STOP to opt out.`, { by, source: "office" });
-      if (s.text && s.text.status !== "failed") told.texted++; else told.notTexted++;
+      const s = await sendTemplateText({ companyId, template: await template(n.change, "text"), ctx: { customerId: customer.id, visitId: n.visitId }, by, source: "office", vars: n.vars });
+      if (s.sent) told.texted++; else told.notTexted++;
     },
     /**
      * The property's contacts who get its service notifications hear the same news, whatever the
@@ -76,10 +115,7 @@ export function visitTeller(companyId: string, by: string | null, o: { once?: bo
       for (const k of await contactsToNotify(companyId, [propertyId])) {
         if (o.once && heard.has(`contact:${k.id}`)) continue;
         heard.add(`contact:${k.id}`);
-        const c = await co();
-        const r = await reachContact(companyId, k, c, {
-          subject: `${c.name}: ${n.subject}`, body: `Hello {first_name},\n\n${capital(n.sentence)}\n\nThank you,\n${c.name}`, text: `${c.name}: ${n.sentence} Reply STOP to opt out.`,
-        }, { by, source: "office" });
+        const r = await reachContact(companyId, k, await co(), await contactCopy(k, n), { by, source: "office" });
         if (r.status === "call") { const who = contactLabel(k); if (!told.toCall.includes(who)) told.toCall.push(who); }
         else if (r.channel === "text") { if (r.status === "sent") told.texted++; else told.notTexted++; }
         else if (r.channel === "email") { if (r.status === "sent") told.emailed++; else told.notEmailed++; }

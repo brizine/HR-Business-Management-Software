@@ -168,8 +168,9 @@ describe("property contacts", () => {
     expect(r.body).toMatchObject({ scheduled: 1, emailed: 1, notEmailed: 0, texted: 1, notTexted: 0, toCall: ["Pat Manager (property manager)"] });
     expect(mailTo("tina")).toHaveLength(1);
     expect(mailTo("tina")[0]).toMatchObject({ fromName: "Rentals Co", replyTo: "office@contacts.test" });
-    expect(mailTo("tina")[0].subject).toMatch(/^Rentals Co: your fertilizer is scheduled for \w+day, \w+ \d+$/);
-    expect(mailTo("tina")[0].text).toMatch(/Hello Tina,\n\nWe're scheduled for fertilizer at 215 Elm St on \w+day, \w+ \d+\.\n\nThank you,\nRentals Co/);
+    // The company's "New day" templates, with the contact's own name where the customer's would be.
+    expect(mailTo("tina")[0].subject).toMatch(/^Rentals Co: your fertilizer is scheduled for \w+day, \w+ \d+, \d{4}$/);
+    expect(mailTo("tina")[0].text).toMatch(/Hello Tina,\n\nWe're scheduled for fertilizer at 215 Elm St on \w+day, \w+ \d+, \d{4}, arriving during the day\.\n\nThank you,\nRentals Co/);
     expect(mailTo("tina")[0].text).not.toMatch(/unsubscribe/i);
     expect(texts).toEqual([{ to: "+14055550143", body: expect.stringMatching(/^Rentals Co: we're scheduled for fertilizer at 215 Elm St on .+\. Reply STOP to opt out\.$/) }]);
     // The landlord and the unticked neighbor heard nothing.
@@ -199,7 +200,7 @@ describe("property contacts", () => {
     mail.length = 0; texts.length = 0;
     const back = await call("POST", "/dispatch/edit", "office", { visitIds: [ID.wo], to: "waitlist", reason: "rain", notify: true });
     expect(back.body).toMatchObject({ to: "waitlist", emailed: 0, texted: 1 });
-    expect(texts[0]).toMatchObject({ to: "+14055550144", body: expect.stringMatching(/because of rain, we couldn't get to your fertilizer/) });
+    expect(texts[0]).toMatchObject({ to: "+14055550144", body: expect.stringMatching(/because of rain, we couldn't get to your fertilizer on \w+day, \w+ \d+, \d{4}\. We'll be in touch with a new day\./i) });
     expect(mailTo("tina")).toHaveLength(0);
     expect((await waiting(ID.wo)).property.notifyContacts).toBe(2);
     await call("PUT", `/properties/${ID.rental}/contacts/${ID.tina}`, "office", { firstName: "Tina", lastName: "Tenant", nickname: "T", email: email("tina"), cellPhone: "405-555-0142", notify: true });

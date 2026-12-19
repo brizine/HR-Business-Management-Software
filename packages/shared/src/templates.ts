@@ -70,6 +70,10 @@ export const TEMPLATE_TAGS: TemplateTag[] = [
   { tag: "EVENT_SCHEDULED_TIME", label: "Scheduled time", group: "Work order", needs: "visit", example: "9:00 AM" },
   { tag: "EVENT_ARRIVAL_WINDOW", label: "Arrival window (reads on after \"arriving\")", group: "Work order", needs: "visit", example: "between 10:00 AM and 12:00 PM" },
   { tag: "EVENT_PROPERTY_ADDRESS", label: "Property address", group: "Work order", needs: "visit", example: "123 Main St, Norman, OK 73069" },
+  { tag: "EVENT_PROPERTY_STREET", label: "Property street (no city)", group: "Work order", needs: "visit", example: "123 Main St" },
+  { tag: "EVENT_SERVICE", label: "Service, in lowercase (reads on after \"your\")", group: "Work order", needs: "visit", example: "lawn treatment" },
+  { tag: "EVENT_PREVIOUS_DATE", label: "Day it was on (messages about a change of day)", group: "Work order", needs: "visit", example: "Monday, November 30, 2026" },
+  { tag: "EVENT_CHANGE_REASON", label: "Why its day changed (reads on after \"because of\")", group: "Work order", needs: "visit", example: "rain" },
   { tag: "NOTES_TO_DISPATCHER", label: "Work order notes", group: "Work order", needs: "visit", example: "Back gate code 1234" },
   { tag: "EVENT_NOTES", label: "What the crew wrote when finished", group: "Work order", needs: "visit", example: "Treated front and back; gate latched" },
   { tag: "PROPERTY_NOT_SERVICED_REASON", label: "Why it was skipped", group: "Work order", needs: "visit", example: "Gate locked" },
@@ -308,7 +312,27 @@ export const templateImportSchema = z.object({
  * Crewdesk's own templates for what it sends (one per kind and channel). Every company gets a
  * copy it can change; "Reset" puts this wording back.
  */
-export type SystemTemplate = { key: string; kind: MessageKind | "visitform" | "prepay_offer" | "payment_failed" | "statement" | "card_link" | "on_my_way" | "visit_reminder" | "service_done" | "review_request" | "card_needed"; channel: TemplateChannel; name: string; subject?: string; body: string };
+export type SystemTemplate = { key: string; kind: MessageKind | "visitform" | "prepay_offer" | "payment_failed" | "statement" | "card_link" | "on_my_way" | "visit_reminder" | "service_done" | "review_request" | "card_needed" | "day_change"; channel: TemplateChannel; name: string; subject?: string; body: string };
+/**
+ * What a customer hears when a work order's day changes and the office ticks "Tell customers" (the way each asked:
+ * a text or an email): put on a day (Edit work orders, scheduling from the waiting list), moved for the weather (Rain
+ * or wind day), or sent back to the waiting list.
+ */
+export const DAY_CHANGE_TEMPLATE_KEYS = {
+  scheduled: { email: "day_scheduled_email", text: "day_scheduled_text" },
+  moved: { email: "day_moved_email", text: "day_moved_text" },
+  put_off: { email: "day_put_off_email", text: "day_put_off_text" },
+} as const;
+export type DayChange = keyof typeof DAY_CHANGE_TEMPLATE_KEYS;
+/** When each day-change message goes out, for the template editor. */
+export const DAY_CHANGE_SENT_WHEN: Record<DayChange, string> = {
+  scheduled: "Goes out when work is scheduled from the waiting list, or moved to another day in Edit work orders, with the box to tell customers ticked. Each customer gets the text or the email, the way they asked.",
+  moved: "Goes out when Rain day moves a truck's work to another day, with the box to tell customers ticked. Each customer gets the text or the email, the way they asked.",
+  put_off: "Goes out when work is sent back to the waiting list (Rain day, or Edit work orders → Waiting list), with the box to tell customers ticked. Each customer gets the text or the email, the way they asked.",
+};
+/** The change a Crewdesk template is for, from its key ("day_moved_text" → "moved"). */
+export const dayChangeOf = (key: string | null | undefined): DayChange | null =>
+  (Object.keys(DAY_CHANGE_TEMPLATE_KEYS) as DayChange[]).find((c) => DAY_CHANGE_TEMPLATE_KEYS[c].email === key || DAY_CHANGE_TEMPLATE_KEYS[c].text === key) ?? null;
 /** Crewdesk's own email and text for a prepay offer (Billing → Prepay Offers picks these unless others are chosen). */
 export const PREPAY_OFFER_TEMPLATE_KEYS = { email: "prepay_offer_email", text: "prepay_offer_text" } as const;
 /** The email that sends a customer a copy of a submitted visit form (when the form is set to). */
@@ -485,6 +509,30 @@ export const SYSTEM_TEMPLATES: SystemTemplate[] = [
 <p>Thank you,<br>{{COMPANY_NAME}}</p>`,
   },
   { key: "review_request_text", kind: "review_request", channel: "text", name: "Review request text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, thank you for choosing {{COMPANY_NAME}}! Would you take a minute to leave us a review? {{REVIEW_PAGE}} If anything wasn't right, call us at {{COMPANY_PHONE}} and we'll make it right." },
+  {
+    key: DAY_CHANGE_TEMPLATE_KEYS.scheduled.email, kind: "day_change", channel: "email", name: "New day (Crewdesk)",
+    subject: "{{COMPANY_NAME}}: your {{EVENT_SERVICE}} is scheduled for {{EVENT_DATE}}",
+    body: `<p>Hello {{CUSTOMER_FIRST_NAME}},</p>
+<p>We're scheduled for {{EVENT_SERVICE}} at {{EVENT_PROPERTY_STREET}} on {{EVENT_DATE}}, arriving {{EVENT_ARRIVAL_WINDOW}}.</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  { key: DAY_CHANGE_TEMPLATE_KEYS.scheduled.text, kind: "day_change", channel: "text", name: "New day text (Crewdesk)", body: "{{COMPANY_NAME}}: we're scheduled for {{EVENT_SERVICE}} at {{EVENT_PROPERTY_STREET}} on {{EVENT_DATE}}, arriving {{EVENT_ARRIVAL_WINDOW}}. Reply STOP to opt out." },
+  {
+    key: DAY_CHANGE_TEMPLATE_KEYS.moved.email, kind: "day_change", channel: "email", name: "Moved for the weather (Crewdesk)",
+    subject: "{{COMPANY_NAME}}: your {{EVENT_SERVICE}} is moving to {{EVENT_DATE}}",
+    body: `<p>Hello {{CUSTOMER_FIRST_NAME}},</p>
+<p>Because of {{EVENT_CHANGE_REASON}}, your {{EVENT_SERVICE}} is moving to {{EVENT_DATE}}.</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  { key: DAY_CHANGE_TEMPLATE_KEYS.moved.text, kind: "day_change", channel: "text", name: "Moved for the weather text (Crewdesk)", body: "{{COMPANY_NAME}}: because of {{EVENT_CHANGE_REASON}}, your {{EVENT_SERVICE}} is moving to {{EVENT_DATE}}. Reply STOP to opt out." },
+  {
+    key: DAY_CHANGE_TEMPLATE_KEYS.put_off.email, kind: "day_change", channel: "email", name: "Back to the waiting list (Crewdesk)",
+    subject: "{{COMPANY_NAME}}: your {{EVENT_SERVICE}} on {{EVENT_PREVIOUS_DATE}}",
+    body: `<p>Hello {{CUSTOMER_FIRST_NAME}},</p>
+<p>Because of {{EVENT_CHANGE_REASON}}, we couldn't get to your {{EVENT_SERVICE}} on {{EVENT_PREVIOUS_DATE}}. We'll be in touch with a new day.</p>
+<p>Thank you,<br>{{COMPANY_NAME}}</p>`,
+  },
+  { key: DAY_CHANGE_TEMPLATE_KEYS.put_off.text, kind: "day_change", channel: "text", name: "Back to the waiting list text (Crewdesk)", body: "{{COMPANY_NAME}}: because of {{EVENT_CHANGE_REASON}}, we couldn't get to your {{EVENT_SERVICE}} on {{EVENT_PREVIOUS_DATE}}. We'll be in touch with a new day. Reply STOP to opt out." },
 ];
 export const systemTemplate = (key: string) => SYSTEM_TEMPLATES.find((t) => t.key === key);
 
