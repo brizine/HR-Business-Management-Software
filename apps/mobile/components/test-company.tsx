@@ -9,8 +9,19 @@ import { usePhotoQueue } from "@/lib/photo-queue";
 import { Button, Card, Txt, useTheme } from "@/components/ui";
 
 type Status =
-  | { isTest: true; realCompanyName: string | null }
+  | { isTest: true; realCompanyName: string | null; canCopyIn?: boolean }
   | { isTest: false; exists: boolean; name: string | null; canOpen: boolean };
+
+/** What copying the real company's price list into the test company adds, and what it leaves alone. */
+type PriceListCopy = {
+  from: string; into: string;
+  services: { add: string[]; skip: string[] }; packages: { add: string[]; skip: string[] };
+  products: { add: string[]; reuse: string[]; addRates: string[] }; mixes: { add: string[]; reuse: string[] };
+  methods: { add: string[] }; labels: number;
+};
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** "Round 1, Round 2, Aeration and 4 more" */
+const someNames = (names: string[], max = 6) => (names.length > max ? `${names.slice(0, max).join(", ")} and ${names.length - max} more` : names.join(", "));
 
 /** What filling or clearing today's sample route did (the same answer the website shows). */
 type SampleRouteResult = { stops: number; removed: number; kept: number; truck: string; date: string };
@@ -105,7 +116,56 @@ export function TestCompanyCard() {
         <Button title="Clear the sample stops" kind="secondary" disabled={busy} onPress={() => route("DELETE")} />
         {done ? <Txt accessibilityLiveRegion="polite">{done}</Txt> : null}
       </Card>
+      {s.canCopyIn ? <CopyFromReal real={real} /> : null}
       <Button title={`Back to ${real}`} kind="secondary" disabled={busy} onPress={() => switchTo("/auth/test-company/back", real)} />
     </View>
+  );
+}
+
+/**
+ * In the test company, for owners and admins of the real one: bring the real company's services and packages in, with
+ * the products and mixes they use and every other active product and mix, so the sample stops and the Chemicals step
+ * work like the real thing. A look first; names already here are left alone; product costs stay in the real company.
+ */
+function CopyFromReal({ real }: { real: string }) {
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<PriceListCopy | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const call = (method: "GET" | "POST") => {
+    setBusy(true);
+    api<PriceListCopy>("/auth/test-company/copy-from-real", method === "POST" ? { method, body: {} } : {})
+      .then((r) => {
+        if (method === "GET") { setPreview(r); setDone(null); return; }
+        setPreview(null);
+        const what = [plural(r.services.add.length, "service"), plural(r.packages.add.length, "package"), plural(r.products.add.length, "product"), plural(r.mixes.add.length, "mix", "mixes")];
+        setDone(`Copied ${what.slice(0, -1).join(", ")} and ${what[what.length - 1]} from ${r.from}. Fill today's route again to put the stops on a service with its chemicals.`);
+      })
+      .catch((e) => tell("That didn't work", (e as Error).message))
+      .finally(() => setBusy(false));
+  };
+  const p = preview;
+  const nothing = !!p && !p.services.add.length && !p.packages.add.length && !p.products.add.length && !p.mixes.add.length;
+  const line = (label: string, names: string[]) => (names.length ? <Txt key={label}><Txt style={{ fontWeight: "700" }}>{label} ({names.length}):</Txt> {someNames(names)}</Txt> : null);
+  return (
+    <Card title={`Copy ${real}'s price list`}>
+      <Txt muted>Bring {real}&apos;s services and packages in, with the products and mixes they use and every other product and mix, so the sample stops&apos; Chemicals and the Add a product and Add a mix menus work like the real thing. Anything already here by name is left alone. Product costs stay in {real}.</Txt>
+      {!p ? <Button title="See what would be copied" kind="secondary" disabled={busy} busy={busy} onPress={() => call("GET")} /> : null}
+      {p ? (
+        <>
+          {nothing ? <Txt>Everything in {p.from} is already here by name, so there&apos;s nothing to copy.</Txt> : <Txt>Copying from {p.from} into {p.into}:</Txt>}
+          {line("Services", p.services.add)}
+          {line("Packages", p.packages.add)}
+          {line("Products", p.products.add)}
+          {line("Mixes", p.mixes.add)}
+          {line("Application methods", p.methods.add)}
+          {p.services.skip.length + p.packages.skip.length + p.products.reuse.length + p.mixes.reuse.length ? (
+            <Txt muted>Already here by name, left as they are: {[p.services.skip.length && plural(p.services.skip.length, "service"), p.packages.skip.length && plural(p.packages.skip.length, "package"), p.products.reuse.length && plural(p.products.reuse.length, "product"), p.mixes.reuse.length && plural(p.mixes.reuse.length, "mix", "mixes")].filter(Boolean).join(", ")}.</Txt>
+          ) : null}
+          {!nothing ? <Button title="Copy them in" disabled={busy} busy={busy} onPress={() => call("POST")} /> : null}
+          <Button title={nothing ? "Close" : "Cancel"} kind="secondary" disabled={busy} onPress={() => setPreview(null)} />
+        </>
+      ) : null}
+      {done ? <Txt accessibilityLiveRegion="polite">{done}</Txt> : null}
+    </Card>
   );
 }

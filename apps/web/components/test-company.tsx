@@ -5,7 +5,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 
-type Status = { isTest: true; realCompanyName: string | null } | { isTest: false; exists: boolean; name: string | null; canCreate: boolean; canOpen: boolean; canCopy?: boolean };
+type Status = { isTest: true; realCompanyName: string | null; canCopyIn?: boolean } | { isTest: false; exists: boolean; name: string | null; canCreate: boolean; canOpen: boolean; canCopy?: boolean };
 
 /** What copying the test company's services and packages adds to the real company, and what it leaves alone. */
 type PriceListCopy = {
@@ -171,6 +171,8 @@ export async function backToRealCompany() {
  */
 export function TestBadge() {
   const { me } = useAuth();
+  const status = useApi<Status>(me?.company.isTest ? "/auth/test-company" : null);
+  const s = status.data;
   const { busy, error, run } = useAction();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -191,10 +193,57 @@ export function TestBadge() {
           <strong>Test company</strong>
           <p className="muted" style={{ margin: "4px 0 10px" }}>Sample customers and test-mode payments only; nothing here is real or reaches your real books.</p>
           <SampleRoute busy={busy} run={run} />
+          {s?.isTest && s.canCopyIn && <CopyFromReal real={s.realCompanyName ?? "your company"} busy={busy} run={run} />}
           <button className="btn primary" disabled={busy} onClick={() => run(backToRealCompany)}>Back to the real company</button>
           {error && <p className="error" style={{ margin: "8px 0 0" }}>{error}</p>}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * In the test company, for owners and admins of the real one: bring the real company's services and packages in, with
+ * the products and mixes they use and every other active product and mix, so the sample stops and the phone app's
+ * chemicals step work like the real thing. A look first; names already here are left alone; product costs stay behind.
+ */
+function CopyFromReal({ real, busy, run }: { real: string; busy: boolean; run: (f: () => Promise<void>) => void }) {
+  const [preview, setPreview] = useState<PriceListCopy | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const look = () => run(async () => { setDone(null); setPreview(await api<PriceListCopy>("/auth/test-company/copy-from-real")); });
+  const copy = () => run(async () => {
+    const r = await api<PriceListCopy>("/auth/test-company/copy-from-real", { method: "POST" });
+    setPreview(null);
+    const what = [plural(r.services.add.length, "service"), plural(r.packages.add.length, "package"), plural(r.products.add.length, "product"), plural(r.mixes.add.length, "mix", "mixes")];
+    setDone(`Copied ${what.slice(0, -1).join(", ")} and ${what[what.length - 1]} from ${r.from}. Fill today's route again to put the stops on a service with its chemicals.`);
+  });
+  const p = preview;
+  const nothing = !!p && !p.services.add.length && !p.packages.add.length && !p.products.add.length && !p.mixes.add.length;
+  const kept = p ? p.services.skip.length + p.packages.skip.length + p.products.reuse.length + p.mixes.reuse.length : 0;
+  return (
+    <div className="stack" style={{ gap: 6, margin: "0 0 12px" }}>
+      <strong style={{ fontSize: 13 }}>Copy {real}&apos;s price list</strong>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>Services and packages, with their products and mixes and every other product and mix, so the sample stops&apos; chemicals work like the real thing. Names already here are left alone; product costs stay in {real}.</p>
+      {!p && <div><button className="btn sm" disabled={busy} onClick={look}>See what would be copied</button></div>}
+      {p && (
+        <div className="stack" style={{ gap: 4, fontSize: 13 }}>
+          {nothing ? <span>Everything in {p.from} is already here by name.</span> : (
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              <Names label="Services" names={p.services.add} />
+              <Names label="Packages" names={p.packages.add} />
+              <Names label="Products" names={p.products.add} />
+              <Names label="Mixes" names={p.mixes.add} />
+              <Names label="Application methods" names={p.methods.add} />
+            </ul>
+          )}
+          {kept > 0 && <span className="muted">{plural(kept, "name")} already here, left as they are.</span>}
+          <div className="row" style={{ gap: 8 }}>
+            {!nothing && <button className="btn sm primary" disabled={busy} onClick={copy}>Copy them in</button>}
+            <button className="btn sm" disabled={busy} onClick={() => setPreview(null)}>{nothing ? "Close" : "Cancel"}</button>
+          </div>
+        </div>
+      )}
+      {done && <p role="status" style={{ margin: 0, fontSize: 13 }}>{done}</p>}
     </div>
   );
 }

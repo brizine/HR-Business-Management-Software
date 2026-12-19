@@ -26,18 +26,28 @@ export interface PriceListCopy {
 
 class Preview extends Error {}
 
+/** How a copy runs. */
+export interface CopyOptions {
+  /** false: work it all out and undo it, so the preview is exactly what the copy will do. */
+  apply: boolean;
+  /** Every active product and mix comes too, not just the ones the copied services use (into the test company, for the app's menus). */
+  everyChemical?: boolean;
+  /** Product costs come with new products (true unless said). Off into the test company, where everyone is an admin. */
+  costs?: boolean;
+}
+
 /**
- * Copies the test company's services and packages into the real company, with the products, mixes
- * and application methods the copied services use. Anything the real company already has by the
- * same name is left as it is and used instead (a package round on a skipped service points at the
- * real company's service of that name). `apply: false` works it all out and undoes it, so the
- * preview is exactly what the copy will do.
+ * Copies one company's services and packages into another, with the products, mixes and application
+ * methods the copied services use: the test company's into the real one (its first use), or the real
+ * company's into the test company. Anything the company copied into already has by the same name is
+ * left as it is and used instead (a package round on a skipped service points at the service of that
+ * name there). The names below say "test" for where it's copied from and "real" for where it goes.
  */
-export async function copyPriceList(testId: string, realId: string, byId: string, opts: { apply: boolean }): Promise<PriceListCopy> {
+export async function copyPriceList(testId: string, realId: string, byId: string, opts: CopyOptions): Promise<PriceListCopy> {
   let out: PriceListCopy | null = null;
   try {
     await db.transaction(async (tx) => {
-      out = await copyIn(tx, testId, realId, byId);
+      out = await copyIn(tx, testId, realId, byId, opts);
       if (!opts.apply) throw new Preview();
     });
   } catch (e) {
@@ -46,7 +56,7 @@ export async function copyPriceList(testId: string, realId: string, byId: string
   return out!;
 }
 
-async function copyIn(tx: Tx, testId: string, realId: string, byId: string): Promise<PriceListCopy> {
+async function copyIn(tx: Tx, testId: string, realId: string, byId: string, opts: CopyOptions): Promise<PriceListCopy> {
   // The same lock the price list takes, so a service saved at the same moment can't end up twice.
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`service-names:${realId}`}))`);
   const out: PriceListCopy = { services: { add: [], skip: [] }, packages: { add: [], skip: [] }, products: { add: [], reuse: [], addRates: [] }, mixes: { add: [], reuse: [] }, methods: { add: [] }, labels: 0 };
@@ -71,11 +81,18 @@ async function copyIn(tx: Tx, testId: string, realId: string, byId: string): Pro
   const newIds = newServices.map((s) => s.id);
   const links = newIds.length ? await tx.select().from(serviceProducts).where(inArray(serviceProducts.serviceTypeId, newIds)).orderBy(asc(serviceProducts.sortOrder)) : [];
   const mixLinks = newIds.length ? await tx.select().from(serviceMixes).where(inArray(serviceMixes.serviceTypeId, newIds)).orderBy(asc(serviceMixes.sortOrder)) : [];
-  const testMixes = mixLinks.length ? await tx.select().from(chemicalMixes).where(and(eq(chemicalMixes.companyId, testId), inArray(chemicalMixes.id, [...new Set(mixLinks.map((m) => m.mixId))]))).orderBy(asc(chemicalMixes.sortOrder)) : [];
+  const linkedMixIds = [...new Set(mixLinks.map((m) => m.mixId))];
+  // Into the test company every active mix comes too, so the app's Add a mix has them all.
+  const testMixes = (opts.everyChemical || linkedMixIds.length)
+    ? (await tx.select().from(chemicalMixes).where(eq(chemicalMixes.companyId, testId)).orderBy(asc(chemicalMixes.sortOrder), asc(chemicalMixes.name)))
+      .filter((m) => linkedMixIds.includes(m.id) || (opts.everyChemical && m.active))
+    : [];
   const realMixes = byName(await tx.select().from(chemicalMixes).where(eq(chemicalMixes.companyId, realId)));
   const newMixes = testMixes.filter((m) => !realMixes.has(nameKey(m.name)));
   const mixItems = newMixes.length ? await tx.select().from(chemicalMixItems).where(inArray(chemicalMixItems.mixId, newMixes.map((m) => m.id))).orderBy(asc(chemicalMixItems.sortOrder)) : [];
-  const productIds = [...new Set([...links.map((l) => l.productId), ...mixItems.map((i) => i.productId)])];
+  // Into the test company every active product comes too, so the app's Add a product has them all.
+  const everyProduct = opts.everyChemical ? (await tx.select({ id: products.id }).from(products).where(and(eq(products.companyId, testId), eq(products.active, true)))).map((p) => p.id) : [];
+  const productIds = [...new Set([...links.map((l) => l.productId), ...mixItems.map((i) => i.productId), ...everyProduct])];
   const testProducts = productIds.length ? await tx.select().from(products).where(and(eq(products.companyId, testId), inArray(products.id, productIds))).orderBy(asc(products.name)) : [];
   const realProducts = byName(await tx.select().from(products).where(eq(products.companyId, realId)));
   const newProducts = testProducts.filter((p) => !realProducts.has(nameKey(p.name)));
@@ -137,7 +154,7 @@ async function copyIn(tx: Tx, testId: string, realId: string, byId: string): Pro
       const [rate] = await tx.insert(productRates).values(rateRow(r, row.id, r.sortOrder)).returning({ id: productRates.id });
       rateMap.set(r.id, rate.id);
     }
-    const costs = await tx.select().from(productCosts).where(eq(productCosts.productId, p.id));
+    const costs = opts.costs === false ? [] : await tx.select().from(productCosts).where(eq(productCosts.productId, p.id));
     if (costs.length) await tx.insert(productCosts).values(costs.map(({ id: _i, productId: _p, createdById: _b, createdAt: _t, ...c }) => ({ ...c, productId: row.id, createdById: byId })));
     // Labels share the stored file (files are never deleted, and each is sealed with its own key).
     const labels = await tx.select().from(productLabels).where(eq(productLabels.productId, p.id));

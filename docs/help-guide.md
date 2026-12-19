@@ -3855,10 +3855,19 @@ A separate company, named after yours with "(Test)", for trying things out witho
   priced with the test company's first service that has products or a mix attached in its Price List (else its first
   chemical service, else its first service; a sample "Lawn treatment" is added if it has none), so the stops'
   **🧪 Chemicals** bring those in. The test company has its own Price List, products and mixes, apart from your real
-  company's: add them there to try the chemicals step. Try the stop
+  company's: copy yours in (below) or add them there to try the chemicals step. Try the stop
   buttons, photos and the route sheet as a tech would. **Fill today's route** again starts the day over, and **Clear
   it** takes the stops away; a stop you've started (on the way, arrived, stopped for now, completed or skipped) is
   left as it is. It only works in the test company, so the real schedule is never touched.
+- **Copying your price list into the test company:** owners and admins of the real company, while in the test
+  company, use **Copy (your company)'s price list** (More in the phone app, under today's route; or the yellow
+  **TEST** badge on the website). **See what would be copied** lists it first and changes nothing; **Copy them in**
+  brings your services and packages, with the products and mixes those services use, and every other active product
+  and mix, so the sample stops' **🧪 Chemicals** and the **Add a product** and **Add a mix** menus work like the real
+  thing. Anything the test company already has by the same name is left as it is and used instead. Product costs
+  stay in the real company (everyone in the test company is an admin there, managers included), and nothing in the
+  real company changes. Then **Fill today's route** again, so the stops use a service with its chemicals. Copying
+  again only brings what's new. Managers (not admins) in the real company don't see the button.
 - **Test payments:** connect Stripe in the test company with your Stripe **test keys** (Stripe → turn on Test mode →
   Developers → API keys). Then send a sample invoice and pay it from **Copy pay link**, or put your own email on a
   sample customer and sign in to the portal as them. Use card **4242 4242 4242 4242** (any future date, any CVC and
