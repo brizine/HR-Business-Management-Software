@@ -311,9 +311,10 @@ describe("waiting list", () => {
   it("the day-change messages are the company's own templates: changed words go out, and Reset puts Crewdesk's back", async () => {
     await call("PUT", `/waitlist/property/${ID.bobProp}`, "owner", { notifyBefore: "email", preferredCrewId: null });
     const list = (await call("GET", "/templates", "owner")).body as { id: string; systemKey: string | null; name: string; subject: string; body: string; channel: string }[];
-    // Six of them, one email and one text for each change, all Crewdesk's own.
+    // One email and one text for each change, all Crewdesk's own.
     const mine = list.filter((t) => t.systemKey?.startsWith("day_"));
-    expect(mine.map((t) => t.name).sort()).toEqual(["Back to the waiting list (Crewdesk)", "Back to the waiting list text (Crewdesk)", "Moved for the weather (Crewdesk)", "Moved for the weather text (Crewdesk)", "New day (Crewdesk)", "New day text (Crewdesk)"]);
+    expect(mine.map((t) => t.name).sort()).toEqual(["Back to the waiting list", "Better timing for your lawn", "Coming sooner", "Moved at your request", "Moved for the weather", "New day", "We're running behind"]
+      .flatMap((n) => [`${n} (Crewdesk)`, `${n} text (Crewdesk)`]).sort());
     const tpl = mine.find((t) => t.systemKey === "day_scheduled_email")!;
     const original = tpl.body;
     // The office rewrites it.
@@ -336,6 +337,20 @@ describe("waiting list", () => {
     expect(sent[0].text).toMatch(/Hello Bob,\n\nWe're scheduled for fertilizer at 2 Elm St on/);
     // Crewdesk's own can't be deleted.
     expect((await call("DELETE", `/templates/${tpl.id}`, "owner")).status).toBe(400);
+    // Edit work orders' Pre Visit Notification menu: the prebuilt messages in order, each with the company's text wording.
+    const menu = (await call("GET", "/dispatch/edit/messages", "owner")).body;
+    expect(menu.company).toBe("Wait Co");
+    expect(menu.messages.map((m: { label: string }) => m.label)).toEqual(["New day", "Moved for the weather", "Moved at your request", "We're running behind", "Coming sooner", "Better timing for your lawn"]);
+    expect(menu.messages[3]).toMatchObject({ key: "behind", text: expect.stringMatching(/^\{\{COMPANY_NAME\}\}: we're running behind schedule/) });
+    // Another message picked: its words go out. "Moved for the weather" says the weather is why.
+    sent.length = 0;
+    await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 8), routeOrder: "keep", notify: true, message: "behind" });
+    expect(sent[0].subject).toMatch(/^Wait Co: your fertilizer is moving to \w+day, \w+ \d+, \d{4}$/);
+    expect(sent[0].text).toMatch(/We're running behind schedule, so your fertilizer at 2 Elm St is moving to \w+day, \w+ \d+, \d{4}, arriving .+\. We're sorry for the change\./);
+    sent.length = 0;
+    await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 9), routeOrder: "keep", notify: true, message: "moved" });
+    expect(sent[0].text).toMatch(/Because of the weather, your fertilizer is moving to \w+day/);
+    expect((await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 10), notify: true, message: "nonsense" })).status).toBe(400);
     await call("POST", "/waitlist/back", "owner", { visitIds: [ID.bobNext], reason: "customer" });
     await call("PUT", `/waitlist/property/${ID.bobProp}`, "owner", { notifyBefore: "text", preferredCrewId: null });
   });

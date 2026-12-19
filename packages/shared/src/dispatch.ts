@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { distanceMeters } from "./location";
+import { PREVISIT_MESSAGE_KEYS } from "./templates";
 import { BACK_REASONS } from "./waitlist";
 
 /**
@@ -416,6 +417,8 @@ export const dispatchEditSchema = z.object({
   makePreferred: z.boolean().default(false),
   /** Tell the customers who asked to hear ahead (a text when texting is connected; the ones to call are listed). */
   notify: z.boolean().default(false),
+  /** Put on a day: which of the prebuilt Previsit notification messages goes out (their words are Resources → Templates). */
+  message: z.enum(PREVISIT_MESSAGE_KEYS).default("scheduled"),
   /** Needed when any are before their eligible-from date: why it's OK. */
   earlyReason: z.preprocess(blankToNull, z.string().trim().max(300).nullable()).optional(),
   /** Also push the later services that follow each one (its series' later work orders, its package's later rounds) by as many days. */
