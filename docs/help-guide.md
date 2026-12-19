@@ -5829,9 +5829,10 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   (wind, chance of rain, humidity), the next 12 hours, the days ahead (tap a day for the Weather Service's words), and
   links to its 7-day forecast, hourly graph and radar, and the company's own weather sites (Settings → Company Info).
   On a phone the company name leaves the top bar to make room (the
-  logo stays).
+  logo stays, a little smaller), so everything fits on the smallest iPhone.
 - **Clock status** (top bar, on every tab): **Clocked in** with your hours today (green), **On lunch** or **On
-  break** with how long (amber, red once past the usual length), or **Clocked out**. Tap it for the **Time
+  break** with how long (amber, red once past the usual length), or **Clocked out**. On a phone it's just a ⏱️ in a
+  ring of that colour (green, amber, red, or grey when clocked out). Tap it for the **Time
   Clock**: **Clock in**; **Lunch**, **Break** or **Clock out**; **End break**; **Back from lunch** or **Done for
   the day**. Lunch is unpaid (it clocks you out and back in); breaks are paid (you stay on the clock). Below are
   your hours this week and this pay period, with lunches and breaks marked.

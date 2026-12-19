@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import { clockWords, useClockStatus } from "@/lib/clock";
 import { useTheme } from "./ui";
 
@@ -10,10 +10,21 @@ import { useTheme } from "./ui";
 export function ClockChip() {
   const t = useTheme();
   const status = useClockStatus();
+  // A phone's top bar has no room for the words: the clock alone, in its colour (the label still says it all).
+  const narrow = useWindowDimensions().width < 500;
   if (!status) return null;
   const w = clockWords(status);
   const tone = w.over ? t.bad : w.kind === "in" ? t.ok : w.kind === "out" ? t.muted : t.warn;
   const fill = w.over ? t.badBg : w.kind === "in" ? t.okBg : w.kind === "out" ? "transparent" : t.warnBg;
+  if (narrow) {
+    return (
+      <Pressable onPress={() => router.push("/clock" as never)} hitSlop={8} accessibilityRole="button"
+        accessibilityLabel={`${w.label}${w.time ? ` ${w.time}` : ""}. Open the time clock`}
+        style={{ marginRight: 12, width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: tone, backgroundColor: fill, alignItems: "center", justifyContent: "center" }}>
+        <Text allowFontScaling={false} style={{ fontSize: 16, lineHeight: 20 }}>⏱️</Text>
+      </Pressable>
+    );
+  }
   return (
     <Pressable onPress={() => router.push("/clock" as never)} hitSlop={8} accessibilityRole="button"
       accessibilityLabel={`${w.label}${w.time ? ` ${w.time}` : ""}. Open the time clock`}
