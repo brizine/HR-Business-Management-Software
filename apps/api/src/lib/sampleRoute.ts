@@ -5,6 +5,7 @@ import { companies, crewMembers, crews, crmTags, properties, propertyAssignments
 import { setLane } from "./dispatch";
 import { HttpError } from "./errors";
 import { companyToday } from "./payRates";
+import { serviceProductLines } from "./productCosts";
 import { nextVisitNumber } from "../routes/visits";
 
 /**
@@ -82,10 +83,17 @@ async function sampleStops(companyId: string, skip: Set<string>) {
   return order;
 }
 
-/** The test company's first service (as the Price List orders it), or a sample one made for this. */
-async function sampleService(companyId: string) {
-  const [s] = await db.select().from(serviceTypes).where(and(eq(serviceTypes.companyId, companyId), eq(serviceTypes.active, true), eq(serviceTypes.kind, "service"))).orderBy(asc(serviceTypes.sortOrder), asc(serviceTypes.name)).limit(1);
-  if (s) return s;
+/**
+ * The test company's service for the sample stops: the first (as the Price List orders it) with products or a mix
+ * attached for today, so the stops' Chemicals step has something to bring in; else the first chemical service; else
+ * the first service; else a sample one made for this.
+ */
+async function sampleService(companyId: string, today: string) {
+  const list = await db.select().from(serviceTypes).where(and(eq(serviceTypes.companyId, companyId), eq(serviceTypes.active, true), eq(serviceTypes.kind, "service"))).orderBy(asc(serviceTypes.sortOrder), asc(serviceTypes.name));
+  if (list.length) {
+    const attached = await serviceProductLines(list.map((x) => x.id), today);
+    return list.find((x) => (attached.get(x.id) ?? []).some((p) => p.applies)) ?? list.find((x) => x.chemical) ?? list[0];
+  }
   const [made] = await db.insert(serviceTypes).values({ companyId, ...FALLBACK_SERVICE }).returning();
   return made;
 }
@@ -100,7 +108,7 @@ export async function fillSampleRoute(companyId: string, employeeId: string): Pr
   const startedProps = started.length ? await db.select({ propertyId: visits.propertyId }).from(visits).where(inArray(visits.id, started)) : [];
   const stops = await sampleStops(companyId, new Set(startedProps.map((r) => r.propertyId).filter((x): x is string => !!x)));
   if (!stops.length) throw new HttpError(400, "The test company has no sample customers with a map position to visit. Add them from Settings → Customers (Add sample customers) on the website.");
-  const service = await sampleService(companyId);
+  const service = await sampleService(companyId, today);
   const made = await db.transaction(async (tx) => {
     const ids: string[] = [];
     for (const p of stops) {

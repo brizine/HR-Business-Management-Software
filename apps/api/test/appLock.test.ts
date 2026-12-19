@@ -45,10 +45,10 @@ afterAll(async () => {
 
 describe("what a session reopened with a PIN reaches", () => {
   it("field work yes; personal, pay and office things no", () => {
-    for (const [m, u] of [["GET", "/api/visits?mine=true"], ["POST", "/visits/abc/arrive"], ["POST", "/time/clock-out"], ["POST", "/time/break/start"], ["GET", "/texting/threads"], ["POST", "/fuel"], ["GET", "/documents?mine=true"], ["GET", "/pto/requests?mine=true&status=approved"], ["GET", "/time/entries?employeeId=x"], ["POST", "/app-lock/confirm"]]) {
+    for (const [m, u] of [["GET", "/api/visits?mine=true"], ["POST", "/visits/abc/arrive"], ["POST", "/time/clock-out"], ["POST", "/time/break/start"], ["GET", "/texting/threads"], ["POST", "/fuel"], ["GET", "/documents?mine=true"], ["GET", "/pto/requests?mine=true&status=approved"], ["GET", "/time/entries?employeeId=x"], ["POST", "/app-lock/confirm"], ["GET", "/api/company/forecast"]]) {
       expect(pinCanReach(m, u), `${m} ${u}`).toBe(true);
     }
-    for (const [m, u] of [["GET", "/employees/abc"], ["PATCH", "/employees/me/profile"], ["POST", "/documents/abc/link"], ["GET", "/tax-forms/w4"], ["GET", "/reviews"], ["POST", "/pto/requests"], ["PATCH", "/time/entries/abc"], ["POST", "/time/entries/approve"], ["PUT", "/app-lock/pin"], ["GET", "/customers"], ["GET", "/payroll"], ["GET", "/documents"], ["GET", "/visitsx"]]) {
+    for (const [m, u] of [["GET", "/employees/abc"], ["PATCH", "/employees/me/profile"], ["POST", "/documents/abc/link"], ["GET", "/tax-forms/w4"], ["GET", "/reviews"], ["POST", "/pto/requests"], ["PATCH", "/time/entries/abc"], ["POST", "/time/entries/approve"], ["PUT", "/app-lock/pin"], ["GET", "/customers"], ["GET", "/payroll"], ["GET", "/documents"], ["GET", "/visitsx"], ["PUT", "/company/weather-links"], ["GET", "/company/settings"]]) {
       expect(pinCanReach(m, u), `${m} ${u}`).toBe(false);
     }
   });
