@@ -4897,10 +4897,15 @@ Crewdesk takes the rate either way and shows techs per 1,000 sq ft.
 
 **The chemicals step** (phone app and website, when a chemical work order is marked **Completed**):
 1. **Area treated (sq ft)** comes first, filled from the property's lawn size (or the line's front, back or other
-   size). Every amount is worked out from it; change it and the amounts follow.
+   size). Every amount is worked out from it; change it and the amounts follow. Beside it, **Site** is the words
+   the chemical record gives for where it was applied, such as "Front lawn" or "Beds along the back fence". Left
+   empty, the record uses the service's site wording (Chemical Tracking → Services) or else the area's name. The
+   kind of area (**Lawn**, **Trees & Shrubs** or **Bare Ground**) is something else: it comes from the work order's
+   line, each product says which one it went on, and each kind in use gets its own size, site and record.
 2. Each product the service applies is listed and marked **Used**, with its treated area, **how it was applied**,
    its **Rate per 1,000 sq ft** and the **Amount used** (rate × area ÷ 1,000), each with its unit, amounts to 2
-   decimals.
+   decimals. In the phone app the switch is green for **Used**; tap it and it turns red for **Not used**, and that
+   product (or the whole mix) is left off the record.
 3. **How it was applied:** a sprayed product shows every spray method (each of your spray volumes); a granular shows
    the spreader. **Other…** shows the rest. Picking another spray method keeps the rate (only the water changes),
    unless the product has a rate of its own for that method.

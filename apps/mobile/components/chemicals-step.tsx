@@ -32,6 +32,9 @@ export interface ChemicalOptions {
 /** base: the rate it started at (the service's, the mix's), which it goes back to when it leaves a method with its own rate. spray: gallons of spray, as shown or typed. */
 interface Item { productId: string; name: string; unit: string; used: boolean; methodId: string; rate: string; base: number; amount: string; spray: string; edited: boolean; mixName: string | null; treatedArea: TreatedArea; allMethods: boolean }
 type AreaDraft = { size: string; site: string };
+/** The Used / Not used switch on each product and mix: solid green when used, solid red when not, with white words in both themes. */
+const USED_GREEN = "#15803d";
+const NOT_USED_RED = "#b91c1c";
 const AREA_CHOICES = TREATED_AREAS.map((a) => ({ value: a, label: TREATED_AREA_LABELS[a] }));
 const OTHER = "__other";
 
@@ -196,18 +199,19 @@ export function ChemicalsStep({ options, busy, onSave, onCancel, saveLabel = "Ma
     const check = checkOf(it);
     const perGal = perGallonOf(num(it.rate), gal);
     return (
-        <View key={`${it.productId}-${n}`} style={{ gap: 6, opacity: it.used ? 1 : 0.55 }}>
+        <View key={`${it.productId}-${n}`} style={{ gap: 6 }}>
           <Divider />
           <Row>
-            <Txt style={{ fontWeight: "600", flex: 1 }}>{it.name}</Txt>
+            {/* A product not used is faded; its red Not used switch stays at full strength. */}
+            <Txt style={{ fontWeight: "600", flex: 1, opacity: it.used ? 1 : 0.55 }}>{it.name}</Txt>
             {labelOf(it.productId) ? (
               <Pressable onPress={() => showLabel(labelOf(it.productId)!)} accessibilityRole="button" accessibilityLabel={`Open the label for ${it.name}`} hitSlop={8} style={{ paddingHorizontal: 6, paddingVertical: 6 }}>
                 <Txt style={{ color: t.primary, fontWeight: "600" }}>📄 Label</Txt>
               </Pressable>
             ) : null}
             <Pressable accessibilityRole="switch" accessibilityState={{ checked: it.used }} accessibilityLabel={`${it.name} used`}
-              onPress={() => update(n, { used: !it.used })} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: it.used ? t.primary : t.border }}>
-              <Txt style={{ color: it.used ? "#fff" : t.text, fontWeight: "600" }}>{it.used ? "Used" : "Not used"}</Txt>
+              onPress={() => update(n, { used: !it.used })} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: it.used ? USED_GREEN : NOT_USED_RED }}>
+              <Txt style={{ color: "#fff", fontWeight: "600" }}>{it.used ? "Used" : "Not used"}</Txt>
             </Pressable>
           </Row>
           {it.used ? (
@@ -268,8 +272,8 @@ export function ChemicalsStep({ options, busy, onSave, onCancel, saveLabel = "Ma
             <Row>
               <Txt style={{ fontWeight: "700", flex: 1 }}>Mix: {mixName}</Txt>
               <Pressable accessibilityRole="switch" accessibilityState={{ checked: used }} accessibilityLabel={`${mixName} used`}
-                onPress={() => setMixUsed(mixName, !used)} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: used ? t.primary : t.border }}>
-                <Txt style={{ color: used ? "#fff" : t.text, fontWeight: "600" }}>{used ? "Used" : "Not used"}</Txt>
+                onPress={() => setMixUsed(mixName, !used)} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: used ? USED_GREEN : NOT_USED_RED }}>
+                <Txt style={{ color: "#fff", fontWeight: "600" }}>{used ? "Used" : "Not used"}</Txt>
               </Pressable>
             </Row>
             {mixNotes ? <Txt muted>{mixNotes}</Txt> : null}
