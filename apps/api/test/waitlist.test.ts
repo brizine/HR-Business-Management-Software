@@ -281,8 +281,9 @@ describe("waiting list", () => {
     expect(r.body).toMatchObject({ scheduled: 1, texted: 0, notTexted: 0, emailed: 1, notEmailed: 0, toCall: [] });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: email("bob"), fromName: "Wait Co", replyTo: "office@waitlist.test" });
-    expect(sent[0].subject).toMatch(/^Wait Co: your fertilizer is scheduled for \w+day, \w+ \d+$/);
-    expect(sent[0].text).toMatch(/Hello Bob,\n\nWe're scheduled for fertilizer at 2 Elm St on \w+day, \w+ \d+ between 9 AM and 12 PM\.\n\nThank you,\nWait Co/);
+    // The company's "New day" email template, filled in from the work order.
+    expect(sent[0].subject).toMatch(/^Wait Co: your fertilizer is scheduled for \w+day, \w+ \d+, \d{4}$/);
+    expect(sent[0].text).toMatch(/Hello Bob,\n\nWe're scheduled for fertilizer at 2 Elm St on \w+day, \w+ \d+, \d{4}, arriving between 9:00 AM and 12:00 PM\.\n\nThank you,\nWait Co/);
     // A service notice, not marketing: no unsubscribe link, and nothing about texting.
     expect(sent[0].text).not.toMatch(/unsubscribe|STOP/i);
     // Not asked to notify: nothing goes out.
@@ -303,6 +304,38 @@ describe("waiting list", () => {
     const none = await call("POST", "/waitlist/schedule", "owner", { visitIds: [ID.bobNext], date: day, notify: true, earlyReason: "Customer asked" });
     expect(none.body).toMatchObject({ scheduled: 1, emailed: 0, notEmailed: 1 });
     await db.update(customers).set({ email: bob.email }).where(eq(customers.id, ID.bob));
+    await call("POST", "/waitlist/back", "owner", { visitIds: [ID.bobNext], reason: "customer" });
+    await call("PUT", `/waitlist/property/${ID.bobProp}`, "owner", { notifyBefore: "text", preferredCrewId: null });
+  });
+
+  it("the day-change messages are the company's own templates: changed words go out, and Reset puts Crewdesk's back", async () => {
+    await call("PUT", `/waitlist/property/${ID.bobProp}`, "owner", { notifyBefore: "email", preferredCrewId: null });
+    const list = (await call("GET", "/templates", "owner")).body as { id: string; systemKey: string | null; name: string; subject: string; body: string; channel: string }[];
+    // Six of them, one email and one text for each change, all Crewdesk's own.
+    const mine = list.filter((t) => t.systemKey?.startsWith("day_"));
+    expect(mine.map((t) => t.name).sort()).toEqual(["Back to the waiting list (Crewdesk)", "Back to the waiting list text (Crewdesk)", "Moved for the weather (Crewdesk)", "Moved for the weather text (Crewdesk)", "New day (Crewdesk)", "New day text (Crewdesk)"]);
+    const tpl = mine.find((t) => t.systemKey === "day_scheduled_email")!;
+    const original = tpl.body;
+    // The office rewrites it.
+    const put = await call("PUT", `/templates/${tpl.id}`, "owner", { channel: "email", name: tpl.name, subject: "{{CUSTOMER_FIRST_NAME}}, see you {{EVENT_DATE}}", body: "<p>Hi {{CUSTOMER_FIRST_NAME}}! The {{EVENT_SERVICE}} crew comes to {{EVENT_PROPERTY_STREET}} on {{EVENT_DATE}} (was {{EVENT_PREVIOUS_DATE}}).</p>" });
+    expect(put.status).toBe(200);
+    sent.length = 0;
+    const r = await call("POST", "/waitlist/schedule", "owner", { visitIds: [ID.bobNext], date: plus(today, 4), notify: true, earlyReason: "Customer asked" });
+    expect(r.body).toMatchObject({ scheduled: 1, emailed: 1 });
+    expect(sent[0].subject).toMatch(/^Bob, see you \w+day, \w+ \d+, \d{4}$/);
+    expect(sent[0].text).toMatch(/Hi Bob! The fertilizer crew comes to 2 Elm St on \w+day, \w+ \d+, \d{4} \(was \)\./);
+    // Moved in Edit work orders: the day it was on fills in too.
+    sent.length = 0;
+    await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 6), routeOrder: "keep", notify: true });
+    expect(sent[0].text).toMatch(/\(was \w+day, \w+ \d+, \d{4}\)\./);
+    // Reset: Crewdesk's words again.
+    const reset = await call("POST", `/templates/${tpl.id}/reset`, "owner");
+    expect(reset.body).toMatchObject({ name: "New day (Crewdesk)", body: original });
+    sent.length = 0;
+    await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 7), routeOrder: "keep", notify: true });
+    expect(sent[0].text).toMatch(/Hello Bob,\n\nWe're scheduled for fertilizer at 2 Elm St on/);
+    // Crewdesk's own can't be deleted.
+    expect((await call("DELETE", `/templates/${tpl.id}`, "owner")).status).toBe(400);
     await call("POST", "/waitlist/back", "owner", { visitIds: [ID.bobNext], reason: "customer" });
     await call("PUT", `/waitlist/property/${ID.bobProp}`, "owner", { notifyBefore: "text", preferredCrewId: null });
   });

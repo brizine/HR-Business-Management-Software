@@ -13,12 +13,10 @@ import { customerInCompany } from "../lib/crm";
 import { HttpError, parse } from "../lib/errors";
 import { billingSettings } from "../lib/invoices";
 import { companyToday } from "../lib/payRates";
-import { visitTeller } from "../lib/visitNotices";
+import { visitTeller, type VisitNotice } from "../lib/visitNotices";
 import { learnedCrewFactor, waitingList, workload } from "../lib/waitlist";
 
 const AREA = "customers" as const;
-const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
-const time12 = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`; };
 
 /** The waiting list (Crewdesk plan): everything that needs doing with no date yet, and scheduling it. */
 const routes: FastifyPluginAsync = async (app) => {
@@ -86,13 +84,10 @@ const routes: FastifyPluginAsync = async (app) => {
     // Each customer hears the way they asked: a text or an email for each work order; the ones to call are listed.
     const teller = visitTeller(companyId, sub);
     if (b.notify) {
-      const window = b.windowStart ? ` ${b.windowEnd ? `between ${time12(b.windowStart)} and ${time12(b.windowEnd)}` : `after ${time12(b.windowStart)}`}` : "";
       for (const r of rows) {
         const pref = (await db.select({ p: properties.notifyBefore }).from(properties).where(eq(properties.id, r.property.id)))[0]?.p ?? r.customer.notifyBefore;
-        const notice = {
-          subject: `your ${r.service.name.toLowerCase()} is scheduled for ${longDay(b.date)}`,
-          sentence: `we're scheduled for ${r.service.name.toLowerCase()} at ${r.property.street} on ${longDay(b.date)}${window}.`,
-        };
+        // The company's "New day" templates; the work order's new day and arrival window fill them in.
+        const notice: VisitNotice = { change: "scheduled", visitId: r.id };
         await teller.tell(pref, r.customer, notice);
         await teller.tellContacts(r.property.id, notice);
       }

@@ -8,8 +8,8 @@ import LinkExt from "@tiptap/extension-link";
 import TextAlign from "@tiptap/extension-text-align";
 import Placeholder from "@tiptap/extension-placeholder";
 import {
-  FIELD_TAG_GROUP, MESSAGE_KINDS, MESSAGE_KIND_LABELS, MESSAGE_KIND_NEEDS, TAG_GROUPS, TEMPLATE_AUDIENCES, TEMPLATE_AUDIENCE_LABELS, TEMPLATE_TAGS, TEMPLATE_TEXT_MAX, smsSegments,
-  type MessageKind, type TagNeeds, type TemplateAudience, type TemplateChannel, type TemplateDefaults,
+  DAY_CHANGE_SENT_WHEN, FIELD_TAG_GROUP, MESSAGE_KINDS, MESSAGE_KIND_LABELS, MESSAGE_KIND_NEEDS, TAG_GROUPS, TEMPLATE_AUDIENCES, TEMPLATE_AUDIENCE_LABELS, TEMPLATE_TAGS, TEMPLATE_TEXT_MAX, smsSegments,
+  dayChangeOf, type MessageKind, type TagNeeds, type TemplateAudience, type TemplateChannel, type TemplateDefaults,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
@@ -205,6 +205,7 @@ export function TemplateEditor({ template, channel, onSaved, onDeleted, onDirty 
             {template?.usedFor.map((k) => <span key={k} className="badge ok" title="Goes out with these (Defaults tab)">Used for {MESSAGE_KIND_LABELS[k].toLowerCase()}</span>)}
           </span>
         </div>
+        {dayChangeOf(template?.systemKey) && <p className="muted" style={{ margin: 0, fontSize: 13 }} data-sent-when="">{DAY_CHANGE_SENT_WHEN[dayChangeOf(template?.systemKey)!]}</p>}
         <div className="formgrid">
           <label>Name *<input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder={channel === "email" ? "Spring aeration offer" : "On our way"} /></label>
           <label>Who it&apos;s for

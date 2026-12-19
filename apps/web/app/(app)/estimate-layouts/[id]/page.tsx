@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import type { EmailDesign } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useLeave } from "@/lib/back";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
 import { EstimateLayoutEditor, StarterPicker, type SavedLayout } from "@/components/estimate-layout-editor";
@@ -12,6 +13,7 @@ import { EstimateLayoutEditor, StarterPicker, type SavedLayout } from "@/compone
 export default function EstimateLayoutPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const leave = useLeave();
   const { can } = useAuth();
   const isNew = id === "new";
   const saved = useApi<SavedLayout>(!isNew && can("manager", "customers") ? `/estimate-layouts/${id}` : null);
@@ -29,10 +31,10 @@ export default function EstimateLayoutPage() {
     <>
       <PageHead title={isNew ? "New Estimate Layout" : saved.data!.name} sub="Drag blocks onto the page, click one to change it, and see it on a computer, a phone or the PDF. Nothing changes for customers until you save." />
       <EstimateLayoutEditor key={saved.data?.updatedAt ?? "new"} initial={saved.data?.design ?? start!.design} name={saved.data?.name ?? start!.name} busy={act.busy} error={act.error}
-        onCancel={() => router.push("/estimate-layouts")}
+        onCancel={() => leave("/estimate-layouts")}
         onSave={(name, design) => act.run(async () => {
           await api(isNew ? "/estimate-layouts" : `/estimate-layouts/${id}`, { method: isNew ? "POST" : "PUT", body: { name, design } });
-          router.push("/estimate-layouts");
+          leave("/estimate-layouts");
         })} />
     </>
   );

@@ -18,6 +18,8 @@ export const NOTIFY_BEFORE_LABELS: Record<NotifyBefore, string> = { none: "No no
 /** Why a scheduled service went back to the waiting list. */
 export const BACK_REASONS = ["rain", "wind", "no_access", "customer", "other"] as const;
 export const BACK_REASON_LABELS: Record<(typeof BACK_REASONS)[number], string> = { rain: "Rain", wind: "Wind", no_access: "No access", customer: "Customer asked", other: "Other" };
+/** The reason as the customer reads it, after "because of" (the {{EVENT_CHANGE_REASON}} fill-in). */
+export const BACK_REASON_PHRASES: Record<(typeof BACK_REASONS)[number], string> = { rain: "rain", wind: "wind", no_access: "not being able to get in", customer: "your request", other: "a change in our schedule" };
 
 /** Days before the due-by date that a service counts as closing. */
 export const CLOSING_DAYS = 7;

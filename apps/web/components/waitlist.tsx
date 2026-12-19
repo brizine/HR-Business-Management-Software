@@ -964,7 +964,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
             )}
             <div className="formgrid">
               <label>Date *<input type="date" required min={today} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-              <label>Truck / crew
+              <label>Assign to truck / crew
                 <select value={crewId} onChange={(e) => setCrewId(e.target.value)}>
                   {scheduled.length > 0 && <option value={KEEP}>Keep each one&apos;s truck</option>}
                   <option value="">No truck yet</option>
@@ -1017,6 +1017,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
             </label>
           )}
           <label className="check"><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> {to === "board" ? "Tell customers about their new day" : "Tell customers it's put off"}, the way each asked{toText || toEmail || toCall || toContacts ? ` (${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call: you'll get the list`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")})` : to === "board" && !moving.length ? " (nothing to send: their day isn't changing. Pick another date and it counts who gets told)" : " (none of them asked to be told)"}</label>
+          <p className="muted" style={{ margin: "-4px 0 0 24px", fontSize: 12 }} data-wording="">The words are your “{to === "board" ? "New day" : "Back to the waiting list"}” email and text: <a href="/templates" target="_blank" rel="noopener">change them in Resources → Templates</a>.</p>
         </div>
         <ErrorBox error={act.error} />
         <div className="row">
