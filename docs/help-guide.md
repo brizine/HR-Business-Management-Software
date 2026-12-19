@@ -4582,7 +4582,8 @@ list, then **Edit work orders** to move them.
 ### New Dispatch (Beta)
 
 **Schedule → New Dispatch** is laid out like Homeworks' New Dispatch: a list or board of the day's events beside a
-map. It shows work orders and to-dos.
+map. It shows work orders and to-dos. It's in Crewdesk's own colors, like every other page: blue for what's picked
+and for the main button, and it follows the light and dark themes.
 
 - **Top row:** **Day ▾** (day, week, month or your own dates), the date, the arrows and **Today**; **Table/Board**,
   **Split** or **Map**; the **waitlist** button; **Print**; a button to switch to the other board; and **View**.

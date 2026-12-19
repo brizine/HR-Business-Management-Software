@@ -165,7 +165,7 @@ export const DispatchMap = forwardRef<MapHandle, {
     for (const group of spots.values()) {
       const first = group.find((x) => x.selected) ?? group[0];
       const anySelected = group.some((x) => x.selected);
-      const [c1, c2] = [first.colors[0] ?? "#78716c", first.colors[1]];
+      const [c1, c2] = [first.colors[0] ?? "#667085", first.colors[1]];
       const fill = c2 ? `linear-gradient(90deg, ${c1} 50%, ${c2} 50%)` : c1;
       const waiting = first.kind === "waiting";
       const text = waiting ? "⧗" : p.showNumbers ? first.label : "";
@@ -198,9 +198,9 @@ export const DispatchMap = forwardRef<MapHandle, {
     if (!ready || !Lf || !g) return;
     g.clearLayers();
     if (!p.drawing?.length) return;
-    if (p.drawing.length > 2) Lf.polygon(p.drawing, { color: "#2563eb", weight: 2, dashArray: "6 6", fillOpacity: 0.1, interactive: false }).addTo(g);
-    else Lf.polyline(p.drawing, { color: "#2563eb", weight: 2, dashArray: "6 6", interactive: false }).addTo(g);
-    for (const pt of p.drawing) Lf.circleMarker(pt, { radius: 5, color: "#2563eb", fillColor: "#ffffff", fillOpacity: 1, weight: 2, interactive: false }).addTo(g);
+    if (p.drawing.length > 2) Lf.polygon(p.drawing, { color: "#1f6feb", weight: 2, dashArray: "6 6", fillOpacity: 0.1, interactive: false }).addTo(g);
+    else Lf.polyline(p.drawing, { color: "#1f6feb", weight: 2, dashArray: "6 6", interactive: false }).addTo(g);
+    for (const pt of p.drawing) Lf.circleMarker(pt, { radius: 5, color: "#1f6feb", fillColor: "#ffffff", fillOpacity: 1, weight: 2, interactive: false }).addTo(g);
   }, [ready, p.drawing]);
 
   // The lasso: press, drag a loop, release; every plotted stop inside is selected.
@@ -211,7 +211,7 @@ export const DispatchMap = forwardRef<MapHandle, {
     let loop: [number, number][] | null = null;
     let line: Leaflet.Polyline | null = null;
     const at = (e: MouseEvent) => { const r = box.getBoundingClientRect(); const ll = m.containerPointToLatLng([e.clientX - r.left, e.clientY - r.top]); return [ll.lat, ll.lng] as [number, number]; };
-    const down = (e: MouseEvent) => { if (e.button !== 0 || (e.target as HTMLElement).closest(".dx-map-tools, .leaflet-control")) return; loop = [at(e)]; line = Lf.polyline(loop, { color: "#2563eb", weight: 2, dashArray: "4 6" }).addTo(m); e.preventDefault(); };
+    const down = (e: MouseEvent) => { if (e.button !== 0 || (e.target as HTMLElement).closest(".dx-map-tools, .leaflet-control")) return; loop = [at(e)]; line = Lf.polyline(loop, { color: "#1f6feb", weight: 2, dashArray: "4 6" }).addTo(m); e.preventDefault(); };
     const move = (e: MouseEvent) => { if (!loop || !line) return; loop.push(at(e)); line.setLatLngs(loop); };
     const up = () => {
       if (!loop) return;
