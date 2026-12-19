@@ -23,11 +23,15 @@ const icon = (glyph: string) => ({ color }: { color: ColorValue }) => (
   </View>
 );
 
+/** A phone's top bar (under 500 points wide): everything a little tighter, so it all fits. */
+const useNarrow = () => useWindowDimensions().width < 500;
+
 function Bell() {
   const t = useTheme();
+  const narrow = useNarrow();
   const { unread } = useUnread();
   return (
-    <Pressable onPress={() => router.push("/notifications")} hitSlop={10} style={{ marginRight: 16 }} accessibilityLabel={`Notifications, ${unread} unread`}>
+    <Pressable onPress={() => router.push("/notifications")} hitSlop={10} style={{ marginRight: narrow ? 12 : 16 }} accessibilityLabel={`Notifications, ${unread} unread`}>
       <Text allowFontScaling={false} style={{ fontSize: 22 }}>🔔</Text>
       {unread > 0 && (
         // Centered over the bell (a wider "99+" grows equally both ways).
@@ -44,10 +48,11 @@ function Bell() {
 /** The chat icon by the bell (for the people who answer texts): opens Text Messages, with how many are unread. */
 function TextsIcon() {
   const t = useTheme();
+  const narrow = useNarrow();
   const { allowed, unread } = useTextsUnread();
   if (!allowed) return null;
   return (
-    <Pressable onPress={() => router.push("/texts" as never)} hitSlop={10} style={{ marginRight: 20 }} accessibilityRole="button" accessibilityLabel={`Text messages, ${unread} unread`}>
+    <Pressable onPress={() => router.push("/texts" as never)} hitSlop={10} style={{ marginRight: narrow ? 14 : 20 }} accessibilityRole="button" accessibilityLabel={`Text messages, ${unread} unread`}>
       <Text allowFontScaling={false} style={{ fontSize: 22 }}>💬</Text>
       {unread > 0 && (
         <View pointerEvents="none" style={{ position: "absolute", top: -10, left: -12, right: -12, alignItems: "center" }}>
@@ -63,10 +68,11 @@ function TextsIcon() {
 /** The envelope by the chat icon (Customers & billing managers): opens Emails, with how many are unread. */
 function EmailsIcon() {
   const t = useTheme();
+  const narrow = useNarrow();
   const { allowed, unread } = useEmailsUnread();
   if (!allowed) return null;
   return (
-    <Pressable onPress={() => router.push("/emails" as never)} hitSlop={10} style={{ marginRight: 20 }} accessibilityRole="button" accessibilityLabel={`Emails, ${unread} unread`}>
+    <Pressable onPress={() => router.push("/emails" as never)} hitSlop={10} style={{ marginRight: narrow ? 14 : 20 }} accessibilityRole="button" accessibilityLabel={`Emails, ${unread} unread`}>
       <Text allowFontScaling={false} style={{ fontSize: 22 }}>✉️</Text>
       {unread > 0 && (
         <View pointerEvents="none" style={{ position: "absolute", top: -10, left: -12, right: -12, alignItems: "center" }}>
@@ -93,7 +99,7 @@ export default function TabsLayout() {
   // Just signed in: clocked out opens the Time Clock, on the clock stays on Today.
   useEffect(() => { if (me) land(); }, [me?.user.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarPosition: rail ? "left" : "bottom", tabBarVariant: rail ? "material" : "uikit", tabBarStyle: rail ? { backgroundColor: t.surface, width: 96, paddingTop: 8 } : { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: rail ? { paddingVertical: 6, alignItems: "center" } : { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><WeatherButton /><ClockChip /><EmailsIcon /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: 16, flexDirection: "row", alignItems: "center", gap: 8 }}><CompanyLogo /><TestMark /></View> }}>
+    <Tabs screenOptions={{ tabBarActiveTintColor: t.primary, headerStyle: { backgroundColor: t.surface }, headerTintColor: t.text, tabBarPosition: rail ? "left" : "bottom", tabBarVariant: rail ? "material" : "uikit", tabBarStyle: rail ? { backgroundColor: t.surface, width: 96, paddingTop: 8 } : { backgroundColor: t.surface, paddingHorizontal: 0 }, tabBarItemStyle: rail ? { paddingVertical: 6, alignItems: "center" } : { flex: 1, paddingHorizontal: 0, alignItems: "center" }, tabBarLabelPosition: "below-icon", tabBarLabelStyle: { fontSize: 11, textAlign: "center" }, tabBarAllowFontScaling: false, headerTitle, ...(width < 500 ? { headerTitleAlign: "left" as const } : {}), headerRight: () => <View style={{ flexDirection: "row", alignItems: "center" }}><UpdateButton /><WeatherButton /><ClockChip /><EmailsIcon /><TextsIcon /><Bell /></View>, headerLeft: () => <View style={{ marginLeft: width < 500 ? 12 : 16, flexDirection: "row", alignItems: "center", gap: width < 500 ? 5 : 8 }}>{width < 500 ? <CompanyLogo height={24} maxWidth={88} /> : <CompanyLogo />}<TestMark /></View> }}>
       <Tabs.Screen name="index" options={{ title: "Today", tabBarIcon: icon("📋") }} />
       {/* Everyone clocks in and out, so the Time Clock has its own tab (and the app opens on it when you're clocked out). */}
       <Tabs.Screen name="clock" options={{ title: "Clock", tabBarIcon: icon("⏱️") }} />

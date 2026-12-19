@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Platform, Pressable, Text, View } from "react-native";
+import { Alert, Platform, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -57,11 +57,12 @@ const waitingWords = (w: { actions: number; photos: number }, company: string) =
 /** The yellow TEST mark beside the logo while in the test company; tapping it opens More, where the way back is. */
 export function TestMark() {
   const { me } = useAuth();
+  const narrow = useWindowDimensions().width < 500;
   if (!me?.company.isTest) return null;
   return (
     <Pressable onPress={() => router.push("/more" as never)} accessibilityRole="button" accessibilityLabel="You're in the test company. Open More to go back." hitSlop={8}
-      style={{ backgroundColor: "#fde047", borderColor: "#f59e0b", borderWidth: 1, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 }}>
-      <Text allowFontScaling={false} style={{ color: "#422006", fontSize: 12, fontWeight: "800", letterSpacing: 1 }}>TEST</Text>
+      style={{ backgroundColor: "#fde047", borderColor: "#f59e0b", borderWidth: 1, borderRadius: 6, paddingHorizontal: narrow ? 4 : 7, paddingVertical: 2 }}>
+      <Text allowFontScaling={false} style={{ color: "#422006", fontSize: narrow ? 10 : 12, fontWeight: "800", letterSpacing: narrow ? 0.5 : 1 }}>TEST</Text>
     </Pressable>
   );
 }
