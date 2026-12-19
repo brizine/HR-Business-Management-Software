@@ -57,6 +57,18 @@ let lastChecksAt = 0;
 const STALLED_MS = 9 * 60_000;
 
 /**
+ * The nightly backup when it's due (lib/backup.ts nightlyBackup), then the watch: no good backup for 26 hours tells the
+ * office (once a day). From the app's own 10-minute timer, and from the host's cron (routes/jobs.ts) when that timer
+ * has stopped, so a server woken by the cron still makes the night's backup.
+ */
+export async function nightlyCheck() {
+  const did = await nightlyBackup();
+  if (did === "made") console.log("Nightly backup made.");
+  await watchBackups();
+  return did;
+}
+
+/**
  * Runs the checks below, never two at once: a turn that comes while the last is still going is skipped. With
  * `ifStalled` (the host's cron job), only when the app's own timer hasn't run them lately, so they don't run twice.
  */
@@ -533,13 +545,8 @@ export function startScheduler(intervalMs = 5 * 60_000) {
   // Webhooks: new events found and deliveries sent (and retried) every minute.
   setInterval(run(single("webhooks (1 min)", () => runWebhooks()), "webhooks"), 60_000).unref();
   // The nightly encrypted backup, made here so no host cron is needed (lib/backup.ts nightlyBackup): checked every
-  // 10 minutes, made once in its hour unless a backup is less than 20 hours old.
-  const backup = single("nightly backup", async () => {
-    const did = await nightlyBackup();
-    if (did === "made") console.log("Nightly backup made.");
-    // No good backup for 26 hours: the office is told (once a day).
-    await watchBackups();
-  });
+  // 10 minutes, made at the first check from its hour on that finds no good backup since.
+  const backup = single("nightly backup", nightlyCheck);
   setInterval(run(backup, "nightly backup"), 10 * 60_000).unref();
   return setInterval(tick, intervalMs);
 }

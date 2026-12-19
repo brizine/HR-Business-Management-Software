@@ -24,7 +24,7 @@ import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, S3Client }
 import { backupTiers } from "@crewdesk/shared";
 import { folderPath } from "./paths";
 import { s3Settings } from "./s3";
-import { backupAlert, backupRunning, copyChecked, copyCodeOffsite, copyFilesOffsite, countRows, explainCopyError, finishRun, lastBackupAttempt, listDump, markRunning, restoreTestDue, sizeDrop, startRun, testRestore, type Trigger } from "./backupChecks";
+import { backupAlert, backupRunning, copyChecked, copyCodeOffsite, copyFilesOffsite, countRows, explainCopyError, finishRun, lastBackupAttempt, lastGoodAt, listDump, markRunning, restoreTestDue, sizeDrop, startRun, testRestore, type Trigger } from "./backupChecks";
 import { firstCopyTarget, md5OfFile, offsiteTarget } from "./offsite";
 
 /**
@@ -336,21 +336,30 @@ export async function fetchBackup(name: string, toPath: string) {
   await copyFile(join(folderPath(process.env.BACKUP_DIR ?? "./backups"), name), toPath);
 }
 
+/** When the nightly backup last fell due: today at BACKUP_HOUR_UTC (default 8, about 2 AM in Oklahoma), or yesterday's if that hour hasn't come yet. */
+export function nightlyDue(now = new Date()) {
+  const due = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), Number(process.env.BACKUP_HOUR_UTC ?? 8)));
+  if (due.getTime() > now.getTime()) due.setUTCDate(due.getUTCDate() - 1);
+  return due;
+}
+
+/** A nightly try that failed is tried again this long after, not every 10 minutes. */
+const RETRY_MS = 2 * 3_600_000;
+
 /**
- * The nightly backup, made by the app itself (no host cron needed): once a day, in the hour BACKUP_HOUR_UTC
- * (default 8, about 2 AM in Oklahoma), unless one was made in the last 20 hours (by the host's cron, say). Only when
- * backups are set up (BACKUP_PUBLIC_KEY). Returns what it did, for the log.
+ * The nightly backup, made by the app itself (no host cron needed). It falls due each night at BACKUP_HOUR_UTC and is
+ * made at the first check from then on that finds no good backup since: so a backup made during the day (Back up now)
+ * doesn't put off the next night's, and a night the server was asleep (SiteGround stops it when nobody's using it) is
+ * made up as soon as it's running again. Only when backups are set up (BACKUP_PUBLIC_KEY). Returns what it did.
  */
-export async function nightlyBackup(now = new Date()): Promise<"made" | "not set up" | "not the hour" | "recent" | "running"> {
+export async function nightlyBackup(now = new Date()): Promise<"made" | "not set up" | "done" | "tried" | "running"> {
   if (!process.env.BACKUP_PUBLIC_KEY) return "not set up";
-  if (now.getUTCHours() !== Number(process.env.BACKUP_HOUR_UTC ?? 8)) return "not the hour";
   if (backupRunning()) return "running";
-  const newest = (await listBackups())[0];
-  const at = newest ? backupTime(newest) : null;
-  if (at && now.getTime() - at.getTime() < 20 * 3_600_000) return "recent";
-  // One that failed in this hour is tried once more near its end, not every 10 minutes.
+  const due = nightlyDue(now);
+  const good = await lastGoodAt();
+  if (good && good.getTime() >= due.getTime()) return "done";
   const tried = await lastBackupAttempt();
-  if (tried && now.getTime() - tried.getTime() < 45 * 60_000) return "recent";
+  if (tried && tried.getTime() >= due.getTime() && now.getTime() - tried.getTime() < RETRY_MS) return "tried";
   await backupAll("nightly", { now });
   return "made";
 }

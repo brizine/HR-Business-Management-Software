@@ -7,6 +7,7 @@ import rateLimit from "@fastify/rate-limit";
 import { registerErrorHandler } from "./lib/errors";
 import { cpuMark, cpuReport, recordRequest } from "./lib/cpuMeter";
 import { leaderState } from "./lib/leader";
+import { lastGoodSeen } from "./lib/backupChecks";
 import { storageWhere } from "./lib/storage";
 import { liveStamp } from "./lib/source-stamp";
 import { SESSION_COOKIE } from "./lib/auth";
@@ -191,7 +192,8 @@ async function apiRoutes(app: FastifyInstance) {
   // `build` says which code this server is running (see lib/source-stamp.ts).
   // `load`: processor time since the server started, and what used the most (no customer data; see lib/cpuMeter.ts).
   // `timers`: whether this copy runs the timers (lib/leader.ts); `files`: where uploads are kept; `maintenance`: moving.
-  app.get("/health", async () => ({ ok: true, build: liveStamp(), timers: leaderState(), files: storageWhere(), ...(maintenanceOn() ? { maintenance: true } : {}), load: cpuReport() }));
+  // `lastBackup`: when the newest good backup was made, as last seen by the 10-minute backup watch (no extra work here).
+  app.get("/health", async () => ({ ok: true, build: liveStamp(), timers: leaderState(), files: storageWhere(), ...(maintenanceOn() ? { maintenance: true } : {}), ...(lastGoodSeen() !== undefined ? { lastBackup: lastGoodSeen() } : {}), load: cpuReport() }));
   // The keep-alive's request (main.ts): as little work as a request can be.
   app.get("/ping", async () => "ok");
 

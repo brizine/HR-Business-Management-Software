@@ -9,8 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app";
-import { pgConfig, pool } from "../src/db";
-import { backupTime, nightlyBackup } from "../src/lib/backup";
+import { eq } from "drizzle-orm";
+import { db, pgConfig, pool } from "../src/db";
+import { backupRuns } from "../src/db/schema";
+import { backupTime, nightlyBackup, nightlyDue } from "../src/lib/backup";
 import { leaderState, whenLeader } from "../src/lib/leader";
 import { copyUploadsToBucket, LocalStore, MovingStore } from "../src/lib/storage";
 import { s3Settings } from "../src/lib/s3";
@@ -151,22 +153,42 @@ describe("moving servers", () => {
     expect(health).toHaveProperty("files");
   });
 
-  it("makes the nightly backup itself, once, in its hour", async () => {
+  it("makes the nightly backup itself: due from its hour until a good one is made, and a daytime one doesn't put it off", async () => {
     const saved = { key: process.env.BACKUP_PUBLIC_KEY, dirSetting: process.env.BACKUP_DIR, hour: process.env.BACKUP_HOUR_UTC, bucket: process.env.S3_BUCKET };
+    const at = (iso: string) => new Date(iso);
+    const ran = (iso: string, ok: boolean) =>
+      db.insert(backupRuns).values({ kind: "backup", trigger: ok ? "manual" : "nightly", startedAt: at(iso), finishedAt: at(iso), ok, notes: [] });
     try {
       delete process.env.S3_BUCKET;
       delete process.env.BACKUP_PUBLIC_KEY;
-      const at8 = new Date("2026-12-15T08:20:00Z");
-      expect(await nightlyBackup(at8)).toBe("not set up");
+      delete process.env.BACKUP_HOUR_UTC;
+      expect(await nightlyBackup(at("2026-12-15T08:20:00Z"))).toBe("not set up");
       process.env.BACKUP_PUBLIC_KEY = "set";
       process.env.BACKUP_DIR = join(dir, "backups");
       await mkdir(process.env.BACKUP_DIR, { recursive: true });
-      expect(await nightlyBackup(new Date("2026-12-15T13:20:00Z"))).toBe("not the hour");
-      await writeFile(join(process.env.BACKUP_DIR, "crewdesk-2026-12-14T23-00-00.dump.enc"), "x");
-      expect(await nightlyBackup(at8)).toBe("recent");
-      process.env.BACKUP_HOUR_UTC = "13";
-      expect(await nightlyBackup(at8)).toBe("not the hour");
+      await db.delete(backupRuns).where(eq(backupRuns.kind, "backup"));
+      // When it last fell due: today at 8 UTC (about 2 AM in Oklahoma), or yesterday's before then.
+      expect(nightlyDue(at("2026-12-15T08:20:00Z")).toISOString()).toBe("2026-12-15T08:00:00.000Z");
+      expect(nightlyDue(at("2026-12-15T07:59:00Z")).toISOString()).toBe("2026-12-14T08:00:00.000Z");
+      // Back up now in the afternoon covers that day...
+      await ran("2026-12-14T19:26:00Z", true);
+      expect(await nightlyBackup(at("2026-12-14T21:00:00Z"))).toBe("done");
+      expect(await nightlyBackup(at("2026-12-15T07:50:00Z"))).toBe("done");
+      // ...but not the next night's (it used to: it was under 20 hours old, and the night was skipped). A try that
+      // failed at 8:05 is tried again 2 hours later, not every 10 minutes.
+      await ran("2026-12-15T08:05:00Z", false);
+      expect(await nightlyBackup(at("2026-12-15T08:20:00Z"))).toBe("tried");
+      expect(await nightlyBackup(at("2026-12-15T10:00:00Z"))).toBe("tried");
+      // A good one made later in the morning (the server asleep at 2 AM, say) covers the day, whatever the hour.
+      await ran("2026-12-15T13:10:00Z", true);
+      expect(await nightlyBackup(at("2026-12-15T13:20:00Z"))).toBe("done");
+      expect(await nightlyBackup(at("2026-12-16T07:50:00Z"))).toBe("done");
+      // Another hour, from BACKUP_HOUR_UTC.
+      process.env.BACKUP_HOUR_UTC = "14";
+      expect(nightlyDue(at("2026-12-15T13:20:00Z")).toISOString()).toBe("2026-12-14T14:00:00.000Z");
+      expect(await nightlyBackup(at("2026-12-15T13:20:00Z"))).toBe("done");
     } finally {
+      await db.delete(backupRuns).where(eq(backupRuns.kind, "backup"));
       for (const [k, v] of [["BACKUP_PUBLIC_KEY", saved.key], ["BACKUP_DIR", saved.dirSetting], ["BACKUP_HOUR_UTC", saved.hour], ["S3_BUCKET", saved.bucket]] as const) {
         if (v === undefined) delete process.env[k]; else process.env[k] = v;
       }

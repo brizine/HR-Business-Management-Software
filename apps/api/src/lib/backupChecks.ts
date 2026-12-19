@@ -360,7 +360,7 @@ export async function copyCodeOffsite(trigger: Trigger, fetcher: typeof fetch = 
 // ── Watching ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** When the newest good backup was made: from the runs, else (backups made before they were recorded) the files. */
-async function lastGoodAt(): Promise<Date | null> {
+export async function lastGoodAt(): Promise<Date | null> {
   const r = await lastRun("backup", true);
   if (r) return r.finishedAt ?? r.startedAt;
   const { listBackups, backupTime } = await import("./backup");
@@ -413,12 +413,17 @@ async function watchBigcapital(now: Date) {
       : "Bigcapital's droplet hasn't sent a good backup yet. Open Settings → Backups to see what it reported.");
 }
 
+/** The newest good backup as of the last watch (every 10 minutes), for /api/health: no extra work to show it. */
+let seenGoodAt: Date | null | undefined;
+export const lastGoodSeen = () => (seenGoodAt === undefined ? undefined : seenGoodAt?.toISOString() ?? null);
+
 /** Every 10 minutes: no good backup for 26 hours tells the office (once a day). */
 export async function watchBackups(now = new Date(), upSeconds = process.uptime()) {
   await watchBigcapital(now);
   if (!process.env.BACKUP_PUBLIC_KEY) return "not set up";
   if (!running) await closeStaleRuns(now);
   const at = await lastGoodAt();
+  seenGoodAt = at;
   const hours = at ? (now.getTime() - at.getTime()) / 3_600_000 : upSeconds / 3600;
   if (hours <= BACKUP_LATE_HOURS) return "ok";
   await backupAlert(`late:${day(now)}`, "No backup in over a day",
