@@ -5,9 +5,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { MapCodeShape } from "./map-codes-map";
 import "leaflet/dist/leaflet.css";
 import {
-  BACK_REASONS, BACK_REASON_LABELS, BADGE_HINTS, BADGE_LABELS, COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, PREFERRED_PAYMENT_LABELS, PRIORITIES, PRIORITY_LABELS, ROUTE_ORDERS, ROUTE_ORDER_LABELS,
+  BACK_REASONS, BACK_REASON_LABELS, BADGE_HINTS, PREVISIT_MESSAGES, PREVISIT_WEATHER_REASON, SAMPLE_TEMPLATE_VARS, arrivalWindowText, fillTags, BADGE_LABELS, COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, PREFERRED_PAYMENT_LABELS, PRIORITIES, PRIORITY_LABELS, ROUTE_ORDERS, ROUTE_ORDER_LABELS,
   cleanWidths, clock12, formatCustomValue, formatMoney, visitNumber,
-  type CustomFieldDef, type CustomValues, type NotifyBefore, type PreferredPayment, type Priority, type RouteOrder, type WaitBadge,
+  type CustomFieldDef, type CustomValues, type NotifyBefore, type PrevisitMessage, type PreferredPayment, type Priority, type RouteOrder, type WaitBadge,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
@@ -843,6 +843,35 @@ const KEEP = "keep";
  * by each customer's preference. On the waiting list there's nothing to send back, so only the
  * board half shows.
  */
+/**
+ * The Pre Visit Notification's message when work is put on a day: a menu of Crewdesk's prebuilt messages, and the
+ * text as the first customer would get it (the company's own wording, filled in with this work order and day).
+ */
+function PrevisitPicker({ message, setMessage, date, windowStart, windowEnd, first }: {
+  message: PrevisitMessage; setMessage: (m: PrevisitMessage) => void; date: string; windowStart: string; windowEnd: string;
+  first: WaitRow | undefined;
+}) {
+  const list = useApi<{ company: string; messages: { key: PrevisitMessage; label: string; text: string }[] }>("/dispatch/edit/messages");
+  const chosen = list.data?.messages.find((m) => m.key === message);
+  const day = date ? new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : SAMPLE_TEMPLATE_VARS.EVENT_DATE;
+  const text = chosen && list.data ? fillTags(chosen.text, {
+    ...SAMPLE_TEMPLATE_VARS, COMPANY_NAME: list.data.company, EVENT_DATE: day, EVENT_CHANGE_REASON: PREVISIT_WEATHER_REASON,
+    ...(first ? { EVENT_SERVICE: first.service.name.toLowerCase(), EVENT_PROPERTY_STREET: first.property.street, CUSTOMER_FIRST_NAME: first.customer.name.split(" ")[0] } : {}),
+    ...(windowStart ? { EVENT_ARRIVAL_WINDOW: arrivalWindowText({ windowStart, windowEnd: windowEnd || null }) } : {}),
+    ...(first?.date ? { EVENT_PREVIOUS_DATE: new Date(`${first.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) } : {}),
+  }) : null;
+  return (
+    <div className="stack" style={{ gap: 4, margin: "0 0 0 24px" }} data-previsit="">
+      <label style={{ maxWidth: 360 }}>Message
+        <select value={message} onChange={(e) => setMessage(e.target.value as PrevisitMessage)}>
+          {PREVISIT_MESSAGES.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+        </select>
+      </label>
+      {text && <p className="muted" style={{ margin: 0, fontSize: 13 }} data-previsit-text="">The text{first ? ` to ${first.customer.name}` : ""}: “{text}”</p>}
+    </div>
+  );
+}
+
 export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, board }: {
   rows: WaitRow[]; crews: Crew[]; today: string; initial?: { date?: string; crewId?: string | null; to?: "board" | "waitlist" };
   onClose: () => void; onDone: (message: string) => void; board?: boolean;
@@ -863,6 +892,8 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
   const [moveLater, setMoveLater] = useState(false);
   const [notify, setNotify] = useState(rows.some((r) => r.badges.includes("text_ahead") || r.badges.includes("email_ahead") || r.badges.includes("call_ahead")));
   const [earlyReason, setEarlyReason] = useState("");
+  // Pre Visit Notification when it's put on a day: which prebuilt message goes (their words are Resources → Templates).
+  const [message, setMessage] = useState<PrevisitMessage>("scheduled");
   const [reason, setReason] = useState<(typeof BACK_REASONS)[number]>("rain");
   const [note, setNote] = useState("");
   const act = useAction();
@@ -915,7 +946,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
     act.run(async () => {
       const body = to === "waitlist"
         ? { visitIds: scheduled.map((x) => x.id), to, reason, note, notify }
-        : { visitIds: rows.map((x) => x.id), to, date, ...(crewId === KEEP ? {} : { crewId: crewId || null }), ...(windowStart ? { windowStart, windowEnd: windowEnd || null } : {}), routeOrder, makePreferred: makePreferred && !!aCrew && notAssigned.length > 0, notify, earlyReason: early.length ? earlyReason : null, moveLater: moveLater && followed.length > 0 };
+        : { visitIds: rows.map((x) => x.id), to, date, ...(crewId === KEEP ? {} : { crewId: crewId || null }), ...(windowStart ? { windowStart, windowEnd: windowEnd || null } : {}), routeOrder, makePreferred: makePreferred && !!aCrew && notAssigned.length > 0, notify, message, earlyReason: early.length ? earlyReason : null, moveLater: moveLater && followed.length > 0 };
       const r = await api<{ to: "board" | "waitlist"; moved: number; scheduled: number; early: number; later?: number } & Told>("/dispatch/edit", { method: "POST", body });
       const where = dayLabel(date, { weekday: "long", month: "short", day: "numeric" });
       const parts = [r.to === "waitlist" ? `${r.moved} back on the waiting list (${BACK_REASON_LABELS[reason].toLowerCase()}).`
@@ -1016,8 +1047,9 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
               <span className="muted"> (the truck their future work goes to by default{notAssigned.some((r) => r.preferredCrewId) ? `; now ${[...new Set(notAssigned.filter((r) => r.preferredCrewId).map((r) => crewName(r.preferredCrewId!, crews)))].join(", ")}` : "; none yet"})</span>
             </label>
           )}
-          <label className="check"><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> {to === "board" ? "Tell customers about their new day" : "Tell customers it's put off"}, the way each asked{toText || toEmail || toCall || toContacts ? ` (${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call: you'll get the list`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")})` : to === "board" && !moving.length ? " (nothing to send: their day isn't changing. Pick another date and it counts who gets told)" : " (none of them asked to be told)"}</label>
-          <p className="muted" style={{ margin: "-4px 0 0 24px", fontSize: 12 }} data-wording="">The words are your “{to === "board" ? "New day" : "Back to the waiting list"}” email and text: <a href="/templates" target="_blank" rel="noopener">change them in Resources → Templates</a>.</p>
+          <label className="check" data-previsit-box=""><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> {to === "board" ? "Pre Visit Notification" : "Tell customers it's put off"}, the way each asked{toText || toEmail || toCall || toContacts ? ` (${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call: you'll get the list`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")})` : to === "board" && !moving.length ? " (nothing to send: their day isn't changing. Pick another date and it counts who gets told)" : " (none of them asked to be told)"}</label>
+          {to === "board" && notify && toText + toEmail + toContacts > 0 && <PrevisitPicker message={message} setMessage={setMessage} date={date} windowStart={windowStart} windowEnd={windowEnd} first={moving[0] ?? rows[0]} />}
+          <p className="muted" style={{ margin: "-4px 0 0 24px", fontSize: 12 }} data-wording="">The words are your “{to === "board" ? PREVISIT_MESSAGES.find((m) => m.key === message)?.label ?? "New day" : "Back to the waiting list"}” email and text: <a href="/templates" target="_blank" rel="noopener">change them in Resources → Templates</a>.</p>
         </div>
         <ErrorBox error={act.error} />
         <div className="row">

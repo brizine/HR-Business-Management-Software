@@ -17,6 +17,7 @@ import {
 import { hasTrafficKey, testTraffic, trafficUsed } from "../lib/traffic";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { planVsActual } from "../lib/planActual";
+import { previsitMessages } from "../lib/visitNotices";
 import { addDaysYmd } from "../lib/tz";
 import { companyToday } from "../lib/payRates";
 import { crewList } from "./crews";
@@ -104,6 +105,8 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Edit work orders: onto a day (crew, window, place in the route), or back to the waiting list. */
   app.post("/edit", async (req) => editWorkOrders(req.user.companyId, req.user.sub, parse(dispatchEditSchema, req.body)));
   app.post("/edit/preview", async (req) => editPreview(req.user.companyId, parse(dispatchEditPreviewSchema, req.body)));
+  /** The prebuilt Previsit notification messages to pick from, with this company's wording of each text. */
+  app.get("/edit/messages", async (req) => previsitMessages(req.user.companyId));
 
   /* ── Routes ── */
 

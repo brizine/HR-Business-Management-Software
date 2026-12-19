@@ -2685,7 +2685,9 @@ Invoice Layout under Invoices).
 - **Day-change messages:** what customers get when their work's day changes is yours to word, one email and one
   text for each: **New day (Crewdesk)** (work scheduled from the waiting list, or moved to another day in Edit
   work orders), **Moved for the weather (Crewdesk)** (Rain day moves it to another day) and **Back to the waiting
-  list (Crewdesk)** (Rain day or Edit work orders sends it back). They go out only when the box to tell customers
+  list (Crewdesk)** (Rain day or Edit work orders sends it back). Four more are there to pick from in Edit work
+  orders' **Pre Visit Notification**: **Moved at your request**, **We're running behind**, **Coming sooner** and
+  **Better timing for your lawn** (New day and Moved for the weather are in that menu too). They go out only when the box to tell customers
   is ticked, to each customer the way they asked (their Pre Visit Notification: a text or an email), and to the
   property's contacts ticked for service notifications. The fill-ins for them: `{{EVENT_DATE}}` (the new day),
   `{{EVENT_PREVIOUS_DATE}}` (the day it was on), `{{EVENT_SERVICE}}` (its first service in lowercase, "lawn
@@ -4250,8 +4252,9 @@ the list, then **Edit work orders** to schedule them.
   move their later services by as many days** (below), **Also make the truck the assigned truck** for those
   properties (the truck their future work orders, packages and recurring visits get by default; it only shows for
   properties that don't have that truck yet, and says which truck they have now; unticked, only these work orders
-  change truck), and **Tell customers about their new day, the way each asked** (a text or an email to those who
-  want one, only when their day changes, worded by your **New day** templates under Resources → Templates; the ones
+  change truck), and **Pre Visit Notification, the way each asked** (a text or an email to those who want one, only
+  when their day changes; pick the **Message** from the menu under it, worded by your templates under Resources →
+  Templates; the ones
   to call are listed for you). A property's contacts who are ticked to receive its service notifications, such
   as a tenant, are told as well, and counted beside the box. The truck's people for that day are put on any work
   order with nobody on it.
@@ -4573,10 +4576,12 @@ list, then **Edit work orders** to move them.
     when the truck would be over, and lists anyone who would be reached after their time window. A started job
     that isn't finished can go to any day (it goes back to not started there, keeping the time worked). Options:
     make the truck the properties' **assigned truck** (only offered for properties that don't have it already),
-    and **Tell customers about their new day, the way each asked** (a text or an email; the ones who want a call
-    are listed for you). Only customers whose day changes are told: with the date left on the day they're already
-    on, it says there's nothing to send. The words are your **New day** email and text (the link under the box
-    opens Resources → Templates).
+    and **Pre Visit Notification, the way each asked** (a text or an email; the ones who want a call are listed for
+    you). Only customers whose day changes are told: with the date left on the day they're already on, it says
+    there's nothing to send. Ticked, a **Message** menu picks what they're told: **New day** (the usual), **Moved for
+    the weather** ("because of the weather"), **Moved at your request**, **We're running behind**, **Coming sooner**
+    or **Better timing for your lawn**. Under it is the text as the first customer would get it, with the new day
+    filled in. The words of each are your templates under Resources → Templates (the link under the box opens them).
   - Waiting list: why (rain, wind, no access, customer asked, other) and a note. They come off their routes.
     **Tell customers it's put off, the way each asked** sends your **Back to the waiting list** email or text.
 - **Drag a row** onto another row to change its place in the route, or onto another crew's heading (or its rows)

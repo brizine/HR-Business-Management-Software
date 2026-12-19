@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { DAY_CHANGE_TEMPLATE_KEYS, systemTemplate, type DayChange, type TemplateVars } from "@crewdesk/shared";
+import { DAY_CHANGE_TEMPLATE_KEYS, PREVISIT_MESSAGES, systemTemplate, type DayChange, type TemplateVars } from "@crewdesk/shared";
 import { db } from "../db";
 import { customers, templates } from "../db/schema";
 import { emailTransport, isUndeliverable } from "./channels";
@@ -29,6 +29,21 @@ export const nobodyTold = (): Told => ({ texted: 0, notTexted: 0, emailed: 0, no
 export type VisitNotice = { change: DayChange; visitId: string; vars?: TemplateVars };
 
 type Channel = "email" | "text";
+
+/**
+ * The Previsit notification messages Edit work orders offers, each with the company's own text wording (for the
+ * preview under the menu) and the company's name to fill it in with.
+ */
+export async function previsitMessages(companyId: string) {
+  await ensureSystemTemplates(companyId);
+  const rows = await db.select({ key: templates.systemKey, body: templates.body }).from(templates).where(eq(templates.companyId, companyId));
+  const own = new Map(rows.map((r) => [r.key, r.body]));
+  const company = (await companyInfo(companyId)).name;
+  return {
+    company,
+    messages: PREVISIT_MESSAGES.map((m) => ({ key: m.key, label: m.label, text: own.get(DAY_CHANGE_TEMPLATE_KEYS[m.key].text) ?? systemTemplate(DAY_CHANGE_TEMPLATE_KEYS[m.key].text)!.body })),
+  };
+}
 type Template = { id?: string | null; subject: string | null; body: string };
 
 /**

@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
-  BACK_REASON_LABELS, BACK_REASON_PHRASES, DEFAULT_START_TIME, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, DISPATCH_ROUTING, END, NO_DAY_PLAN, START, TRAFFIC_DEFAULT_CAP, TRAFFIC_PROVIDERS, TRAFFIC_PROVIDER_NAMES, crewFactor, customerName, eventKey, visitStopped, visitWorkedMinutes, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
+  BACK_REASON_LABELS, BACK_REASON_PHRASES, DEFAULT_START_TIME, PREVISIT_WEATHER_REASON, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, DISPATCH_ROUTING, END, NO_DAY_PLAN, START, TRAFFIC_DEFAULT_CAP, TRAFFIC_PROVIDERS, TRAFFIC_PROVIDER_NAMES, crewFactor, customerName, eventKey, visitStopped, visitWorkedMinutes, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
   type DayPlan, type DispatchEditInput, type DispatchRouting, type DispatchSettings, type DispatchSettingsInput, type DriveModel, type EventKind, type LearningInfo, type Leg, type Measured, type Pt, type RouteOrder, type RoutePointInput, type RouteSaveInput, type TrafficProvider,
 } from "@crewdesk/shared";
 import { db } from "../db";
@@ -1216,8 +1216,12 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
       await setLane(companyId, by, { date, crewId, keys: w.keys });
     }
   }
-  // The "New day" templates: the work order's new day and arrival window fill them in.
-  const told = await tell(rows.filter((r) => r.date !== date), (r) => ({ change: "scheduled", visitId: r.id, vars: r.date ? { EVENT_PREVIOUS_DATE: eventDayText(r.date) } : undefined }));
+  // The Previsit notification picked ("New day" unless another): the work order's new day and arrival window fill it in.
+  const message = b.message ?? "scheduled";
+  const told = await tell(rows.filter((r) => r.date !== date), (r) => ({
+    change: message, visitId: r.id,
+    vars: { ...(r.date ? { EVENT_PREVIOUS_DATE: eventDayText(r.date) } : {}), ...(message === "moved" ? { EVENT_CHANGE_REASON: PREVISIT_WEATHER_REASON } : {}) },
+  }));
   return { to: "board" as const, moved: moved.length, scheduled: rows.length, early: early.length, later, ...told };
 }
 
