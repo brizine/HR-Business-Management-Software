@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
 import {
@@ -142,7 +142,7 @@ describe("copying services and packages from the test company", () => {
     const rideOn = methods.find((m) => m.name.startsWith("Ride-on"))!;
     const mine = await db.select({ link: serviceProducts, product: products, rate: productRates }).from(serviceProducts)
       .innerJoin(products, eq(products.id, serviceProducts.productId)).innerJoin(productRates, eq(productRates.id, serviceProducts.productRateId))
-      .where(eq(serviceProducts.serviceTypeId, svc("Round 1 Pre-Emergent").id));
+      .where(eq(serviceProducts.serviceTypeId, svc("Round 1 Pre-Emergent").id)).orderBy(asc(serviceProducts.sortOrder));
     expect(mine.map((m) => [m.product.name, m.product.companyId === realId, m.rate.name, m.rate.productId === m.product.id, m.link.startDate])).toEqual([
       ["Prodiamine 65 WDG", true, "Low", true, "2026-02-01"],
       ["urea 46-0-0", true, "Heavy", true, null],
@@ -159,7 +159,7 @@ describe("copying services and packages from the test company", () => {
     const [mixLink] = await db.select().from(serviceMixes).where(eq(serviceMixes.serviceTypeId, svc("Round 1 Pre-Emergent").id));
     const mix = await one(db.select().from(chemicalMixes).where(eq(chemicalMixes.id, mixLink.mixId)));
     expect(mix).toMatchObject({ companyId: realId, name: "Fall Pre-M Tank", applicationMethodId: rideOn.id, notes: "Agitate first" });
-    const items = await db.select({ name: products.name, companyId: products.companyId, rate: chemicalMixItems.ratePer1000 }).from(chemicalMixItems).innerJoin(products, eq(products.id, chemicalMixItems.productId)).where(eq(chemicalMixItems.mixId, mix.id));
+    const items = await db.select({ name: products.name, companyId: products.companyId, rate: chemicalMixItems.ratePer1000 }).from(chemicalMixItems).innerJoin(products, eq(products.id, chemicalMixItems.productId)).where(eq(chemicalMixItems.mixId, mix.id)).orderBy(asc(chemicalMixItems.sortOrder));
     expect(items).toEqual([{ name: "Prodiamine 65 WDG", companyId: realId, rate: 0.4 }, { name: "SpeedZone", companyId: realId, rate: 1.1 }]);
     // Merit was only on the skipped service, so it stayed behind.
     expect(await db.select().from(products).where(and(eq(products.companyId, realId), eq(products.name, "Merit 0.5G")))).toHaveLength(0);

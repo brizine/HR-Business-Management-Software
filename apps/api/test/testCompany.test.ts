@@ -63,7 +63,7 @@ describe("test company", () => {
     T.testAdmin = adminIn.body.token;
     // Switching in again reuses the same test sign-in.
     expect((await call("POST", "/auth/test-company/open", T.owner)).body.user.id).toBe(ownerIn.body.user.id);
-    expect((await call("GET", "/auth/test-company", T.testOwner)).body).toEqual({ isTest: true, realCompanyName: "Real Co" });
+    expect((await call("GET", "/auth/test-company", T.testOwner)).body).toEqual({ isTest: true, realCompanyName: "Real Co", canCopyIn: true });
     // The test sign-in can't be used with a password, and its address never gets mail.
     const me = await call("GET", "/auth/me", T.testOwner);
     expect(isUndeliverable(me.body.user.email)).toBe(true);
