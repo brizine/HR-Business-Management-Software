@@ -314,7 +314,7 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
   }, [routing, inMap, route.draft?.dirty]);
 
   /* ── The map's pins and lines ── */
-  const colorOf = (e: DEvent) => (b ? eventColor(e, prefs.color, b) : { colors: ["#78716c"], label: "" });
+  const colorOf = (e: DEvent) => (b ? eventColor(e, prefs.color, b) : { colors: ["#667085"], label: "" });
   const tip = (e: DEvent) => [e.title, prefs.card.includes("location") || !prefs.card.length ? e.location?.address : null, e.customer?.name, prefs.card.includes("assignments") && b ? assignmentText(e, b) : null, prefs.card.includes("bh") ? `${trim1(eventHours(e))} BH` : null,
     // The property's own tags: what a dispatcher wants to see before sending someone there.
     (e.propertyTagIds ?? []).length ? `Property: ${(e.propertyTagIds ?? []).map((id) => tags.find((t) => t.id === id)?.name).filter(Boolean).join(", ")}` : null].filter(Boolean).join(" · ");
@@ -326,7 +326,7 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
       return {
         key: e.key, lat: e.location!.lat!, lng: e.location!.lng!, tip: tip(e), selected: draft ? false : selected.has(e.key),
         label: draft ? (at >= 0 ? pad2(at + 1) : e.route ? pad2(e.route.order) : "00") : e.route ? pad2(e.route.order) : "00",
-        colors: draft ? (at >= 0 ? ["#7c2d12"] : ["#a8a29e"]) : selected.has(e.key) ? [SELECTED_COLOR] : colorOf(e).colors, dim: !!draft && at < 0,
+        colors: draft ? (at >= 0 ? ["#1f6feb"] : ["#98a2b3"]) : selected.has(e.key) ? [SELECTED_COLOR] : colorOf(e).colors, dim: !!draft && at < 0,
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -339,11 +339,11 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
       ...keys.map((k) => byKey.get(k)?.location).filter((l): l is NonNullable<DEvent["location"]> => l?.lat != null && l.lng != null).map((l) => [l.lat!, l.lng!] as [number, number]),
       ...(end?.lat != null && end.lng != null ? [[end.lat, end.lng] as [number, number]] : []),
     ];
-    if (draft) return [{ id: "draft", color: "#44403c", points: p && p.keys.join() === draft.keys.join() ? p.geometry ?? through(p.start, draft.keys, p.end) : through(null, draft.keys, null), dashed: !p?.geometry }];
+    if (draft) return [{ id: "draft", color: "#1f6feb", points: p && p.keys.join() === draft.keys.join() ? p.geometry ?? through(p.start, draft.keys, p.end) : through(null, draft.keys, null), dashed: !p?.geometry }];
     if (!oneDay) return [];
     return routes.filter((r) => r.stops.some((s) => shown.some((e) => e.key === s.key))).map((r) => {
       const first = byKey.get(r.stops[0]?.key ?? "");
-      const color = prefs.color === "assignment" && first ? colorOf(first).colors[0] : "#57534e";
+      const color = prefs.color === "assignment" && first ? colorOf(first).colors[0] : "#475467";
       return { id: r.id, color, points: r.geometry ?? through(r.start.kind === "none" ? null : r.start, r.stops.map((s) => s.key), r.end.kind === "none" ? null : r.end), dashed: !r.geometry };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps

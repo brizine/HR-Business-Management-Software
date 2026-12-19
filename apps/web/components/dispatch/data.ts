@@ -228,8 +228,8 @@ export const COLOR_MODES = ["routing", "assignment", "service", "type", "weekday
 export type ColorMode = (typeof COLOR_MODES)[number];
 export const COLOR_MODE_LABELS: Record<ColorMode, string> = { routing: "Routing status", assignment: "Assignment", service: "Service", type: "Event type", weekday: "Weekday" };
 export const ROUTED_COLOR = "#16a34a";
-export const UNROUTED_COLOR = "#78716c";
-export const SELECTED_COLOR = "#2563eb";
+export const UNROUTED_COLOR = "#667085";
+export const SELECTED_COLOR = "#1f6feb";
 
 const hash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; };
 export const serviceColor = (idOrName: string) => DISPATCH_PALETTE[hash(idOrName) % DISPATCH_PALETTE.length];
