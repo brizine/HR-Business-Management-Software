@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { describeDefault, NO_DAY_PLAN, type RouteOrder, TRAFFIC_PROVIDER_NAMES, clock12, clockText, formatMoney, milesText, routeTimeline, type DayPlan, type DispatchRouting, type LearningInfo, type Leg } from "@crewdesk/shared";
+import { describeDefault, NO_DAY_PLAN, type RouteOrder, TRAFFIC_PROVIDER_NAMES, clock12, formatMoney, routeTimeline, type DayPlan, type DispatchRouting, type LearningInfo, type Leg } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -26,8 +26,8 @@ import { TimeField } from "@/components/time-field";
  * that has a day: the view picker and filter chips on top, a large map (each crew's route in its
  * color with numbered pins, waiting-list services in gray), the week's workload, then the list with
  * a totals row. The list is grouped by truck or crew in route order; drag rows to reorder or to give
- * them to another crew. Select rows or pins and Edit work orders moves them. Route stops opens one
- * crew's day to put in order by hand or optimize, with curbside arrival.
+ * them to another crew. Select rows or pins and Edit work orders moves them. Route stops ▾ (the filter row, the
+ * selection bar and each truck's heading) puts stops in order: by hand, grouped into one route, or optimized.
  */
 
 type Note = { id: string; body: string; by: string | null; at: string };
@@ -371,21 +371,6 @@ export function DispatchBoard() {
     await refresh();
     setBusy(null);
   };
-  /** Orders a crew's day to keep the drive shortest, from the shop and back, around its locked stops. */
-  const optimize = async (ls: Lane[]) => {
-    const targets = ls.filter((l) => l.crew && l.all.filter((r) => r.status === "open").length > 1);
-    if (!targets.length) { say("No truck has two or more open stops to order."); return; }
-    setBusy(targets.length === 1 ? targets[0].key : "all");
-    try {
-      for (const l of targets) await api("/dispatch/edit", { method: "POST", body: { visitIds: l.all.filter((r) => r.status === "open").map((r) => r.id), to: "board", date: l.date, routeOrder: "optimize" } });
-      const fresh = await api<BoardData>(`/dispatch/list?from=${d!.from}&to=${d!.to}`);
-      const drive = targets.reduce((s, l) => s + (fresh.routes.find((r) => r.date === l.date && r.crewId === l.crew!.id)?.totalDriveSeconds ?? 0), 0);
-      const meters = targets.reduce((s, l) => s + (fresh.routes.find((r) => r.date === l.date && r.crewId === l.crew!.id)?.totalMeters ?? 0), 0);
-      say(`${targets.length === 1 ? targets[0].crew!.name : `${targets.length} routes`} ordered to keep the drive shortest, from the shop and back: ${clockText(drive)} of driving, ${milesText(meters)} mi${fresh.routing === "estimate" ? " (estimated)" : ""}. Locked stops kept their place.`);
-    } catch (e) { say((e as Error).message, true); }
-    await refresh();
-    setBusy(null);
-  };
   /** Manual routing: the selected stops, in the order they were clicked, go first on their crew's route; the rest follow as they were. */
   const routeAsPicked = async () => {
     const order = [...selected];
@@ -565,7 +550,6 @@ export function DispatchBoard() {
             <span className="db-group-acts">
               {needs && (needs.products.length > 0 || needs.spray.length > 0) && <ToLoad needs={needs} date={l.date} />}
               {l.crew && l.all.some((r) => r.status === "open") && <span data-truck-route={l.crew.name}>{route.menuFor({ label: "Route stops ▾", buttonClass: "linkbtn", scope: { rows: l.all.filter((r) => r.status === "open"), date: l.date, crewId: l.crew.id } })}</span>}
-              {l.crew && l.all.filter((r) => r.status === "open").length > 1 && <button type="button" className="linkbtn" disabled={!!busy} title="Order this truck's stops to keep the drive shortest, from the shop and back. Locked stops keep their place." onClick={() => optimize([l])}>Optimize</button>}
             </span>
           </div>
         </td>
@@ -573,7 +557,7 @@ export function DispatchBoard() {
     );
   };
 
-  const title = d ? (span === "week" ? `${dayLabel(d.from)} to ${dayLabel(d.to)}` : dayLabel(d.from, { weekday: "long", month: "long", day: "numeric" })) : "";
+  const title = d ? (span === "week" ? `${dayLabel(d.from)} to ${dayLabel(d.to)}` : dayLabel(d.from, { weekday: "short", month: "short", day: "numeric" })) : "";
   return (
     <>
       <PageHead title="Dispatch Board" sub={d ? <>{title} · {shown.length} work order{shown.length === 1 ? "" : "s"}{finished ? `, ${finished} done` : ""}{span === "day" && d.holidays[d.from] ? ` · ${d.holidays[d.from]}` : ""}</> : "Loading…"} beside={<>

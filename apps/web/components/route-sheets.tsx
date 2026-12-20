@@ -60,7 +60,7 @@ export function RouteSheetsButton({ date: start }: { date: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="btn" onClick={() => setOpen(true)} title="Print each tech's route sheet for a day">Route sheets</button>
+      <button type="button" className="btn" onClick={() => setOpen(true)} title="Print each tech's route sheet for a day, and door hanger invoices">Rt/Inv sheets</button>
       {open && <RouteSheetsDialog start={start} onClose={() => setOpen(false)} />}
     </>
   );

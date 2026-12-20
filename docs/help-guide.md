@@ -3969,7 +3969,7 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
     week"). Leave both blank to keep it. A note outside its dates stays in the box, greyed, for the office.
   - **Change** or **Delete** a note from any work order it shows on; a Master or By service note changes or goes
     from all of them.
-- **Route sheets:** a printable sheet of each tech's day. On the **Dispatch Board**, **Route sheets** picks the day
+- **Route sheets:** a printable sheet of each tech's day. On the **Dispatch Board**, **Rt/Inv sheets** (route and invoice sheets) picks the day
   and whose (everyone with work that day, ticked to start) and opens a PDF with each tech's sheet on its own pages;
   printing everyone also adds a sheet of the work orders nobody is on. Anyone can print their own from **My Day →
   My route sheet**. Each stop, in the order of the tech's route on the dispatch board (else by time), shows:
@@ -3981,7 +3981,7 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
     code, pets and the property's notes.
   Skipped work orders are left off. A tech only ever gets their own sheet.
 - **Door hanger bills:** for customers you can't send a bill to (no cell phone to text and no email address), the
-  **Route sheets** box lists **Door hanger bills**: the bill for each of their stops that day, to leave on the door.
+  **Rt/Inv sheets** box lists **Door hanger bills**: the bill for each of their stops that day, to leave on the door.
   Each prints right after its tech's route sheet, in stop order, so the tech takes the stack and hangs them as they go.
   - **Who gets one:** a stop whose bill-to customer has no cell phone that can get texts and no email address, and
     who lives at the property (no billing address of their own, or that same address). Under the list, **other
@@ -4558,7 +4558,7 @@ picker and filters on top, then the map, the week's workload, and the list. Sele
 list, then **Edit work orders** to move them.
 
 - **Beside the title:** the view picker, the day arrows and date, **Today** and **Day / Week**, so the map gets
-  more of the screen. **Badges**, **Day plan**, **Planned vs actual** and **Route sheets** are on the right.
+  more of the screen. **Badges**, **Day plan**, **Planned vs actual** and **Rt/Inv sheets** are on the right.
 - **The view picker** switches between the two boards, **Waiting list** and **Dispatch board**, and
   holds this page's views: ready-made ones (Dispatch board, Not done yet, No crew yet, Done or skipped) and your
   own. **Save view** keeps the filters, columns and sort, just for you or shared with everyone.
@@ -4620,8 +4620,9 @@ list, then **Edit work orders** to move them.
     routes is still the company setting under Settings → Company Defaults → Scheduling, and can be set per route in
     New Dispatch.)
 - **Routes other ways:** drag rows on the board itself; click pins on the map in the order they should be
-  visited and choose **More → Route in the order selected**; **Optimize** on a crew's heading to order them from the shop and back with the least driving; or click the **lock** by
-  a stop number to keep that stop at its place, and Optimize orders the others around it.
+  visited and choose **More → Route in the order selected**; **Route stops ▾ → Optimize route** on a truck's heading to order its stops from the shop and back with the least
+  driving; or click the **lock** by a stop number to keep that stop at its place, and Optimize route orders the others
+  around it.
 - **More** (on a selection): back to the waiting list, route in the order selected, lock or unlock, set the
   priority, skip (with why), or delete (admins).
 - **Rain or wind:** tick the day's (or one truck's) open work orders and use **Edit work orders**: pick another
