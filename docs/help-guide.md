@@ -4197,9 +4197,11 @@ the list, then **Edit work orders** to schedule them.
   - **Edit work orders** warns as well: pick a crew and a day when one of them is off and it says who, and how
     many hours the crew has that day.
 - **The list:** **Columns** picks and orders them: drag a column's name up or down to move it, **✕** hides it
-  (Property stays first; **Reset** puts back service, MC,
-  eligible from, due by, est. hours, sq ft, price and badges); click a heading to sort. The top row totals what's
-  shown; the bar above adds up what's selected, with **By crew and service**. **Export** downloads the shown (or
+  (Property stays first; **Reset** puts back service, MC, truck,
+  eligible from, due by, est. hours, sq ft, price and badges); click a heading to sort. **Truck** is the truck the
+  work order is on, with its colour (blank when it has none yet); it sorts by truck name. A view saved with the old
+  **Assigned truck** column shows **Truck** in its place. The top row totals what's
+  shown; the bar above adds up what's selected, with **By truck and service**. **Export** downloads the shown (or
   selected) rows as a spreadsheet.
   - **More columns to add:** **Balance** (what the customer owes on invoices that have been sent; it opens the
     customer), **Bill type** (how the work order is billed: Invoice, Level billing or Don't invoice),
@@ -4565,7 +4567,7 @@ list, then **Edit work orders** to move them.
   start time), and **To load** (the tank mix and products its
   open stops need, from Chemical Tracking). The **totals row** adds up what's shown; the selection's hours,
   square feet and dollars show above the list. **Columns** picks and orders the columns (drag a name to move it; Property stays first);
-  besides the waiting list's there are **Arrives about**, **Status**, **Notes**, **Drive (min)**, **Truck / crew**,
+  besides the waiting list's there are **Arrives about**, **Status**, **Notes**, **Drive (min)**, **Truck**,
   **Technicians** and **Date**. Click a column heading to sort by it (the grouping goes away;
   **Group by crew** or the **#** heading brings it back).
 - **Status and notes update on their own** every minute as crews start and finish (Open, On site, Done, Skipped).

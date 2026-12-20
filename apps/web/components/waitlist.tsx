@@ -288,13 +288,17 @@ export function AddFilter({ rows, crews, tags, onAdd, kinds = FILTER_KINDS }: { 
 
 /* ───────────── Columns ───────────── */
 
-export type WCol = { key: string; label: string; group: string; num?: boolean; sort?: (r: WaitRow) => string | number | null; text: (r: WaitRow, crews: Crew[]) => string; cell?: (r: WaitRow, crews: Crew[]) => ReactNode };
+export type WCol = { key: string; label: string; group: string; num?: boolean; sort?: (r: WaitRow, crews: Crew[]) => string | number | null; text: (r: WaitRow, crews: Crew[]) => string; cell?: (r: WaitRow, crews: Crew[]) => ReactNode };
 const crewName = (id: string | null, crews: Crew[]) => (id ? crews.find((c) => c.id === id)?.name ?? "" : "");
 export const WL_COLUMNS: WCol[] = [
   { key: "property", label: "Property", group: "Property", sort: (r) => r.property.street.toLowerCase(), text: (r) => r.property.address,
     cell: (r) => <><Link href={`/properties/${r.property.id}`}><strong>{r.property.street}</strong></Link><div className="muted wl-sub"><Link href={`/customers/${r.customer.id}`}>{r.customer.name}</Link>{r.property.city ? ` · ${r.property.city}` : ""}</div></> },
   { key: "service", label: "Service", group: "Work", sort: (r) => r.service.name.toLowerCase(), text: (r) => r.service.name, cell: (r) => <Link href={`/visits/${r.id}`}>{r.service.name}</Link> },
   { key: "mc", label: "MC", group: "Property", sort: (r) => r.property.mapCode, text: (r) => r.property.mapCode ?? "" },
+  // The truck this work order is on (blank when it has none yet). Key "crew" so a saved view that showed the old
+  // Assigned truck column shows this in its place.
+  { key: "crew", label: "Truck", group: "Work", sort: (r, c) => crewName(r.crewId, c).toLowerCase() || null, text: (r, c) => crewName(r.crewId, c),
+    cell: (r, c) => { const t = r.crewId ? c.find((x) => x.id === r.crewId) : null; return t ? <><span className="wl-dot" style={{ background: t.color }} />{t.name}</> : null; } },
   { key: "eligible", label: "Eligible from", group: "Window", sort: (r) => r.eligible ?? "", text: (r) => shortDay(r.eligible) },
   { key: "due", label: "Due by", group: "Window", sort: (r) => r.dueBy ?? "9999", text: (r) => shortDay(r.dueBy) },
   { key: "est", label: "Est. hours", group: "Work", num: true, sort: (r) => r.estMinutes, text: (r) => hoursText(r.estMinutes), cell: (r) => <EstHours r={r} /> },
@@ -312,7 +316,6 @@ export const WL_COLUMNS: WCol[] = [
   { key: "window", label: "Appointment window", group: "Window", sort: (r) => r.windowStart ?? "", text: (r) => windowText(r.windowStart, r.windowEnd) },
   { key: "city", label: "City", group: "Property", sort: (r) => r.property.city ?? "", text: (r) => r.property.city ?? "" },
   { key: "zip", label: "ZIP", group: "Property", sort: (r) => r.property.zip ?? "", text: (r) => r.property.zip ?? "" },
-  { key: "crew", label: "Assigned truck", group: "Property", sort: (r) => r.preferredCrewId ?? "", text: (r, c) => crewName(r.preferredCrewId, c) },
   { key: "notify", label: "Pre visit notification", group: "Customer", text: (r) => { const b = r.badges.find((x) => x === "text_ahead" || x === "email_ahead" || x === "call_ahead"); return b ? BADGE_LABELS[b] : ""; } },
   { key: "pets", label: "Pets", group: "Property", text: (r) => r.property.pets ?? "" },
   { key: "back", label: "Back on the list because", group: "Window", text: (r) => r.backReason ?? "" },
@@ -324,7 +327,7 @@ export const WL_COLUMNS: WCol[] = [
 ];
 /** How a work order is billed, as the Bill type column says it. */
 export const BILL_TYPE_LABELS: Record<string, string> = { invoice: "Invoice", level: "Level billing", none: "Don't invoice" };
-export const DEFAULT_WL_COLUMNS = ["property", "service", "mc", "eligible", "due", "est", "sqft", "price", "badges"];
+export const DEFAULT_WL_COLUMNS = ["property", "service", "mc", "crew", "eligible", "due", "est", "sqft", "price", "badges"];
 const colByKey = new Map(WL_COLUMNS.map((c) => [c.key, c]));
 
 /**
@@ -349,12 +352,12 @@ export function useWaitColumns(): WCol[] {
 }
 const byKeyOf = (all?: WCol[]) => (all && all !== WL_COLUMNS ? new Map(all.map((c) => [c.key, c])) : colByKey);
 
-export function sortRows(rows: WaitRow[], sort: WaitView["sort"], all?: WCol[]) {
+export function sortRows(rows: WaitRow[], sort: WaitView["sort"], all?: WCol[], crews: Crew[] = []) {
   const col = sort ? byKeyOf(all).get(sort.key) : undefined;
   const key = col?.sort ?? ((r: WaitRow) => r.dueBy ?? "9999");
   const dir = sort?.dir === "desc" ? -1 : 1;
   return [...rows].sort((a, b) => {
-    const x = key(a), y = key(b);
+    const x = key(a, crews), y = key(b, crews);
     if (x == null && y == null) return 0;
     if (x == null) return 1;
     if (y == null) return -1;

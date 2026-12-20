@@ -63,7 +63,7 @@ function WaitingList() {
   const d = data.data;
   const all = d?.rows ?? [];
   // Filtered and sorted once, so the map, the list and the export agree.
-  const shown = useMemo(() => sortRows(applyFilters(all, view.filters), view.sort, allColumns), [all, view.filters, view.sort, allColumns]);
+  const shown = useMemo(() => sortRows(applyFilters(all, view.filters), view.sort, allColumns, d?.crews ?? []), [all, view.filters, view.sort, allColumns, d?.crews]);
   // Drop selections that the filters hide (so totals and the Edit window match what you see).
   useEffect(() => {
     if (!d) return;

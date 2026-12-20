@@ -156,8 +156,9 @@ const BOARD_ONLY: BCol[] = [
   { key: "notes", label: "Notes", group: "Dispatch", sort: (r) => r.notes.length, text: (r) => r.notes.map((n) => n.body).join(" | "), cell: (r, c) => <RowNotes r={r} onAdded={c.onNotes} /> },
 ];
 // The waiting list's columns that mean something for scheduled work.
-const FROM_WAITLIST = (WL_COLUMNS as WCol[]).filter((c) => !["waited", "released", "back"].includes(c.key)).map((c): BCol => ({
-  key: c.key, label: c.label, group: c.group, num: c.num, sort: c.sort ? (r) => c.sort!(r) : undefined, text: (r, ctx) => c.text(r, ctx.crews), cell: c.cell ? (r, ctx) => c.cell!(r, ctx.crews) : undefined,
+// "crew" (the waiting list's Truck) is left out: the board has its own Truck column ("assigned").
+const FROM_WAITLIST = (WL_COLUMNS as WCol[]).filter((c) => !["waited", "released", "back", "crew"].includes(c.key)).map((c): BCol => ({
+  key: c.key, label: c.label, group: c.group, num: c.num, sort: c.sort ? (r, ctx) => c.sort!(r, ctx.crews) : undefined, text: (r, ctx) => c.text(r, ctx.crews), cell: c.cell ? (r, ctx) => c.cell!(r, ctx.crews) : undefined,
 }));
 const BOARD_COLUMNS: BCol[] = [...FROM_WAITLIST.slice(0, 3), ...BOARD_ONLY, ...FROM_WAITLIST.slice(3)];
 const DEFAULT_COLUMNS = ["property", "service", "mc", "eta", "window", "est", "sqft", "price", "status", "notes", "badges"];
