@@ -4544,8 +4544,8 @@ list, then **Edit work orders** to move them.
 - **The view picker** (top left) switches between the two boards, **Waiting list** and **Dispatch board**, and
   holds this page's views: ready-made ones (Dispatch board, Not done yet, No crew yet, Done or skipped) and your
   own. **Save view** keeps the filters, columns and sort, just for you or shared with everyone.
-- **The day:** the arrows, the date box and **Today** pick the day; **Week** shows seven days at once. Clicking a
-  day in the workload strip opens that day.
+- **The day:** the arrows and the date box pick the day; **Week** shows seven days at once. **Today** always opens
+  today on its own (one day, even from the week view). Clicking a day in the workload strip opens that day.
 - **Filters** show as chips (✕ removes one). They're the waiting list's (service, tag, Map Code, city, ZIP,
   priority, badge and so on) plus **Truck / crew** and **Status**. They apply to the map and the list.
 - **The map:** each stop is a **numbered pin in its crew's color** (the number is its place in the route), each
@@ -4621,7 +4621,8 @@ list, then **Edit work orders** to move them.
 map. It shows work orders and to-dos. It's in Crewdesk's own colors, like every other page: blue for what's picked
 and for the main button, and it follows the light and dark themes.
 
-- **Top row:** **Day ▾** (day, week, month or your own dates), the date, the arrows and **Today**; **Table/Board**,
+- **Top row:** **Day ▾** (day, week, month or your own dates), the date, the arrows and **Today** (today on its own,
+  one day, from any view); **Table/Board**,
   **Split** or **Map**; the **waitlist** button; **Print**; a button to switch to the other board; and **View**.
 - **Table or Board:** the table has a row per event; **Board** groups them into a column per crew or person with
   their hours against capacity, and you can drag a card to another column to reassign it.
