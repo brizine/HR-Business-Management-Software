@@ -6,7 +6,7 @@ import type { MapCodeShape } from "./map-codes-map";
 import "leaflet/dist/leaflet.css";
 import {
   BACK_REASONS, BACK_REASON_LABELS, BADGE_HINTS, PREVISIT_MESSAGES, PREVISIT_WEATHER_REASON, SAMPLE_TEMPLATE_VARS, arrivalWindowText, fillTags, BADGE_LABELS, COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, PREFERRED_PAYMENT_LABELS, PRIORITIES, PRIORITY_LABELS, ROUTE_ORDERS, ROUTE_ORDER_LABELS,
-  cleanWidths, clock12, formatCustomValue, formatMoney, visitNumber,
+  cleanWidths, clock12, formatCustomValue, formatMoney, milesText, visitNumber,
   type CustomFieldDef, type CustomValues, type NotifyBefore, type PrevisitMessage, type PreferredPayment, type Priority, type RouteOrder, type WaitBadge,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -325,6 +325,99 @@ export const WL_COLUMNS: WCol[] = [
   { key: "payment", label: "Preferred payment", group: "Customer", sort: (r) => PREFERRED_PAYMENT_LABELS[r.property.preferredPayment as PreferredPayment] ?? "", text: (r) => PREFERRED_PAYMENT_LABELS[r.property.preferredPayment as PreferredPayment] ?? "" },
   { key: "source", label: "Source", group: "Customer", sort: (r) => (r.customer.source ?? "").toLowerCase() || null, text: (r) => r.customer.source ?? "" },
 ];
+/** Route stops → Group stops: the route as the server measured it (nothing saved). */
+type Sketch = { keys: string[]; totalMeters: number; totalDriveSeconds: number; geometry: [number, number][] | null; measured: string; start: { lat: number; lng: number } | null; end: { lat: number; lng: number } | null; stops: { key: string; located: boolean }[] };
+const MANUAL_COLOR = "#2563eb";
+const GROUP_COLOR = "#7c3aed";
+const driveText = (seconds: number) => { const m = Math.round(seconds / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+const SELECT_FIRST = "Select the stops first: click pins on the map, tick rows, or use Group Selection on the map.";
+
+/**
+ * Route stops ▾, on the waiting list and the dispatch board:
+ * - Manual: click pins (or tick rows) in the order to visit, numbered as you go, then pick the day and truck: Edit work
+ *   orders opens with "In the order picked".
+ * - Group stops: the selected stops as one numbered route on the map, from the shop and back, with the total drive.
+ *   Nothing is scheduled; Edit work orders afterwards keeps that order.
+ * - Optimize route: Edit work orders opens with "Optimize into the route" (shortest drive on the day and truck picked).
+ * `rows` is everything that can be picked; the selection's own order is the pick order.
+ */
+export function useRouteStops(o: { rows: WaitRow[]; selected: Set<string>; setSelected: (s: Set<string>) => void; date: string | null; onEdit: (routeOrder: RouteOrder, rows: WaitRow[]) => void; say: (text: string) => void }) {
+  const [mode, setMode] = useState<"manual" | "group" | null>(null);
+  const [sketch, setSketch] = useState<Sketch | null>(null);
+  const [open, setOpen] = useState(false);
+  const act = useAction();
+  const byId = useMemo(() => new Map(o.rows.map((r) => [r.id, r])), [o.rows]);
+  const ordered = [...o.selected].map((id) => byId.get(id)).filter((r): r is WaitRow => !!r);
+  const members = [...o.selected].sort().join(",");
+  // A grouped route only stands for the stops it was made from: change the selection and it goes.
+  useEffect(() => {
+    if (sketch && sketch.keys.map((k) => k.slice(2)).sort().join(",") !== members) { setSketch(null); setMode((m) => (m === "group" ? null : m)); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [members]);
+  const close = () => { setMode(null); setSketch(null); };
+  const pick = (k: "manual" | "group" | "optimize") => {
+    setOpen(false);
+    if (k === "manual") { setSketch(null); setMode("manual"); return; }
+    if (k === "optimize") {
+      if (!ordered.length) { o.say(SELECT_FIRST); return; }
+      close(); o.onEdit("optimize", ordered); return;
+    }
+    if (ordered.length < 2) { o.say("Select two or more stops to group: click pins on the map, tick rows, or use Group Selection on the map."); return; }
+    if (!o.date) return;
+    void act.run(async () => {
+      const s = await api<Sketch>("/dispatch/routes/sketch", { method: "POST", body: { date: o.date, keys: ordered.map((r) => `v:${r.id}`) } });
+      setSketch(s); setMode("group");
+      // The selection takes the route's order, so Edit work orders ("In the order picked") keeps it.
+      o.setSelected(new Set(s.keys.map((key) => key.slice(2))));
+    });
+  };
+  const place = new Map((mode === "group" && sketch ? sketch.keys.map((k) => k.slice(2)) : ordered.map((r) => r.id)).map((id, i) => [id, i]));
+  const pinOf = (r: WaitRow): NumberedPin | null => {
+    const i = place.get(r.id);
+    return i == null ? null : { label: String(i + 1), color: mode === "group" ? GROUP_COLOR : MANUAL_COLOR };
+  };
+  const lines = useMemo<MapLine[]>(() => {
+    if (mode !== "group" || !sketch) return [];
+    const pts: [number, number][] = sketch.geometry ?? [
+      ...(sketch.start ? [[sketch.start.lat, sketch.start.lng] as [number, number]] : []),
+      ...sketch.keys.map((k) => byId.get(k.slice(2))?.property).filter((p): p is WaitRow["property"] => p?.lat != null && p.lng != null).map((p) => [p.lat!, p.lng!] as [number, number]),
+      ...(sketch.end ? [[sketch.end.lat, sketch.end.lng] as [number, number]] : []),
+    ];
+    return [{ color: GROUP_COLOR, points: pts, dashed: !sketch.geometry }];
+  }, [mode, sketch, byId]);
+  const list = (rs: WaitRow[]) => `${rs.slice(0, 8).map((r, i) => `${i + 1}. ${r.property.street}`).join(" · ")}${rs.length > 8 ? " …" : ""}`;
+  const inRoute = sketch ? sketch.keys.map((k) => byId.get(k.slice(2))).filter((r): r is WaitRow => !!r) : [];
+  const unplaced = sketch ? sketch.stops.filter((x) => !x.located).length : 0;
+  const menu = (
+    <Popover open={open} setOpen={setOpen} label={act.busy ? "Grouping…" : "Route stops ▾"} align="right" title="Put the selected stops in order: by hand, grouped into one route, or optimized">
+      <div className="cl-menu" data-route-menu="">
+        <button type="button" onClick={() => pick("manual")} title="Click pins (or tick rows) in the order to visit, then pick the day and truck: they go on in that order">Manual</button>
+        <button type="button" onClick={() => pick("group")} title="Show the selected stops as one numbered route on the map, from the shop and back, with the total drive. Nothing is scheduled.">Group stops</button>
+        <button type="button" onClick={() => pick("optimize")} title="Pick the day and truck: the selected stops go on in the shortest-drive order">Optimize route</button>
+      </div>
+    </Popover>
+  );
+  const banner = mode === "manual" ? (
+    <div className="alert ok row wl-route-bar" data-route-mode="manual">
+      <span><strong>Manual route:</strong> click pins on the map (or tick rows) in the order to visit; zoom in to click single pins. {ordered.length ? <>{ordered.length} picked: {list(ordered)}</> : "None picked yet."}</span>
+      <span className="row" style={{ gap: 8 }}>
+        <button type="button" className="btn primary" disabled={!ordered.length} onClick={() => { const rs = ordered; close(); o.onEdit("picked", rs); }}>Pick day and truck</button>
+        {ordered.length > 0 && <button type="button" className="btn" onClick={() => o.setSelected(new Set())}>Start over</button>}
+        <button type="button" className="linkbtn" onClick={close}>Cancel</button>
+      </span>
+    </div>
+  ) : mode === "group" && sketch ? (
+    <div className="alert ok row wl-route-bar" data-route-mode="group">
+      <span><strong>Grouped route:</strong> {inRoute.length} stops · {milesText(sketch.totalMeters)} mi · {driveText(sketch.totalDriveSeconds)} drive, from the shop and back{sketch.measured === "estimate" ? " (estimated)" : ""}{unplaced ? `; ${unplaced} with no map location go last` : ""}. Nothing is scheduled. {list(inRoute)}</span>
+      <span className="row" style={{ gap: 8 }}>
+        <button type="button" className="btn primary" onClick={() => { const rs = inRoute; close(); o.onEdit("picked", rs); }}>Edit work orders</button>
+        <button type="button" className="linkbtn" onClick={close}>Clear</button>
+      </span>
+    </div>
+  ) : null;
+  return { menu, banner, error: act.error, pinOf: mode ? pinOf : undefined, pinKey: `${mode ?? ""}|${[...place.keys()].join(",")}`, lines, active: !!mode };
+}
+
 /** How a work order is billed, as the Bill type column says it. */
 export const BILL_TYPE_LABELS: Record<string, string> = { invoice: "Invoice", level: "Level billing", none: "Don't invoice" };
 export const DEFAULT_WL_COLUMNS = ["property", "service", "mc", "crew", "eligible", "due", "est", "sqft", "price", "badges"];
@@ -407,11 +500,11 @@ export type MapLine = { color: string; points: [number, number][]; dashed?: bool
  * The dispatch board uses the same map with `pinOf`: those rows become numbered pins in their crew's
  * color, `lines` draw each route, `flag` marks the shop, and `ghosts` (waiting-list services) show gray.
  */
-export function WaitMap({ rows, colors, selected, onToggle, onSelect, onSelection, fitKey, unmapped, pinOf, lines, flag, ghosts, legend, prefsKey = "wl-map", children }: {
+export function WaitMap({ rows, colors, selected, onToggle, onSelect, onSelection, fitKey, unmapped, pinOf, pinKey, lines, flag, ghosts, legend, prefsKey = "wl-map", children }: {
   rows: WaitRow[]; colors: Map<string, string>; selected: Set<string>; onToggle: (ids: string[]) => void; onSelect: (ids: string[]) => void;
   /** The whole selection, replaced: lets the selection box untick what it no longer holds. Without it the box only adds. */
   onSelection?: (ids: string[]) => void; fitKey: string; unmapped: number;
-  pinOf?: (r: WaitRow) => NumberedPin | null; lines?: MapLine[]; flag?: { lat: number; lng: number; label: string } | null; ghosts?: WaitRow[]; legend?: ReactNode; prefsKey?: string; children?: ReactNode;
+  pinOf?: (r: WaitRow) => NumberedPin | null; /** Changes when the numbering does (Route stops), so the pins are drawn again. */ pinKey?: string; lines?: MapLine[]; flag?: { lat: number; lng: number; label: string } | null; ghosts?: WaitRow[]; legend?: ReactNode; prefsKey?: string; children?: ReactNode;
 }) {
   const [prefs, setPrefs] = useState<MapPrefs>(() => readLocal(prefsKey, { height: 0, collapsed: false }));
   const [full, setFull] = useState(false);
@@ -548,7 +641,7 @@ export function WaitMap({ rows, colors, selected, onToggle, onSelect, onSelectio
         .addTo(g);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, rows, ghosts, lines, flag, selected, zoom, colors]);
+  }, [ready, rows, ghosts, lines, flag, selected, zoom, colors, pinKey]);
 
   // What the selection box works from, kept fresh without the box being drawn again.
   const live = useRef({ pins: [] as WaitRow[], selected, onSelect, onSelection });
@@ -874,7 +967,7 @@ function PrevisitPicker({ message, setMessage, date, windowStart, windowEnd, fir
 }
 
 export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, board }: {
-  rows: WaitRow[]; crews: Crew[]; today: string; initial?: { date?: string; crewId?: string | null; to?: "board" | "waitlist" };
+  rows: WaitRow[]; crews: Crew[]; today: string; initial?: { date?: string; crewId?: string | null; to?: "board" | "waitlist"; routeOrder?: RouteOrder };
   onClose: () => void; onDone: (message: string) => void; board?: boolean;
 }) {
   const common = rows.every((r) => r.preferredCrewId && r.preferredCrewId === rows[0].preferredCrewId) ? rows[0].preferredCrewId : null;
@@ -887,7 +980,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
   const [windowStart, setWindowStart] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
   // Until one is picked: work that's moving is optimized into the crew's route; work that stays where it is keeps its order.
-  const [routePick, setRouteOrder] = useState<RouteOrder | null>(null);
+  const [routePick, setRouteOrder] = useState<RouteOrder | null>(initial?.routeOrder ?? null);
   const [makePreferred, setMakePreferred] = useState(false);
   // "Also move their later services": what follows each one (its series' later work orders, its package's later rounds) moves by as many days.
   const [moveLater, setMoveLater] = useState(false);
@@ -1011,6 +1104,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
                 </label>
               )}
             </div>
+            {crewId !== "" && routeOrder === "picked" && rows.length > 1 && <p className="muted wl-sub" style={{ margin: 0 }} data-picked-order>After the truck&apos;s other stops, in this order: {rows.map((r, i) => `${i + 1}. ${r.property.street}`).join(" · ")}</p>}
             {aCrew ? (
               <p className={`wl-adds${over ? " bad-text" : " muted"}`} style={{ margin: 0 }}>
                 {fit ? (
@@ -1288,18 +1382,6 @@ export function SelectionBreakdown({ rows, crews }: { rows: WaitRow[]; crews: Cr
       </div>
     </Popover>
   );
-}
-
-/** The shown (or selected) rows as a spreadsheet. */
-export function exportCsv(rows: WaitRow[], columns: string[], crews: Crew[], all?: WCol[]) {
-  const cols = columns.map((k) => byKeyOf(all).get(k)).filter((c): c is WCol => !!c);
-  const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const csv = [cols.map((c) => q(c.label)).join(","), ...rows.map((r) => cols.map((c) => q(c.text(r, crews))).join(","))].join("\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-  a.download = `waiting-list-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);

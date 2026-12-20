@@ -184,8 +184,8 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   Inspections (Operations), or Attendance, Timesheets, Time Off, Training Progress and Payroll (Team).
 
 - **What does this button do?** Rest the pointer on any button for half a second and a small dark box says what
-  it does: "Download this list as a spreadsheet file (CSV)" on **Export**, "Order every truck's stops to keep the drive
-  shortest…" on **Optimize routes**, and so on. It works on the icons in the top bar and the left menu too (each page in the
+  it does: "Put the selected stops in order: by hand, grouped into one route, or optimized" on **Route stops**, and
+  so on. It works on the icons in the top bar and the left menu too (each page in the
   menu says what it's for), on tabs and filter chips, and on column headings (which say they sort). Move straight
   to the next button and its description shows at once. In a menu the description sits beside the menu, so it
   never covers the next choice. With a keyboard, **Tab** to a button to see it; **Esc**
@@ -4147,6 +4147,18 @@ date yet: one-time services, callbacks, accepted estimates and anything put **On
 the views and filters on top, then the map, the week's workload, and the list. Select work orders on the map or
 the list, then **Edit work orders** to schedule them.
 
+- **Route stops ▾** (top right; the dispatch board has the same menu) puts the selected stops in order three ways:
+  - **Manual:** click pins on the map (or tick rows) in the order to visit. Each pin shows its number as you go and
+    the bar above the map lists them (zoom in to click single pins; **Start over** clears them). Then **Pick day
+    and truck**: Edit work orders opens with the route order **In the order picked**, so they go on that truck's
+    day after its other stops, in the order you clicked them.
+  - **Group stops:** select two or more stops first. They show on the map as one numbered route (purple), from
+    the shop and back in the shortest-drive order, with the number of stops, the miles and the drive time.
+    Nothing is scheduled. **Edit work orders** in that bar opens with that order kept; **Clear** takes the route
+    away (so does changing the selection).
+  - **Optimize route:** with stops selected, Edit work orders opens with **Optimize into the route**: pick the day
+    and truck and they go on in the shortest-drive order along with the truck's other stops.
+
 - **The window on each work order** (on the work order form, under **Window, priority and appointment time**):
   - **Eligible from:** its release date. Until then it's hidden (choose **Include not released yet** to see them).
   - **Due by:** when its window closes. It's flagged **Closing** 7 days before, and **Missed** after.
@@ -4201,20 +4213,19 @@ the list, then **Edit work orders** to schedule them.
   eligible from, due by, est. hours, sq ft, price and badges); click a heading to sort. **Truck** is the truck the
   work order is on, with its colour (blank when it has none yet); it sorts by truck name. A view saved with the old
   **Assigned truck** column shows **Truck** in its place. The top row totals what's
-  shown; the bar above adds up what's selected, with **By truck and service**. **Export** downloads the shown (or
-  selected) rows as a spreadsheet.
+  shown; the bar above adds up what's selected, with **By truck and service**.
   - **More columns to add:** **Balance** (what the customer owes on invoices that have been sent; it opens the
     customer), **Bill type** (how the work order is billed: Invoice, Level billing or Don't invoice),
     **Preferred payment** (the property's own, else its customer's), **Source** (how the customer found you), and
     **every custom field** you've added to properties or customers under Resources → Custom fields. So a
     property field called **Turf type** or **Irrigation** can be a column: add the field there, fill it in on the
-    properties, then add the column here. Custom-field columns sort and export like the rest.
+    properties, then add the column here. Custom-field columns sort like the rest.
   - **Column widths:** drag the right edge of a heading to make its column wider or narrower (text that doesn't
     fit is cut short with …). **Double-click** the edge to set that column back; **Reset widths** sets them all
     back. Widths are remembered on this browser and saved with a view.
-  - **Print** (beside Export) opens a clean sheet of the ticked work orders (or everything shown, when none are
-    ticked) with the columns on screen, a tick box on each line and the totals, and asks your browser to print
-    it. If nothing opens, allow pop-ups for Crewdesk.
+  - **Print these work orders** (in **More ▾** once work orders are ticked) opens a clean sheet of the ticked work
+    orders with the columns on screen, a tick box on each line and the totals, and asks your browser to print it.
+    If nothing opens, allow pop-ups for Crewdesk.
 - **Text or email the customers of the ticked work orders:** tick work orders, then **More ▾ → Text customers…**
   or **Email customers…**. The same boxes as on the Customers page open above the list, addressed to those
   work orders' customers (each customer once, however many of their work orders are ticked). The same rules
@@ -4248,8 +4259,8 @@ the list, then **Edit work orders** to schedule them.
     so one odd stop doesn't swing it. Side-by-side stops and stops with three or more techs are left out. It updates as
     stops are completed (and every few minutes while the page is open); the setting only changes when you save it.
 - **Edit work orders** schedules the selection in one step: the **date**, **truck**, **appointment window**
-  (left empty, each keeps its own) and **route order** (**Optimize into the route**, **Add to the end**, or **Keep
-  the current order**). It shows what it adds to that truck's day ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue
+  (left empty, each keeps its own) and **route order** (**Optimize into the route**, **Add to the end**, **In the
+  order picked**, or **Keep the current order**). It shows what it adds to that truck's day ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue
   Nov 24: 5.3 of 8 h") and warns about holidays, missed windows, anyone reached after their time window, and
   ones that aren't eligible yet (those need a reason). A job that was started but isn't finished can be moved to
   any day too: it goes back to not started there, keeping the time worked (a skipped one re-opens). Options: **Also
@@ -4575,7 +4586,8 @@ list, then **Edit work orders** to move them.
 - **Edit work orders** (the window): **Move to** the **Dispatch board** or the **Waiting list**.
   - Dispatch board: the **date**, **Assign to Truck** (or **Keep each one's truck**: each stays on the truck it's
     on now, and it says how many hours move to the new day), an **appointment window**, and the
-    **route order**: **Optimize into the route**, **Add to the end**, or **Keep the current order**. Before you
+    **route order**: **Optimize into the route**, **Add to the end**, **In the order picked** (after the truck's other
+    stops, in the order you picked them; it lists them), or **Keep the current order**. Before you
     save it shows what that adds ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue Nov 24: 5.3 of 8 h"), in red
     when the truck would be over, and lists anyone who would be reached after their time window. A started job
     that isn't finished can go to any day (it goes back to not started there, keeping the time worked). Options:
@@ -4592,8 +4604,12 @@ list, then **Edit work orders** to move them.
 - **Drag a row** onto another row to change its place in the route, or onto another crew's heading (or its rows)
   to give it to that crew; in the week view that can also be another day. The crew's heading shows what the drop
   would do while you hold it there.
-- **Route stops** (the button above the map, on a crew's heading, or in the bar when rows are ticked) opens one
-  crew's day as a list to put in order. Pick the **Crew** at the top if it isn't the one you want.
+- **Route stops ▾** (top right) is the same menu as on the waiting list: **Manual** (click pins in the order to
+  visit, then pick the day and truck), **Group stops** (the selected stops as one numbered route on the map with
+  the total drive, nothing scheduled) and **Optimize route** (pick the day and truck; shortest drive). See the
+  waiting list above.
+- **Route stops** on a crew's heading (or in the bar when rows are ticked) opens one crew's day as a list to put
+  in order. Pick the **Crew** at the top if it isn't the one you want.
   - **By hand:** drag a stop by its handle (⠿) to where you want it, or click the handle and press the up and
     down arrow keys. **Reverse** turns the whole order around. If you ticked stops on the board first, **Ticked
     first** puts those at the front in the order you ticked them.
@@ -4607,8 +4623,7 @@ list, then **Edit work orders** to move them.
     the board until **Save order**. The crew's route then keeps the order and the curbside choice through later
     changes (dragging a row, Optimize, moving a stop off it).
 - **Routes other ways:** drag rows on the board itself; click pins on the map in the order they should be
-  visited and choose **More → Route in the order selected**; **Optimize** on a crew's heading (or **Optimize
-  routes** for every crew) to order them from the shop and back with the least driving; or click the **lock** by
+  visited and choose **More → Route in the order selected**; **Optimize** on a crew's heading to order them from the shop and back with the least driving; or click the **lock** by
   a stop number to keep that stop at its place, and Optimize orders the others around it.
 - **More** (on a selection): back to the waiting list, route in the order selected, lock or unlock, set the
   priority, skip (with why), or delete (admins).

@@ -334,6 +334,11 @@ export const routePointSchema = z.object({
 export type RoutePointInput = z.infer<typeof routePointSchema>;
 
 const routeKeys = z.array(key).min(1, "Add at least one stop").max(DISPATCH_ROUTE_MAX, `A route is limited to ${DISPATCH_ROUTE_MAX} stops. Split it into smaller routes.`);
+/**
+ * Route stops → Group stops: the picked stops as one route, from the shop and back, in the shortest-drive order. Only
+ * shown on the map: nothing is saved, and the stops can be on the waiting list or any day.
+ */
+export const routeSketchSchema = z.object({ date: isoDate, keys: routeKeys });
 export const routePreviewSchema = z.object({
   date: isoDate,
   keys: routeKeys,
@@ -394,9 +399,10 @@ export const rainDaySchema = z.object({
 });
 
 /** Where the work orders go in the crew's route when "Edit work orders" puts them on a day. */
-export const ROUTE_ORDERS = ["optimize", "end", "keep"] as const;
+export const ROUTE_ORDERS = ["optimize", "end", "picked", "keep"] as const;
 export type RouteOrder = (typeof ROUTE_ORDERS)[number];
-export const ROUTE_ORDER_LABELS: Record<RouteOrder, string> = { optimize: "Optimize into the route", end: "Add to the end", keep: "Keep the current order" };
+/** "picked": after the truck's other stops, in the order they were picked (Route stops → Manual: pins clicked in the order to visit). */
+export const ROUTE_ORDER_LABELS: Record<RouteOrder, string> = { optimize: "Optimize into the route", end: "Add to the end", picked: "In the order picked", keep: "Keep the current order" };
 
 const visitIds = z.array(uuid).min(1, "Select at least one").max(500);
 /**
