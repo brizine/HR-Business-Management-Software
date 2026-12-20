@@ -995,7 +995,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
             )}
             <div className="formgrid">
               <label>Date *<input type="date" required min={today} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-              <label>Assign to truck / crew
+              <label>Assign to Truck
                 <select value={crewId} onChange={(e) => setCrewId(e.target.value)}>
                   {scheduled.length > 0 && <option value={KEEP}>Keep each one&apos;s truck</option>}
                   <option value="">No truck yet</option>

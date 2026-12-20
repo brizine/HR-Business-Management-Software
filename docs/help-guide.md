@@ -4569,7 +4569,7 @@ list, then **Edit work orders** to move them.
 - **Status and notes update on their own** every minute as crews start and finish (Open, On site, Done, Skipped).
   **Notes** opens the notes between the office and the crew on that work order.
 - **Edit work orders** (the window): **Move to** the **Dispatch board** or the **Waiting list**.
-  - Dispatch board: the **date**, **Assign to truck / crew** (or **Keep each one's truck**: each stays on the truck it's
+  - Dispatch board: the **date**, **Assign to Truck** (or **Keep each one's truck**: each stays on the truck it's
     on now, and it says how many hours move to the new day), an **appointment window**, and the
     **route order**: **Optimize into the route**, **Add to the end**, or **Keep the current order**. Before you
     save it shows what that adds ("Adds 1.8 h on site + 14 min drive. Truck 2 Tue Nov 24: 5.3 of 8 h"), in red
