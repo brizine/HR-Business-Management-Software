@@ -168,7 +168,7 @@ describe("property contacts", () => {
     expect(r.body).toMatchObject({ scheduled: 1, emailed: 1, notEmailed: 0, texted: 1, notTexted: 0, toCall: ["Pat Manager (property manager)"] });
     expect(mailTo("tina")).toHaveLength(1);
     expect(mailTo("tina")[0]).toMatchObject({ fromName: "Rentals Co", replyTo: "office@contacts.test" });
-    // The company's "New day" templates, with the contact's own name where the customer's would be.
+    // The company's "Reschedule" templates, with the contact's own name where the customer's would be.
     expect(mailTo("tina")[0].subject).toMatch(/^Rentals Co: your fertilizer is scheduled for \w+day, \w+ \d+, \d{4}$/);
     expect(mailTo("tina")[0].text).toMatch(/Hello Tina,\n\nWe're scheduled for fertilizer at 215 Elm St on \w+day, \w+ \d+, \d{4}, arriving during the day\.\n\nThank you,\nRentals Co/);
     expect(mailTo("tina")[0].text).not.toMatch(/unsubscribe/i);

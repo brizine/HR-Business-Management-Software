@@ -1216,7 +1216,7 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
       await setLane(companyId, by, { date, crewId, keys: w.keys });
     }
   }
-  // The Previsit notification picked ("New day" unless another): the work order's new day and arrival window fill it in.
+  // The Previsit notification picked ("Reschedule" unless another): the work order's new day and arrival window fill it in.
   const message = b.message ?? "scheduled";
   const told = await tell(rows.filter((r) => r.date !== date), (r) => ({
     change: message, visitId: r.id,

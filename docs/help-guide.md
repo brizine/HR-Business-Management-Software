@@ -2683,11 +2683,11 @@ Invoice Layout under Invoices).
 - **Crewdesk's own templates** (Invoice, Estimate and Payment receipt) keep their names and can't be deleted.
   Open one, then **Settings → Reset to Crewdesk's wording** puts it back.
 - **Day-change messages:** what customers get when their work's day changes is yours to word, one email and one
-  text for each: **New day (Crewdesk)** (work scheduled from the waiting list, or moved to another day in Edit
+  text for each: **Reschedule (Crewdesk)** (work scheduled from the waiting list, or moved to another day in Edit
   work orders), **Moved for the weather (Crewdesk)** (Rain day moves it to another day) and **Back to the waiting
   list (Crewdesk)** (Rain day or Edit work orders sends it back). Four more are there to pick from in Edit work
   orders' **Pre Visit Notification**: **Moved at your request**, **We're running behind**, **Coming sooner** and
-  **Better timing for your lawn** (New day and Moved for the weather are in that menu too). They go out only when the box to tell customers
+  **Better timing for your lawn** (Reschedule and Moved for the weather are in that menu too). They go out only when the box to tell customers
   is ticked, to each customer the way they asked (their Pre Visit Notification: a text or an email), and to the
   property's contacts ticked for service notifications. The fill-ins for them: `{{EVENT_DATE}}` (the new day),
   `{{EVENT_PREVIOUS_DATE}}` (the day it was on), `{{EVENT_SERVICE}}` (its first service in lowercase, "lawn
@@ -4578,7 +4578,7 @@ list, then **Edit work orders** to move them.
     make the truck the properties' **assigned truck** (only offered for properties that don't have it already),
     and **Pre Visit Notification, Email & Text** (each customer gets a text or an email, the way they asked; the ones
     who want a call are listed for you; hold the pointer on it for how many each way). Only customers whose day
-    changes are told: with the date left on the day they're already on, the box is greyed out. Ticked, a **Message** menu picks what they're told: **New day** (the usual), **Moved for
+    changes are told: with the date left on the day they're already on, the box is greyed out. Ticked, a **Message** menu picks what they're told: **Reschedule** (the usual), **Moved for
     the weather** ("because of the weather"), **Moved at your request**, **We're running behind**, **Coming sooner**
     or **Better timing for your lawn**. Under it is the text as the first customer would get it, with the new day
     filled in. The line under the box names the message's templates, with a link to change them in Resources →

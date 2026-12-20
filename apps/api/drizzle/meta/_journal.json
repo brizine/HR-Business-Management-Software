@@ -1457,6 +1457,13 @@
       "when": 1797519115430,
       "tag": "0207_backups",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1797732982832,
+      "tag": "0208_reschedule_template_names",
+      "breakpoints": true
     }
   ]
 }
