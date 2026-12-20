@@ -1086,7 +1086,9 @@ async function orderWith(companyId: string, o: { date: string; crewId: string; k
   if (o.routeOrder === "keep") return { keys: lane.filter((e) => e.route).map((e) => e.key), lane, route, preview: null };
   // Stops already on the crew's day stay in the order they have (so a locked one keeps its place when the rest are
   // optimized); "Add to the end" moves the picked ones behind the others. Newcomers start at the end either way.
-  const keys = o.routeOrder === "end" ? [...laneKeys.filter((k) => !picked.has(k)), ...laneKeys.filter((k) => picked.has(k)), ...joining] : [...laneKeys, ...joining];
+  // "In the order picked": the picked ones go behind the others in exactly the order given, wherever they were before.
+  const keys = o.routeOrder === "picked" ? [...laneKeys.filter((k) => !picked.has(k)), ...o.keys]
+    : o.routeOrder === "end" ? [...laneKeys.filter((k) => !picked.has(k)), ...laneKeys.filter((k) => picked.has(k)), ...joining] : [...laneKeys, ...joining];
   if (keys.length > DISPATCH_ROUTE_MAX) throw new HttpError(400, `A route is limited to ${DISPATCH_ROUTE_MAX} stops. Split the day between trucks.`);
   const preview = await previewRoute(companyId, { date: o.date, keys, ...laneEnds(route), optimize: o.routeOrder === "optimize", locked: lane.filter((e) => e.route?.locked).map((e) => e.key), curbside: route?.curbside, startTime: route?.startTime ?? (await crewStart(companyId, o.crewId, o.date)) }, { anyDay: true, noTraffic: o.noTraffic });
   return { keys: preview.keys, lane, route, preview };
@@ -1210,7 +1212,9 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
   // Then each crew's route for the day takes them in, the way that was asked.
   if (b.routeOrder !== "keep") {
     const byCrew = new Map<string, string[]>();
-    for (const r of rows) { const c = crewAfter(r); if (c) byCrew.set(c, [...(byCrew.get(c) ?? []), eventKey("visit", r.id)]); }
+    // In the order they were given (the order picked), not the order they were read in.
+    const given = new Map(b.visitIds.map((id, i) => [id, i]));
+    for (const r of [...rows].sort((x, y) => (given.get(x.id) ?? 0) - (given.get(y.id) ?? 0))) { const c = crewAfter(r); if (c) byCrew.set(c, [...(byCrew.get(c) ?? []), eventKey("visit", r.id)]); }
     for (const [crewId, keys] of byCrew) {
       const w = await orderWith(companyId, { date, crewId, keys, routeOrder: b.routeOrder, noTraffic: true });
       await setLane(companyId, by, { date, crewId, keys: w.keys });

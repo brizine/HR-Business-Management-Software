@@ -1,19 +1,18 @@
 "use client";
 import Link from "next/link";
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { cleanWidths, formatMoney } from "@crewdesk/shared";
+import { cleanWidths, formatMoney, type RouteOrder } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Popover, readLocal, writeLocal } from "@/components/customer-list";
-import { Icon } from "@/components/icons";
 import { useTags } from "@/components/customers";
 import { EmailComposer } from "@/components/customer-messages";
 import { BulkText } from "@/components/texting";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import {
   AddFilter, BUILT_IN_WAIT_VIEWS, BoardPicker, BulkMenu, Columns, DEFAULT_WL_COLUMNS, EditWorkOrders, SaveView, SelectionBreakdown, WaitMap, WaitTable, WorkloadStrip,
-  applyFilters, badgeLegend, describeFilter, exportCsv, pinsChanged, printRows, serviceColors, sortRows, totalsOf, useViewFromLink, useWaitColumns,
+  applyFilters, badgeLegend, describeFilter, pinsChanged, printRows, serviceColors, sortRows, totalsOf, useRouteStops, useViewFromLink, useWaitColumns,
   type Filter, type SavedView, type WaitData, type WaitView,
 } from "@/components/waitlist";
 
@@ -36,7 +35,7 @@ function WaitingList() {
   const views = useApi<SavedView[]>("/waitlist/views?page=waitlist");
   const [q, setQ] = useState(() => view.filters.find((f) => f.key === "q")?.value ?? "");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [edit, setEdit] = useState<{ date?: string; crewId?: string | null } | null>(null);
+  const [edit, setEdit] = useState<{ date?: string; crewId?: string | null; routeOrder?: RouteOrder } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [limit, setLimit] = useState(300);
   const [workKey, setWorkKey] = useState(0);
@@ -76,8 +75,12 @@ function WaitingList() {
   const tagNames = useMemo(() => new Map(tags.map((t) => [t.id, t.name])), [tags]);
   const services = useMemo(() => new Map(all.map((r) => [r.service.id ?? `name:${r.service.name}`, r.service.name])), [all]);
   const picked = shown.filter((r) => selected.has(r.id));
+  // In the order they were picked (Edit work orders' "In the order picked" goes by it).
+  const pickedInOrder = useMemo(() => { const byId = new Map(shown.map((r) => [r.id, r])); return [...selected].map((id) => byId.get(id)).filter((r): r is NonNullable<typeof r> => !!r); }, [shown, selected]);
   const pickedTotals = totalsOf(picked);
   const crews = d?.crews ?? [];
+  // Route stops ▾: Manual, Group stops, Optimize route.
+  const route = useRouteStops({ rows: shown, selected, setSelected, date: d?.today ?? null, onEdit: (routeOrder, rs) => { setSelected(new Set(rs.map((r) => r.id))); setEdit({ routeOrder }); }, say: setNotice });
   const fitKey = JSON.stringify(view.filters.filter((f) => f.key !== "q")) + (d ? "1" : "0");
 
   const removeFilter = (i: number) => {
@@ -135,7 +138,6 @@ function WaitingList() {
         <Popover open={legendOpen} setOpen={setLegendOpen} label="Badges" align="right" className="cl-pop-wide">
           <div className="wl-legend-list">{badgeLegend()}</div>
         </Popover>
-        <Link className="btn" href="/visits/new">New work order</Link>
       </PageHead>
       <ErrorBox error={data.error} />
       {notice && <div className="alert ok row" style={{ justifyContent: "space-between" }}><span>{notice}</span><button type="button" className="linkbtn" onClick={() => setNotice(null)}>Dismiss</button></div>}
@@ -149,8 +151,7 @@ function WaitingList() {
         {!upcoming && <button type="button" className="btn" onClick={() => setView({ ...view, filters: [...view.filters, { key: "upcoming", value: "1" }] })} title="Also show work orders whose release date hasn't come yet">Include not released yet</button>}
         <SaveView open={saveOpen} setOpen={setSaveOpen} onSave={saveView} busy={act.busy} />
         <span style={{ marginLeft: "auto" }} />
-        <button type="button" className="btn" onClick={() => print(picked.length ? picked : shown)} disabled={!shown.length} title={picked.length ? "Print the ticked work orders" : "Print the work orders shown"} data-wl-print>Print{picked.length ? ` ${picked.length}` : ""}</button>
-        <button type="button" className="btn" onClick={() => exportCsv(picked.length ? picked : shown, columns, crews, allColumns)} disabled={!shown.length}><Icon name="download" size={14} /> Export{picked.length ? ` ${picked.length}` : ""}</button>
+        {route.menu}
       </div>
       {view.filters.length > 0 && (
         <div className="cl-chips" aria-label="Filters in use" style={{ marginBottom: 10 }}>
@@ -166,7 +167,10 @@ function WaitingList() {
 
       {d && (
         <div className="stack wl-page">
-          <WaitMap rows={shown} colors={colors} selected={selected} onToggle={toggle} onSelect={(ids) => setSelected(new Set([...selected, ...ids]))} onSelection={(ids) => setSelected(new Set(ids))} fitKey={fitKey} unmapped={shown.filter((r) => r.property.lat == null).length} />
+          {route.banner}
+          <ErrorBox error={route.error} />
+          <WaitMap rows={shown} colors={colors} selected={selected} onToggle={toggle} onSelect={(ids) => setSelected(new Set([...selected, ...ids]))} onSelection={(ids) => setSelected(new Set(ids))} fitKey={fitKey} unmapped={shown.filter((r) => r.property.lat == null).length}
+            pinOf={route.pinOf} pinKey={route.pinKey} lines={route.lines} />
           <WorkloadStrip today={d.today} reloadKey={workKey} selectedMinutes={pickedTotals.minutes} onPick={(date, crewId) => { if (picked.length) setEdit({ date, crewId }); else setNotice("Select work orders on the map or the list first, then click a day to schedule them into it."); }} />
           <div className="card cl-table-card">
             <div className="cl-bulk wl-bulk">
@@ -209,7 +213,7 @@ function WaitingList() {
         </div>
       )}
       {edit && d && (
-        <EditWorkOrders rows={picked} crews={crews} today={d.today} initial={edit} onClose={() => setEdit(null)} onDone={done} />
+        <EditWorkOrders rows={pickedInOrder} crews={crews} today={d.today} initial={edit} onClose={() => setEdit(null)} onDone={done} />
       )}
     </>
   );

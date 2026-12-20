@@ -3,7 +3,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import {
   MAP_AREAS_MAX, capacitySchema, crewStartSchema, dispatchAssignSchema, dispatchKeysSchema, dispatchNoteSchema, dispatchRescheduleSchema, dispatchSettingsSchema, dispatchToWaitlistSchema,
-  TRAFFIC_PROVIDERS, dispatchEditPreviewSchema, dispatchEditSchema, dispatchLockSchema, hasRole, laneOrderSchema, mapAreaSchema, rainDaySchema, routePreviewSchema, routeSaveSchema, type DispatchSettings,
+  TRAFFIC_PROVIDERS, dispatchEditPreviewSchema, dispatchEditSchema, dispatchLockSchema, hasRole, laneOrderSchema, mapAreaSchema, rainDaySchema, routePreviewSchema, routeSketchSchema, routeSaveSchema, type DispatchSettings,
 } from "@crewdesk/shared";
 import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
@@ -114,6 +114,13 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post("/routes/preview", async (req) => {
     // A route being built is measured again with every change: its drives stay at road times, and traffic is worked in when it's saved.
     const { events: _events, ...p } = await previewRoute(req.user.companyId, parse(routePreviewSchema, req.body), { noTraffic: true });
+    return p;
+  });
+  // Route stops → Group stops: the picked stops (waiting list or any day) as one shortest-drive route from the shop and
+  // back, to look at on the map. Nothing is saved.
+  app.post("/routes/sketch", async (req) => {
+    const b = parse(routeSketchSchema, req.body);
+    const { events: _events, ...p } = await previewRoute(req.user.companyId, { date: b.date, keys: b.keys, start: { kind: "company" }, end: { kind: "company" }, optimize: true }, { anyDay: true, noTraffic: true });
     return p;
   });
   app.post("/routes", async (req) => saveRoute(req.user.companyId, req.user.sub, parse(routeSaveSchema, req.body)));

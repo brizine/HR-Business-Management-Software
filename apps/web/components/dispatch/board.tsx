@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { describeDefault, NO_DAY_PLAN, TRAFFIC_PROVIDER_NAMES, clock12, clockText, formatMoney, milesText, routeTimeline, type DayPlan, type DispatchRouting, type LearningInfo, type Leg } from "@crewdesk/shared";
+import { describeDefault, NO_DAY_PLAN, type RouteOrder, TRAFFIC_PROVIDER_NAMES, clock12, clockText, formatMoney, milesText, routeTimeline, type DayPlan, type DispatchRouting, type LearningInfo, type Leg } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -11,7 +11,7 @@ import { Icon } from "@/components/icons";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { RouteSheetsButton } from "@/components/route-sheets";
 import {
-  AddFilter, BOARD_FILTER_KINDS, BoardPicker, BulkMenu, Columns, EditWorkOrders, FILTER_KINDS, STATUS_LABELS, SaveView, WL_COLUMNS, WaitMap, WorkloadStrip, pinsChanged, useViewFromLink,
+  AddFilter, BOARD_FILTER_KINDS, BoardPicker, BulkMenu, Columns, EditWorkOrders, FILTER_KINDS, STATUS_LABELS, SaveView, WL_COLUMNS, WaitMap, WorkloadStrip, pinsChanged, useRouteStops, useViewFromLink,
   applyFilters, badgeLegend, dayLabel, describeFilter, plusDays, totalsOf,
   type Crew, type Filter, type MapLine, type SavedView, type WCol, type WaitData, type WaitRow, type WaitView,
 } from "@/components/waitlist";
@@ -170,17 +170,6 @@ const BUILT_IN: WaitView[] = [
   { name: "Done or skipped", filters: [{ key: "status", value: "completed" }, { key: "status", value: "skipped" }], columns: ["property", "service", "assigned", "status", "est", "sqft", "price"], sort: BY_ROUTE },
 ];
 
-function exportRows(rows: BoardRow[], columns: string[], ctx: Ctx, name: string) {
-  const cols = columns.map((k) => colByKey.get(k)).filter((c): c is BCol => !!c);
-  const q = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const csv = [["Stop", ...cols.map((c) => c.label)].map(q).join(","), ...rows.map((r) => [r.route ? String(r.route.order) : "", ...cols.map((c) => c.text(r, ctx))].map(q).join(","))].join("\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-  a.download = `dispatch-${name}.csv`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
-
 /* ───────────── The page ───────────── */
 
 export function DispatchBoard() {
@@ -197,7 +186,7 @@ export function DispatchBoard() {
   useEffect(() => { const asked = new URLSearchParams(window.location.search).get("date"); if (asked && /^\d{4}-\d{2}-\d{2}$/.test(asked)) setDate(asked); }, []);
   const [q, setQ] = useState(() => view.filters.find((f) => f.key === "q")?.value ?? "");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [edit, setEdit] = useState<{ date?: string; crewId?: string | null; to?: "board" | "waitlist" } | null>(null);
+  const [edit, setEdit] = useState<{ date?: string; crewId?: string | null; to?: "board" | "waitlist"; routeOrder?: RouteOrder } | null>(null);
   const [routing, setRouting] = useState<{ date: string; crewId?: string | null } | null>(null);
   /** A truck's day being changed ("Change for this day"). */
   const [dayChange, setDayChange] = useState<{ crewId: string; date: string } | null>(null);
@@ -300,6 +289,8 @@ export function DispatchBoard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, waitShown]);
   const picked = useMemo(() => [...shown, ...waitShown].filter((r) => selected.has(r.id)), [shown, waitShown, selected]);
+  // In the order they were picked (Edit work orders' "In the order picked" goes by it).
+  const pickedInOrder = useMemo(() => { const byId = new Map([...shown, ...waitShown].map((r) => [r.id, r])); return [...selected].map((id) => byId.get(id)).filter((r): r is NonNullable<typeof r> => !!r); }, [shown, waitShown, selected]);
   const pickedTotals = totalsOf(picked);
   const services = useMemo(() => new Map([...all, ...(waiting.data?.rows ?? [])].map((r) => [r.service.id ?? `name:${r.service.name}`, r.service.name])), [all, waiting.data]);
 
@@ -326,6 +317,10 @@ export function DispatchBoard() {
   const routeLanes = useMemo(() => (d ? days.flatMap((date) => crews.map((crew) => ({ key: laneKey(date, crew.id), date, crew, all: inRouteOrder(all.filter((r) => r.date === date && r.crewId === crew.id)), route: d.routes.find((r) => r.date === date && r.crewId === crew.id) }))) : []), [d, days, crews, all]);
 
   const say = (text: string, bad = false) => setNotice({ text, bad });
+  // Route stops ▾ (the same as on the waiting list): Manual, Group stops, Optimize route.
+  const pickable = useMemo(() => [...shown, ...waitShown], [shown, waitShown]);
+  const route = useRouteStops({ rows: pickable, selected, setSelected, date: d?.from ?? null, say: (t) => say(t),
+    onEdit: (routeOrder, rs) => { setSelected(new Set(rs.map((r) => r.id))); setEdit({ ...(span === "day" && d ? { date: d.from } : {}), routeOrder }); } });
   const refresh = async () => { await data.reload(); if (pins || waitOpen) waiting.reload(); if (span === "day") load.reload(); setWorkKey((k) => k + 1); };
   const done = (msg: string) => { say(msg); setSelected(new Set()); setEdit(null); setRouting(null); refresh(); };
   const toggle = (ids: string[]) => { const n = new Set(selected); const allOn = ids.every((id) => n.has(id)); for (const id of ids) if (allOn) n.delete(id); else n.add(id); setSelected(n); };
@@ -611,9 +606,7 @@ export function DispatchBoard() {
           </span>
         </span>
         <span style={{ marginLeft: "auto" }} />
-        {d && span === "day" && lanes.some((l) => l.crew && l.all.length > 0) && <button type="button" className="btn" disabled={!!busy} title="Put a truck's stops in order by hand (drag them) or optimize them, with curbside arrival" onClick={() => setRouting({ date: d.from, crewId: picked.find((r) => !r.waiting && r.crewId)?.crewId })}><Ico name="route" size={14} /> Route stops</button>}
-        {d && lanes.some((l) => l.crew && l.all.filter((r) => r.status === "open").length > 1) && <button type="button" className="btn" disabled={!!busy} title="Order every truck's stops to keep the drive shortest, from the shop and back. Locked stops keep their place." onClick={() => optimize(lanes)}>{busy === "all" ? "Ordering…" : "Optimize routes"}</button>}
-        <button type="button" className="btn" onClick={() => d && exportRows(picked.length ? picked : shown, columns, ctx, d.from)} disabled={!shown.length}><Icon name="download" size={14} /> Export{picked.length ? ` ${picked.length}` : ""}</button>
+        {d && route.menu}
       </div>
       {/* The filters, as on the plan's mock-up: the search, the chips in use, and "Filter" to add one. */}
       <div className="wl-toolbar">
@@ -635,9 +628,11 @@ export function DispatchBoard() {
 
       {d && (
         <div className="stack wl-page">
+          {route.banner}
+          <ErrorBox error={route.error} />
           <WaitMap rows={shown} colors={new Map()} selected={selected} onToggle={toggle} onSelect={(ids) => setSelected(new Set([...selected, ...ids]))} onSelection={(ids) => setSelected(new Set(ids))} fitKey={fitKey} unmapped={shown.filter((r) => r.property.lat == null).length} prefsKey="db-map"
-            pinOf={(r) => ({ label: (r as BoardRow).route && r.crewId ? String((r as BoardRow).route!.order) : "", color: crewColor(r), dim: r.status === "completed" || r.status === "skipped" })}
-            lines={mapLines} flag={d.start ? { lat: d.start.lat, lng: d.start.lng, label: `The shop: ${d.start.address}` } : null} ghosts={pins ? waitShown : []}
+            pinOf={(r) => (route.pinOf ? route.pinOf(r) ?? { label: "", color: crewColor(r), dim: true } : { label: (r as BoardRow).route && r.crewId ? String((r as BoardRow).route!.order) : "", color: crewColor(r), dim: r.status === "completed" || r.status === "skipped" })}
+            pinKey={route.pinKey} lines={route.active ? route.lines : mapLines} flag={d.start ? { lat: d.start.lat, lng: d.start.lng, label: `The shop: ${d.start.address}` } : null} ghosts={pins ? waitShown : []}
             legend={<>
               {crews.filter((c) => shown.some((r) => r.crewId === c.id)).map((c) => <span key={c.id}><span className="wl-dot" style={{ background: c.color }} />{c.name}</span>)}
               {shown.some((r) => !r.crewId) && <span><span className="wl-dot" style={{ background: "#64748b" }} />No truck yet</span>}
@@ -720,7 +715,7 @@ export function DispatchBoard() {
           </div>
         </div>
       )}
-      {edit && d && <EditWorkOrders board rows={picked} crews={crews} today={d.today} initial={edit} onClose={() => setEdit(null)} onDone={done} />}
+      {edit && d && <EditWorkOrders board rows={pickedInOrder} crews={crews} today={d.today} initial={edit} onClose={() => setEdit(null)} onDone={done} />}
       {dayChange && <DayChangeDialog crewId={dayChange.crewId} date={dayChange.date} onClose={() => setDayChange(null)} onSaved={(m) => { setDayChange(null); say(m); refresh(); }} />}
       {routing && d && <RouteStops lanes={routeLanes.filter((l) => l.date === routing.date)} crewId={routing.crewId} picked={[...selected]} routing={d.routing} curbsideDefault={d.curbside} day={d.day ?? NO_DAY_PLAN} starts={d.starts ?? []} onClose={() => setRouting(null)} onSaved={done} />}
     </>

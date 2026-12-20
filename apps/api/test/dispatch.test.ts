@@ -585,6 +585,22 @@ describe("the Dispatch board from the plan: the scheduled work as a list, edited
     expect((await call("GET", `/dispatch/list?from=${day()}`, "ann")).status).toBe(403);
   });
 
+  it("Route stops → Group stops: any stops, waiting or scheduled, as one shortest-drive route from the shop and back, saving nothing", async () => {
+    const keys = [`v:${W.m}`, `v:${W.k}`, `v:${W.n}`];
+    const r = await call("POST", "/dispatch/routes/sketch", "mgr", { date: day(), keys });
+    expect(r.status).toBe(200);
+    expect([...r.body.keys].sort()).toEqual([...keys].sort());
+    expect(r.body).toMatchObject({ optimized: true, start: { lat: SHOP.lat }, end: { lat: SHOP.lat } });
+    expect(r.body.stops).toHaveLength(3);
+    expect(r.body.totalMeters).toBeGreaterThan(0);
+    expect(r.body.events).toBeUndefined();
+    // Nothing was put on a route or a day.
+    expect((await list()).routes).toEqual([]);
+    expect(await row(W.m)).toBeUndefined();
+    expect((await call("POST", "/dispatch/routes/sketch", "ann", { date: day(), keys })).status).toBe(403);
+    expect((await call("POST", "/dispatch/routes/sketch", "mgr", { date: day(), keys: [] })).status).toBe(400);
+  });
+
   it("Edit work orders puts waiting ones on the day, optimized into the crew's route, and says first what that adds", async () => {
     const pre = (await call("POST", "/dispatch/edit/preview", "mgr", { visitIds: [W.m, W.n], date: day(), crewId: ID.north, routeOrder: "optimize" })).body;
     expect(pre).toMatchObject({ crew: "North", capacityHours: 6, addsMinutes: 70, stops: 4, beforeMinutes: 70 });
@@ -617,6 +633,14 @@ describe("the Dispatch board from the plan: the scheduled work as a list, edited
     const moved = (await list()).routes[0].stops.map((x: any) => x.key);
     expect(moved.slice(2)).toEqual([before[0], before[2]]);
     for (const k of [before[0], before[2]]) await call("POST", "/dispatch/lock", "mgr", { key: k, locked: false });
+  });
+  it("“In the order picked” (Route stops → Manual) puts the picked ones behind the rest in exactly the order given", async () => {
+    const before = (await list()).routes[0].stops.map((x: any) => x.key);
+    const pick = [before[1], before[3], before[0]];
+    const pre = (await call("POST", "/dispatch/edit/preview", "mgr", { visitIds: pick.map((k: string) => k.slice(2)), date: day(), crewId: ID.north, routeOrder: "picked" })).body;
+    expect(pre).toMatchObject({ crew: "North", stops: 4 });
+    await edit({ visitIds: pick.map((k: string) => k.slice(2)), to: "board", date: day(), routeOrder: "picked" });
+    expect((await list()).routes[0].stops.map((x: any) => x.key)).toEqual([before[2], ...pick]);
   });
   it("Route stops: a crew's day in the order given, with curbside arrival kept on its route through later changes", async () => {
     const before = (await list()).routes[0];
