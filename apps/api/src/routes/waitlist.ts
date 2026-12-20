@@ -86,7 +86,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (b.notify) {
       for (const r of rows) {
         const pref = (await db.select({ p: properties.notifyBefore }).from(properties).where(eq(properties.id, r.property.id)))[0]?.p ?? r.customer.notifyBefore;
-        // The company's "New day" templates; the work order's new day and arrival window fill them in.
+        // The company's "Reschedule" templates; the work order's new day and arrival window fill them in.
         const notice: VisitNotice = { change: "scheduled", visitId: r.id };
         await teller.tell(pref, r.customer, notice);
         await teller.tellContacts(r.property.id, notice);

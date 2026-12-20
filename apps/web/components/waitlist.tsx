@@ -995,7 +995,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
             )}
             <div className="formgrid">
               <label>Date *<input type="date" required min={today} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-              <label>Assign to truck / crew
+              <label>Assign to Truck
                 <select value={crewId} onChange={(e) => setCrewId(e.target.value)}>
                   {scheduled.length > 0 && <option value={KEEP}>Keep each one&apos;s truck</option>}
                   <option value="">No truck yet</option>
@@ -1047,9 +1047,13 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
               <span className="muted"> (the truck their future work goes to by default{notAssigned.some((r) => r.preferredCrewId) ? `; now ${[...new Set(notAssigned.filter((r) => r.preferredCrewId).map((r) => crewName(r.preferredCrewId!, crews)))].join(", ")}` : "; none yet"})</span>
             </label>
           )}
-          <label className="check" data-previsit-box=""><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> {to === "board" ? "Pre Visit Notification" : "Tell customers it's put off"}, the way each asked{toText || toEmail || toCall || toContacts ? ` (${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call: you'll get the list`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")})` : to === "board" && !moving.length ? " (nothing to send: their day isn't changing. Pick another date and it counts who gets told)" : " (none of them asked to be told)"}</label>
+          {to === "board" ? (<>
+            <label className="check" data-previsit-box="" title={toText || toEmail || toCall || toContacts ? `Each the way they asked: ${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call: you'll get the list`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")}` : !moving.length ? "Nothing to send: their day isn't changing" : "None of them asked to be told"}><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> Pre Visit Notification, Email &amp; Text</label>
+            <p className="muted" style={{ margin: "-4px 0 0 24px", fontSize: 12 }} data-wording="">The words are your “{PREVISIT_MESSAGES.find((m) => m.key === message)?.label ?? "Reschedule"}” email and text: <a href="/templates" target="_blank" rel="noopener">change them in Resources → Templates</a>.</p>
+          </>) : (
+            <label className="check"><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> Tell customers it's put off, the way each asked{toText || toEmail || toCall || toContacts ? ` (${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call: you'll get the list`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")})` : " (none of them asked to be told)"}</label>
+          )}
           {to === "board" && notify && toText + toEmail + toContacts > 0 && <PrevisitPicker message={message} setMessage={setMessage} date={date} windowStart={windowStart} windowEnd={windowEnd} first={moving[0] ?? rows[0]} />}
-          <p className="muted" style={{ margin: "-4px 0 0 24px", fontSize: 12 }} data-wording="">The words are your “{to === "board" ? PREVISIT_MESSAGES.find((m) => m.key === message)?.label ?? "New day" : "Back to the waiting list"}” email and text: <a href="/templates" target="_blank" rel="noopener">change them in Resources → Templates</a>.</p>
         </div>
         <ErrorBox error={act.error} />
         <div className="row">

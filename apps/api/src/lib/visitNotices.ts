@@ -15,7 +15,7 @@ import { textingConfig } from "./texting";
  * tenant, say) are told as well, each by their own form of contact.
  *
  * The words are the company's own: one email and one text template for each kind of change, under
- * Resources → Templates ("New day", "Moved for the weather", "Back to the waiting list").
+ * Resources → Templates ("Reschedule", "Moved for the weather", "Back to the waiting list", and the other Pre Visit Notification messages).
  */
 
 /** Who was told, and who couldn't be. `toCall` are the customers (and property contacts) the office should phone. */

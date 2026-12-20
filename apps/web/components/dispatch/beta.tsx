@@ -778,7 +778,7 @@ export function BetaDispatch({ role = "board" }: { role?: WindowRole }) {
             <button type="button" className="dx-group-btn date" aria-label="Pick a date to jump to" disabled={routing} onClick={(e) => setMenu({ what: "date", at: anchorOf(e.currentTarget) })}>{rangeLabel}</button>
           </div>
           <button type="button" className="dx-sq" aria-label={`Previous ${unit}`} disabled={routing} onClick={() => move(-1)}><Ico name="left" /></button>
-          <button type="button" className="dx-sq text" disabled={routing} onClick={() => setPrefs({ date: null, ...(prefs.mode === "custom" ? { mode: "day" as Mode } : {}) })}>Today</button>
+          <button type="button" className="dx-sq text" disabled={routing} title="Today's work, one day" onClick={() => setPrefs({ date: null, mode: "day" as Mode })}>Today</button>
           <button type="button" className="dx-sq" aria-label={`Next ${unit}`} disabled={routing} onClick={() => move(1)}><Ico name="right" /></button>
         </div>
         <div className="dx-head-mid">

@@ -595,7 +595,6 @@ export function DispatchBoard() {
         <Link className="btn" href="/dispatch/plan-vs-actual" title="How each truck's day went against its route's plan">Planned vs actual</Link>
         {day && <RouteSheetsButton date={day} />}
         <Link className="btn" href="/dispatch-beta" title="The other dispatch board, a copy of Homeworks' New Dispatch">New Dispatch <span className="nav-badge">Beta</span></Link>
-        <Link className="btn" href="/visits/new">New work order</Link>
       </PageHead>
       <ErrorBox error={data.error} />
       {notice && <div className={`alert ${notice.bad ? "bad" : "ok"} row`} style={{ justifyContent: "space-between" }} role="status"><span>{notice.text}</span><button type="button" className="linkbtn" onClick={() => setNotice(null)}>Dismiss</button></div>}
@@ -607,7 +606,7 @@ export function DispatchBoard() {
           <button type="button" className="btn" aria-label={span === "week" ? "The week before" : "The day before"} disabled={!day} onClick={() => go(plusDays(day, span === "week" ? -7 : -1))}><Icon name="left" size={14} /></button>
           <input type="date" value={day} onChange={(e) => e.target.value && go(e.target.value)} aria-label="Day shown" />
           <button type="button" className="btn" aria-label={span === "week" ? "The week after" : "The day after"} disabled={!day} onClick={() => go(plusDays(day, span === "week" ? 7 : 1))}><Icon name="right" size={14} /></button>
-          <button type="button" className="btn" disabled={!d || day === d.today} onClick={() => d && go(d.today)}>Today</button>
+          <button type="button" className="btn" title="Today's work, one day" disabled={!d || (span === "day" && day === d.today)} onClick={() => { if (!d) return; setSpan("day"); go(d.today); }}>Today</button>
           <span className="wl-seg" role="group" aria-label="Days shown">
             <button type="button" aria-pressed={span === "day"} className={span === "day" ? "on" : ""} onClick={() => setSpan("day")}>Day</button>
             <button type="button" aria-pressed={span === "week"} className={span === "week" ? "on" : ""} onClick={() => { if (!date && d) setDate(d.today); setSpan("week"); }}>Week</button>

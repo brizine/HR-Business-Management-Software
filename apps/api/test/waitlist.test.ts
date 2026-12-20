@@ -281,7 +281,7 @@ describe("waiting list", () => {
     expect(r.body).toMatchObject({ scheduled: 1, texted: 0, notTexted: 0, emailed: 1, notEmailed: 0, toCall: [] });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: email("bob"), fromName: "Wait Co", replyTo: "office@waitlist.test" });
-    // The company's "New day" email template, filled in from the work order.
+    // The company's "Reschedule" email template, filled in from the work order.
     expect(sent[0].subject).toMatch(/^Wait Co: your fertilizer is scheduled for \w+day, \w+ \d+, \d{4}$/);
     expect(sent[0].text).toMatch(/Hello Bob,\n\nWe're scheduled for fertilizer at 2 Elm St on \w+day, \w+ \d+, \d{4}, arriving between 9:00 AM and 12:00 PM\.\n\nThank you,\nWait Co/);
     // A service notice, not marketing: no unsubscribe link, and nothing about texting.
@@ -313,7 +313,7 @@ describe("waiting list", () => {
     const list = (await call("GET", "/templates", "owner")).body as { id: string; systemKey: string | null; name: string; subject: string; body: string; channel: string }[];
     // One email and one text for each change, all Crewdesk's own.
     const mine = list.filter((t) => t.systemKey?.startsWith("day_"));
-    expect(mine.map((t) => t.name).sort()).toEqual(["Back to the waiting list", "Better timing for your lawn", "Coming sooner", "Moved at your request", "Moved for the weather", "New day", "We're running behind"]
+    expect(mine.map((t) => t.name).sort()).toEqual(["Back to the waiting list", "Better timing for your lawn", "Coming sooner", "Moved at your request", "Moved for the weather", "Reschedule", "We're running behind"]
       .flatMap((n) => [`${n} (Crewdesk)`, `${n} text (Crewdesk)`]).sort());
     const tpl = mine.find((t) => t.systemKey === "day_scheduled_email")!;
     const original = tpl.body;
@@ -331,7 +331,7 @@ describe("waiting list", () => {
     expect(sent[0].text).toMatch(/\(was \w+day, \w+ \d+, \d{4}\)\./);
     // Reset: Crewdesk's words again.
     const reset = await call("POST", `/templates/${tpl.id}/reset`, "owner");
-    expect(reset.body).toMatchObject({ name: "New day (Crewdesk)", body: original });
+    expect(reset.body).toMatchObject({ name: "Reschedule (Crewdesk)", body: original });
     sent.length = 0;
     await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 7), routeOrder: "keep", notify: true });
     expect(sent[0].text).toMatch(/Hello Bob,\n\nWe're scheduled for fertilizer at 2 Elm St on/);
@@ -340,7 +340,7 @@ describe("waiting list", () => {
     // Edit work orders' Pre Visit Notification menu: the prebuilt messages in order, each with the company's text wording.
     const menu = (await call("GET", "/dispatch/edit/messages", "owner")).body;
     expect(menu.company).toBe("Wait Co");
-    expect(menu.messages.map((m: { label: string }) => m.label)).toEqual(["New day", "Moved for the weather", "Moved at your request", "We're running behind", "Coming sooner", "Better timing for your lawn"]);
+    expect(menu.messages.map((m: { label: string }) => m.label)).toEqual(["Reschedule", "Moved for the weather", "Moved at your request", "We're running behind", "Coming sooner", "Better timing for your lawn"]);
     expect(menu.messages[3]).toMatchObject({ key: "behind", text: expect.stringMatching(/^\{\{COMPANY_NAME\}\}: we're running behind schedule/) });
     // Another message picked: its words go out. "Moved for the weather" says the weather is why.
     sent.length = 0;

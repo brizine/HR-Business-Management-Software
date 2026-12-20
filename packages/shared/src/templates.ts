@@ -333,7 +333,7 @@ export type DayChange = keyof typeof DAY_CHANGE_TEMPLATE_KEYS;
  * menu's order. "Moved for the weather" there says "because of the weather".
  */
 export const PREVISIT_MESSAGES = [
-  { key: "scheduled", label: "New day" },
+  { key: "scheduled", label: "Reschedule" },
   { key: "moved", label: "Moved for the weather" },
   { key: "request", label: "Moved at your request" },
   { key: "behind", label: "We're running behind" },
@@ -534,13 +534,13 @@ export const SYSTEM_TEMPLATES: SystemTemplate[] = [
   },
   { key: "review_request_text", kind: "review_request", channel: "text", name: "Review request text (Crewdesk)", body: "Hi {{CUSTOMER_FIRST_NAME}}, thank you for choosing {{COMPANY_NAME}}! Would you take a minute to leave us a review? {{REVIEW_PAGE}} If anything wasn't right, call us at {{COMPANY_PHONE}} and we'll make it right." },
   {
-    key: DAY_CHANGE_TEMPLATE_KEYS.scheduled.email, kind: "day_change", channel: "email", name: "New day (Crewdesk)",
+    key: DAY_CHANGE_TEMPLATE_KEYS.scheduled.email, kind: "day_change", channel: "email", name: "Reschedule (Crewdesk)",
     subject: "{{COMPANY_NAME}}: your {{EVENT_SERVICE}} is scheduled for {{EVENT_DATE}}",
     body: `<p>Hello {{CUSTOMER_FIRST_NAME}},</p>
 <p>We're scheduled for {{EVENT_SERVICE}} at {{EVENT_PROPERTY_STREET}} on {{EVENT_DATE}}, arriving {{EVENT_ARRIVAL_WINDOW}}.</p>
 <p>Thank you,<br>{{COMPANY_NAME}}</p>`,
   },
-  { key: DAY_CHANGE_TEMPLATE_KEYS.scheduled.text, kind: "day_change", channel: "text", name: "New day text (Crewdesk)", body: "{{COMPANY_NAME}}: we're scheduled for {{EVENT_SERVICE}} at {{EVENT_PROPERTY_STREET}} on {{EVENT_DATE}}, arriving {{EVENT_ARRIVAL_WINDOW}}. Reply STOP to opt out." },
+  { key: DAY_CHANGE_TEMPLATE_KEYS.scheduled.text, kind: "day_change", channel: "text", name: "Reschedule text (Crewdesk)", body: "{{COMPANY_NAME}}: we're scheduled for {{EVENT_SERVICE}} at {{EVENT_PROPERTY_STREET}} on {{EVENT_DATE}}, arriving {{EVENT_ARRIVAL_WINDOW}}. Reply STOP to opt out." },
   {
     key: DAY_CHANGE_TEMPLATE_KEYS.moved.email, kind: "day_change", channel: "email", name: "Moved for the weather (Crewdesk)",
     subject: "{{COMPANY_NAME}}: your {{EVENT_SERVICE}} is moving to {{EVENT_DATE}}",

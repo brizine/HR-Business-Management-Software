@@ -2018,7 +2018,7 @@ describe("Invoices, estimates, reminders, receipts and notices Crewdesk sends", 
     expect((await thread("lou")).at(-1)).toMatchObject({ id: auto.id, sent: { kind: "automation", what: "Day-before reminder", auto: true, link: null } });
 
     // A notice about a visit, the way the customer asked to hear (by email), sent when someone schedules it:
-    // the company's "New day" template, filled in from the work order.
+    // the company's "Reschedule" template, filled in from the work order.
     sent.length = 0;
     const visitId = randomUUID();
     await pool.query(`insert into visits (id, company_id, customer_id, number, title, date, status) values ($1, $2, $3, 990001, 'Lawn Treatment', '2026-12-22', 'open')`, [visitId, ID.company, ID.lou]);
