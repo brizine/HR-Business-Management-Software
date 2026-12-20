@@ -170,8 +170,7 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   (managers) and, last, **Marketing**.
 - **Marketing** (the megaphone, under Reports) holds **Website**: the requests your website sends in, the
   switch between taking new customers and a waiting list, the facts the site shows and its Lawn Tips. See
-  [Website](#website). Templates, Automations, Documents, Visit Forms and Text used to be here and are under
-  **Resources** now, working exactly as before; the page has a button to each in case you go looking.
+  [Website](#website). Templates, Automations, Documents, Visit Forms and Text are under **Resources**.
 - **Team:** **Dashboard** (managers), **People** (Team, Shifts, Crews, Time Clock, Attendance, Time Off, Reviews &
   Discipline, Training, Documents, Onboarding, Hiring), **Pay** (Payroll, Accounting, Pay & Tax Forms) and
   **Reports** (managers).
