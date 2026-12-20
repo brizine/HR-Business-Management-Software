@@ -4581,7 +4581,8 @@ list, then **Edit work orders** to move them.
     changes are told: with the date left on the day they're already on, the box is greyed out. Ticked, a **Message** menu picks what they're told: **New day** (the usual), **Moved for
     the weather** ("because of the weather"), **Moved at your request**, **We're running behind**, **Coming sooner**
     or **Better timing for your lawn**. Under it is the text as the first customer would get it, with the new day
-    filled in. The words of each are your templates under Resources → Templates.
+    filled in. The line under the box names the message's templates, with a link to change them in Resources →
+    Templates.
   - Waiting list: why (rain, wind, no access, customer asked, other) and a note. They come off their routes.
     **Tell customers it's put off, the way each asked** sends your **Back to the waiting list** email or text.
 - **Drag a row** onto another row to change its place in the route, or onto another crew's heading (or its rows)
