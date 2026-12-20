@@ -2,11 +2,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { INSTANT_MAX_SQFT_DEFAULT, INSTANT_MISSING_WORDS, type InstantMissing, type WebsiteSettings } from "@crewdesk/shared";
-import { PageHead, ErrorBox } from "@/components/ui";
-import { SettingsTabs } from "@/components/settings-tabs";
+import { ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
-import { useAuth } from "@/lib/auth";
 
 type Instant = {
   settings: WebsiteSettings; ready: boolean; missing: InstantMissing[]; outlines: number;
@@ -16,16 +14,13 @@ type Template = { id: string; name: string; active: boolean };
 type Checked = { found: { label: string } | null; served: boolean };
 
 /**
- * Settings → Website: how the website's "Free estimate" buttons ask for service (the request form, or the instant
- * estimate once it's ready), the estimate template the instant estimate offers, the largest lawn it prices online,
- * and the service area it checks (the Map Code outlines). Requests, hours, towns and lawn tips stay on
- * Marketing → Website.
+ * Marketing → Website → Getting requests (once Settings → Website): how the website's "Free estimate" buttons ask for
+ * service (the request form, or the instant estimate once it's ready), the estimate template the instant estimate
+ * offers, the largest lawn it prices online, and the service area it checks (the Map Code outlines).
  */
-export default function WebsiteSettingsPage() {
-  const { can } = useAuth();
-  const office = can("manager", "customers");
-  const info = useApi<Instant>(office ? "/website/instant" : null);
-  const templates = useApi<Template[]>(office ? "/estimate-templates" : null);
+export function SiteHowVisitorsAsk() {
+  const info = useApi<Instant>("/website/instant");
+  const templates = useApi<Template[]>("/estimate-templates");
   const act = useAction();
   const [saved, setSaved] = useState<string | null>(null);
   const [maxSqFt, setMaxSqFt] = useState("");
@@ -39,15 +34,6 @@ export default function WebsiteSettingsPage() {
     info.reload();
   });
 
-  if (!office) {
-    return (
-      <>
-        <PageHead title="Website" />
-        <SettingsTabs />
-        <p className="muted">Only managers in Customers &amp; billing can change the website&apos;s settings.</p>
-      </>
-    );
-  }
   const d = info.data;
   const missing = d?.missing ?? [];
   const typedMax = Number(maxSqFt.replace(/[^\d]/g, ""));
@@ -55,8 +41,6 @@ export default function WebsiteSettingsPage() {
 
   return (
     <>
-      <PageHead title="Website" sub="How your website's “Free estimate” buttons ask for service, and the instant estimate's settings. Requests, hours, towns and lawn tips are on Marketing → Website." />
-      <SettingsTabs items={[{ label: "How visitors ask", target: "ask" }, { label: "Instant estimate", target: "instant" }, { label: "Service area", target: "area" }]} />
       <ErrorBox error={info.error ?? act.error} />
       {saved && <p className="site-saved" role="status" data-site-saved style={{ marginBottom: 12 }}>{saved}</p>}
       {d && s && (

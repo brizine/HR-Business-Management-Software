@@ -68,7 +68,7 @@ function publicFacts(c: Company, s: WebsiteSettings) {
     hours: s.hours,
     hoursLines: hoursLines(s.hours),
     areas: s.areas,
-    // The site's "My Account" button: the link set on Settings → Website, else this company's Crewdesk customer portal.
+    // The site's "My Account" button: the link set on Marketing → Website, else this company's Crewdesk customer portal.
     loginUrl: s.loginUrl ?? portalUrl(c.id),
     reviewUrl: c.templateDefaults?.reviewUrl ?? null,
     /** The number the site's Text button opens: only when the company texts from Crewdesk. */
@@ -397,13 +397,13 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  /** The instant estimate's settings (Settings → Website): what it still needs, and its outlines and template. */
+  /** The instant estimate's settings (Marketing → Website → Getting requests): what it still needs, and its outlines and template. */
   app.get("/instant", async (req) => {
     const c = await company(req.user.companyId);
     return { settings: websiteSettings(c.websiteSettings), ...(await instantReadiness(c)) };
   });
 
-  /** Settings → Website: try an address against the service area, as a visitor would. */
+  /** Marketing → Website → Getting requests: try an address against the service area, as a visitor would. */
   app.post("/instant/check-address", async (req) => {
     const { address } = parse(z.object({ address: z.string().trim().min(3, "Type an address").max(200) }), req.body);
     return locateAddress(req.user.companyId, address);

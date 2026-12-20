@@ -537,8 +537,6 @@ The parts:
   - **Tags** (admins in Customers & billing): the one tag list for customers, properties and work orders.
   - **Map Codes** (Customers & billing managers): your service area, drawn as outlines (see **Map Codes**).
   - **Custom Fields** (admins): your own fields (see **Custom Fields**).
-- **Website** (managers in Customers & billing): how your website's "Free estimate" buttons ask for service, and the
-  instant estimate's settings. See *Settings → Website* under Website.
 - **Backups** (the owner and admins in Customers & billing): how last night's backup went, where its copies are,
   the last test restore, and the history. See [Backups](#backups).
 - **Integrations:** connections to other systems, each section shown to those who can use it: **Accounting
@@ -3649,7 +3647,7 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       they'd like it and how many photos came with it. It's always the work order of whoever pays for the
       property, even when a resident asked. The button shows only when there's something to make it from: a
       note with nothing ticked is a message to answer.
-    - **Your choices** are in **Settings → Company Defaults → Portal → Request a service** (Marketing → Website links there):
+    - **Your choices** are in **Settings → Company Defaults → Portal → Request a service** (it used to be linked from Marketing → Website):
       - **Services customers can ask for:** tick the ones to offer. Until you tick any, customers tick from
         the website form's list of services and every request is a note for you to answer.
       - **Show prices** (off unless you turn it on): the customer who pays sees each service's price for their
@@ -5134,8 +5132,8 @@ portal.
   - **When a customer taps Add it**, one of two:
     - **Put it straight on the waiting list:** a work order is made at the price they were shown and goes on the
       waiting list at once. You get a notification.
-    - **Hold it for our approval first** (how a new offer starts): it lands under **Marketing → Website → To
-      answer** and nothing is scheduled until you click **Approve: add to the waiting list** there.
+    - **Hold it for our approval first** (how a new offer starts): it lands under **Marketing → Website → Requests →
+      To answer** and nothing is scheduled until you click **Approve: add to the waiting list** there.
   - **Discount:** none, **dollars off** or **percent off**, and optionally **only when added by** a day. The
     discount comes off the service's price (never off a trip charge). The customer sees the regular price
     crossed out beside the new one. After the discount's last day the offer carries on at the regular price.
@@ -5169,7 +5167,19 @@ portal.
 **Marketing → Website** (managers, and anyone with the Customers permission) is where your public website and
 Crewdesk meet. The new website keeps the look, the menu, the order of services and the wording of the site
 you have now, as plain pages that load fast on a phone; this page decides what its forms do and what facts
-it shows.
+it shows. Everything about the website is here, on four tabs (the old **Settings → Website** page is now the
+**Getting requests** tab, and its address opens that tab):
+
+- **Requests** (opens first): what the site sent in. The tab shows how many are waiting for an answer.
+- **Getting requests:** the two switches, how visitors ask for service (the request form or the instant
+  estimate), the instant estimate's template and largest lawn, and the service area with **Try an address**.
+- **What the site shows:** office hours, towns served, the My Account link and the company facts it reads from
+  Company Info, plus a link to **Hiring** for the job postings on its Employment page.
+- **Lawn Tips:** the tips on the site's Lawn Tips page.
+
+The tab you're on is in the page's address (for example `/marketing?tab=getting`), so a link or a bookmark opens
+that tab. Which services customers can ask for in their **customer portal** is not here: that is in Settings →
+Company Defaults → Portal.
 
 **See the website preview** (top right) opens the new site at `/site-preview/` on your Crewdesk address. The
 preview is hidden from search engines. Words highlighted in yellow are facts waiting for your yes, and the
@@ -5177,6 +5187,8 @@ link in the yellow bar lists every one of them, page by page. Until the site is 
 shown from your current website; the same list names each one.
 
 ### The two switches
+
+Both are at the top of the **Getting requests** tab.
 
 - **New customers: Taking new customers / Waiting list.** Decides what the site's estimate forms say: "Get
   An Estimate!" with a "Get My Free Estimate!" button, or "Join Our Waiting List" with a short line saying
@@ -5217,7 +5229,7 @@ A visitor fills in the form and taps the button once. The request is saved and t
 - Managers get a notification, such as "Website: someone wants an estimate" or "Website: someone sent a
   message".
 
-**To answer** lists requests nobody has dealt with, newest first, with what they asked for, the page they
+The **Requests** tab has three lists. **To answer** lists requests nobody has dealt with, newest first, with what they asked for, the page they
 were on and where they came from. Call, text or email them the way you do today, then click **Mark
 answered**. **Answered** keeps them (click **Not answered yet** to move one back). **Usual wait for an
 answer** is the middle value over the last 90 days.
@@ -5230,10 +5242,10 @@ every lawn service is priced from the front yard.
 people cannot see, or put a web link where a name or street belongs. Nothing is added to your customers for
 a held request. **It's a real request** files it properly; **Delete** removes it.
 
-### Settings → Website: the request form or the instant estimate
+### Getting requests: the request form or the instant estimate
 
-**Settings → Website** (managers in Customers & billing; also the **Website settings** button on Marketing →
-Website) sets how the site's "Free estimate" buttons ask for service.
+The **Getting requests** tab (managers in Customers & billing) sets how the site's "Free estimate" buttons ask for
+service. It used to be Settings → Website; that address now opens this tab.
 
 - **How visitors ask for service: Request form / Instant estimate.** The request form is what the site does today:
   the visitor sends their details and the office answers. The instant estimate lets the visitor find their address,
@@ -5242,7 +5254,7 @@ Website) sets how the site's "Free estimate" buttons ask for service.
   **Request form** to go back at any time.
 - **Instant estimate** can only be chosen once it has everything it needs; until then the button is greyed and the
   card lists what's missing:
-  - requests from the website switched on (Marketing → Website),
+  - requests from the website switched on (the switch at the top of the same tab),
   - an estimate template for it to offer,
   - Map Code outlines for the area you serve.
   If one of these goes away later (the template is made inactive, say), the site goes back to the request form by
@@ -5302,7 +5314,7 @@ takes them straight to their estimate's own page (the same page a sent estimate 
   (name)** on the request moves it (see *Moving it onto the existing customer* below).
 - **The property**, with its pin at the address and its sizes from their shading: front, back and the total after
   any cut-outs. Their shading is saved as the property's measurement, marked as drawn by the customer.
-- **The estimate**, from the template on this page: the program's rounds and the add-ons, priced for their lawn
+- **The estimate**, from the template on the Getting requests tab: the program's rounds and the add-ons, priced for their lawn
   with each service's **Customer-measured price** (Price List). An add-on that can't be priced for their lawn is
   left off (a back-yard service when they shaded no back yard, or a lawn past that service's largest size). If the
   program itself can't be priced, the visitor is asked to send the request form instead, and nothing is made.
@@ -5363,8 +5375,8 @@ priced online**.
 ### What the website shows
 
 The site reads your name, phone, email, address, license number and Google reviews link from where you
-already keep them (Settings → Company info, Chemical Tracking → Applicators, Templates). This page adds what
-only the website needs:
+already keep them (Settings → Company info, Chemical Tracking → Applicators, Templates); the **What the site
+shows** tab lists them with links to change them there. The tab adds what only the website needs:
 
 - **Office hours**, shown in the footer and on the Contact Us page, and given to Google.
 - **Towns served.** The names appear across the site ("Proudly serving …"). ZIP codes are optional: with
@@ -5391,11 +5403,14 @@ by itself, along with the year in the copyright line. Nobody has to edit it.
 
 Saving a change here rebuilds the preview, so it is there when you next open it.
 
+**Job postings (Employment page).** The site's Employment page lists the job templates switched on under
+**Hiring**. The card at the bottom of this tab opens Hiring, where you write and switch them on and off.
+
 ### Lawn Tips
 
 **Lawn Tips** is in the website's top menu, between Services and My Account. Its page lists your tips, each
 with a page of its own. Neither carries an estimate form: the Lawn Tips page is the list alone, and a tip's page
-is the tip alone, set in the middle of the page (the phone's bottom bar still offers Free Estimate). You build them at the bottom of **Marketing → Website**, under **Lawn Tips**, in
+is the tip alone, set in the middle of the page (the phone's bottom bar still offers Free Estimate). You build them on the **Lawn Tips** tab of **Marketing → Website**, in
 the same builder as your email templates, estimate layouts and invoices.
 
 - **The list** shows every tip with whether it's **On the website** or **Hidden**, the seasons it's for, and

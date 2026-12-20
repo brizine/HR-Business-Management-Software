@@ -121,7 +121,7 @@ describe("addresses and the service area", () => {
     expect((await call("POST", "/public/website/instant/locate", null, { company: ID.company, address: "99999 Nowhere Rd" })).body).toEqual({ found: null, served: false });
   });
 
-  it("the office can try an address against the area on Settings → Website", async () => {
+  it("the office can try an address against the area on Marketing → Website", async () => {
     expect((await call("POST", "/website/instant/check-address", "office", { address: "1602 Zqinstant Dr Chandler" })).body.served).toBe(false);
     expect((await call("POST", "/website/instant/check-address", "office", { address: "1601 Zqinstant Dr Norman" })).body).toMatchObject({ served: true, found: { zip: "73069" } });
     expect((await call("POST", "/website/instant/check-address", "crew", { address: "1601 Zqinstant Dr Norman" })).status).toBe(403);

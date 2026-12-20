@@ -151,7 +151,7 @@ The address of the site (`SITE.url`) and the analytics ID are in `src/site.mjs`.
 
 ## The instant estimate
 
-While the office has **Instant estimate** chosen (Settings → Website in Crewdesk; the site reads it on every page),
+While the office has **Instant estimate** chosen (Marketing → Website → Getting requests in Crewdesk; the site reads it on every page),
 every estimate form starts with a **Get My Price Now** button and the phone bar's Free Estimate button goes to
 `/instant-estimate/`. That page finds the address (`/public/website/instant/suggest` and `/locate`), shows the aerial
 photo a tile at a time through Crewdesk (`/instant/photo/z/x/y`), lets the visitor shade the front and back lawn and

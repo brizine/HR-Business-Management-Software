@@ -78,7 +78,7 @@ export function SiteSwitches({ home, onSaved }: { home: SiteHome; onSaved: () =>
         <div>
           <strong>Requests from the website</strong>
           <p className="muted" style={{ margin: "2px 0 0" }}>
-            {s.enabled ? "On. The website's forms save here, and the site shows the facts below." : "Off. The website's forms ask visitors to call, and nothing is saved here."}
+            {s.enabled ? "On. The website's forms save here, under Requests." : "Off. The website's forms ask visitors to call, and nothing is saved here."}
           </p>
         </div>
         <label className="check switch">
