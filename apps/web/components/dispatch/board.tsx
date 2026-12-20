@@ -595,7 +595,6 @@ export function DispatchBoard() {
         <Link className="btn" href="/dispatch/plan-vs-actual" title="How each truck's day went against its route's plan">Planned vs actual</Link>
         {day && <RouteSheetsButton date={day} />}
         <Link className="btn" href="/dispatch-beta" title="The other dispatch board, a copy of Homeworks' New Dispatch">New Dispatch <span className="nav-badge">Beta</span></Link>
-        <Link className="btn" href="/visits/new">New work order</Link>
       </PageHead>
       <ErrorBox error={data.error} />
       {notice && <div className={`alert ${notice.bad ? "bad" : "ok"} row`} style={{ justifyContent: "space-between" }} role="status"><span>{notice.text}</span><button type="button" className="linkbtn" onClick={() => setNotice(null)}>Dismiss</button></div>}
