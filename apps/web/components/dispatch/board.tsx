@@ -18,7 +18,6 @@ import {
 import { crewStartOn, dispatchApi, driveNote, type DRoute, type DayStart, type Planned, type Preview, type TrafficInfo } from "./data";
 import { DayChangeDialog, TruckDayInfo, type TruckDay } from "@/components/truck-days";
 import { Ico } from "./beta-parts";
-import { RouteStops } from "./route-stops";
 import { LearnBox } from "./learn";
 import { TimeField } from "@/components/time-field";
 
@@ -187,7 +186,6 @@ export function DispatchBoard() {
   const [q, setQ] = useState(() => view.filters.find((f) => f.key === "q")?.value ?? "");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [edit, setEdit] = useState<{ date?: string; crewId?: string | null; to?: "board" | "waitlist"; routeOrder?: RouteOrder } | null>(null);
-  const [routing, setRouting] = useState<{ date: string; crewId?: string | null } | null>(null);
   /** A truck's day being changed ("Change for this day"). */
   const [dayChange, setDayChange] = useState<{ crewId: string; date: string } | null>(null);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -313,16 +311,14 @@ export function DispatchBoard() {
     return out;
   }, [d, days, crews, shown, all, span, view.filters.length]);
 
-  // Route stops works on a crew's whole day, whatever the filters are hiding.
-  const routeLanes = useMemo(() => (d ? days.flatMap((date) => crews.map((crew) => ({ key: laneKey(date, crew.id), date, crew, all: inRouteOrder(all.filter((r) => r.date === date && r.crewId === crew.id)), route: d.routes.find((r) => r.date === date && r.crewId === crew.id) }))) : []), [d, days, crews, all]);
 
   const say = (text: string, bad = false) => setNotice({ text, bad });
   // Route stops ▾ (the same as on the waiting list): Manual, Group stops, Optimize route.
   const pickable = useMemo(() => [...shown, ...waitShown], [shown, waitShown]);
   const route = useRouteStops({ rows: pickable, selected, setSelected, date: d?.from ?? null, say: (t) => say(t),
-    onEdit: (routeOrder, rs) => { setSelected(new Set(rs.map((r) => r.id))); setEdit({ ...(span === "day" && d ? { date: d.from } : {}), routeOrder }); } });
+    onEdit: (routeOrder, rs, at) => { setSelected(new Set(rs.map((r) => r.id))); setEdit(at ? { date: at.date, crewId: at.crewId, routeOrder } : { ...(span === "day" && d ? { date: d.from } : {}), routeOrder }); } });
   const refresh = async () => { await data.reload(); if (pins || waitOpen) waiting.reload(); if (span === "day") load.reload(); setWorkKey((k) => k + 1); };
-  const done = (msg: string) => { say(msg); setSelected(new Set()); setEdit(null); setRouting(null); refresh(); };
+  const done = (msg: string) => { say(msg); setSelected(new Set()); setEdit(null); refresh(); };
   const toggle = (ids: string[]) => { const n = new Set(selected); const allOn = ids.every((id) => n.has(id)); for (const id of ids) if (allOn) n.delete(id); else n.add(id); setSelected(n); };
   const removeFilter = (i: number) => { const f = view.filters[i]; if (f.key === "q") setQ(""); setView({ ...view, filters: view.filters.filter((_, j) => j !== i) }); };
   const onSort = (key: string) => setView({ ...view, sort: { key, dir: view.sort?.key === key && view.sort.dir === "asc" ? "desc" : "asc" } });
@@ -568,7 +564,7 @@ export function DispatchBoard() {
             )}
             <span className="db-group-acts">
               {needs && (needs.products.length > 0 || needs.spray.length > 0) && <ToLoad needs={needs} date={l.date} />}
-              {l.crew && l.all.length > 0 && <button type="button" className="linkbtn" disabled={!!busy} title="Put this truck's stops in order by hand (drag them) or optimize them, with curbside arrival" onClick={() => setRouting({ date: l.date, crewId: l.crew!.id })}>Route stops</button>}
+              {l.crew && l.all.some((r) => r.status === "open") && <span data-truck-route={l.crew.name}>{route.menuFor({ label: "Route stops ▾", buttonClass: "linkbtn", scope: { rows: l.all.filter((r) => r.status === "open"), date: l.date, crewId: l.crew.id } })}</span>}
               {l.crew && l.all.filter((r) => r.status === "open").length > 1 && <button type="button" className="linkbtn" disabled={!!busy} title="Order this truck's stops to keep the drive shortest, from the shop and back. Locked stops keep their place." onClick={() => optimize([l])}>Optimize</button>}
             </span>
           </div>
@@ -580,19 +576,7 @@ export function DispatchBoard() {
   const title = d ? (span === "week" ? `${dayLabel(d.from)} to ${dayLabel(d.to)}` : dayLabel(d.from, { weekday: "long", month: "long", day: "numeric" })) : "";
   return (
     <>
-      <PageHead title="Dispatch Board" sub={d ? <>{title} · {shown.length} work order{shown.length === 1 ? "" : "s"}{finished ? `, ${finished} done` : ""}{span === "day" && d.holidays[d.from] ? ` · ${d.holidays[d.from]}` : ""}</> : "Loading…"}>
-        <Popover open={legendOpen} setOpen={setLegendOpen} label="Badges" align="right" className="cl-pop-wide">
-          <div className="wl-legend-list">{badgeLegend()}</div>
-        </Popover>
-        {d && <DayPlanBox day={d.day ?? NO_DAY_PLAN} isAdmin={isAdmin} learning={d.learning} routing={d.routing} onSaved={done} />}
-        <Link className="btn" href="/dispatch/plan-vs-actual" title="How each truck's day went against its route's plan">Planned vs actual</Link>
-        {day && <RouteSheetsButton date={day} />}
-        <Link className="btn" href="/dispatch-beta" title="The other dispatch board, a copy of Homeworks' New Dispatch">New Dispatch <span className="nav-badge">Beta</span></Link>
-      </PageHead>
-      <ErrorBox error={data.error} />
-      {notice && <div className={`alert ${notice.bad ? "bad" : "ok"} row`} style={{ justifyContent: "space-between" }} role="status"><span>{notice.text}</span><button type="button" className="linkbtn" onClick={() => setNotice(null)}>Dismiss</button></div>}
-
-      <div className="wl-toolbar">
+      <PageHead title="Dispatch Board" sub={d ? <>{title} · {shown.length} work order{shown.length === 1 ? "" : "s"}{finished ? `, ${finished} done` : ""}{span === "day" && d.holidays[d.from] ? ` · ${d.holidays[d.from]}` : ""}</> : "Loading…"} beside={<>
         <BoardPicker here="dispatch" view={view} builtIn={BUILT_IN} saved={views.data} defaults={DEFAULT_COLUMNS} isAdmin={isAdmin}
           onPick={(v) => { setView(v); setQ(v.filters.find((f) => f.key === "q")?.value ?? ""); }} onDelete={deleteView} onPin={pinView} onShare={shareView} />
         <span className="db-dates">
@@ -605,9 +589,17 @@ export function DispatchBoard() {
             <button type="button" aria-pressed={span === "week"} className={span === "week" ? "on" : ""} onClick={() => { if (!date && d) setDate(d.today); setSpan("week"); }}>Week</button>
           </span>
         </span>
-        <span style={{ marginLeft: "auto" }} />
-        {d && route.menu}
-      </div>
+      </>}>
+        <Popover open={legendOpen} setOpen={setLegendOpen} label="Badges" align="right" className="cl-pop-wide">
+          <div className="wl-legend-list">{badgeLegend()}</div>
+        </Popover>
+        {d && <DayPlanBox day={d.day ?? NO_DAY_PLAN} isAdmin={isAdmin} learning={d.learning} routing={d.routing} onSaved={done} />}
+        <Link className="btn" href="/dispatch/plan-vs-actual" title="How each truck's day went against its route's plan">Planned vs actual</Link>
+        {day && <RouteSheetsButton date={day} />}
+      </PageHead>
+      <ErrorBox error={data.error} />
+      {notice && <div className={`alert ${notice.bad ? "bad" : "ok"} row`} style={{ justifyContent: "space-between" }} role="status"><span>{notice.text}</span><button type="button" className="linkbtn" onClick={() => setNotice(null)}>Dismiss</button></div>}
+
       {/* The filters, as on the plan's mock-up: the search, the chips in use, and "Filter" to add one. */}
       <div className="wl-toolbar">
         <input type="search" className="wl-search" placeholder="Search customer, address, service, WO-…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search the dispatch board" />
@@ -624,6 +616,8 @@ export function DispatchBoard() {
         <AddFilter rows={all} crews={crews} tags={tags} kinds={[...BOARD_FILTER_KINDS, ...FILTER_KINDS]} onAdd={(fs: Filter[]) => setView({ ...view, filters: [...view.filters, ...fs.filter((f) => !view.filters.some((x) => x.key === f.key && x.value === f.value))] })} />
         {view.filters.length > 1 && <button type="button" className="linkbtn" onClick={() => { setQ(""); setView({ ...view, filters: [] }); }}>Clear all</button>}
         <SaveView open={saveOpen} setOpen={setSaveOpen} onSave={saveView} busy={act.busy} />
+        <span style={{ marginLeft: "auto" }} />
+        {d && route.menu}
       </div>
 
       {d && (
@@ -632,7 +626,7 @@ export function DispatchBoard() {
           <ErrorBox error={route.error} />
           <WaitMap rows={shown} colors={new Map()} selected={selected} onToggle={toggle} onSelect={(ids) => setSelected(new Set([...selected, ...ids]))} onSelection={(ids) => setSelected(new Set(ids))} fitKey={fitKey} unmapped={shown.filter((r) => r.property.lat == null).length} prefsKey="db-map"
             pinOf={(r) => (route.pinOf ? route.pinOf(r) ?? { label: "", color: crewColor(r), dim: true } : { label: (r as BoardRow).route && r.crewId ? String((r as BoardRow).route!.order) : "", color: crewColor(r), dim: r.status === "completed" || r.status === "skipped" })}
-            pinKey={route.pinKey} lines={route.active ? route.lines : mapLines} flag={d.start ? { lat: d.start.lat, lng: d.start.lng, label: `The shop: ${d.start.address}` } : null} ghosts={pins ? waitShown : []}
+            pinKey={route.pinKey} pick={route.mapPick} lines={route.active ? route.lines : mapLines} flag={d.start ? { lat: d.start.lat, lng: d.start.lng, label: `The shop: ${d.start.address}` } : null} ghosts={pins ? waitShown : []}
             legend={<>
               {crews.filter((c) => shown.some((r) => r.crewId === c.id)).map((c) => <span key={c.id}><span className="wl-dot" style={{ background: c.color }} />{c.name}</span>)}
               {shown.some((r) => !r.crewId) && <span><span className="wl-dot" style={{ background: "#64748b" }} />No truck yet</span>}
@@ -650,7 +644,7 @@ export function DispatchBoard() {
                   <strong>{picked.length} selected</strong>
                   <span className="muted">{h1(pickedTotals.minutes / 60)} h · {Math.round(pickedTotals.sqFt).toLocaleString()} sq ft · {formatMoney(pickedTotals.cents)}{picked.some((r) => r.waiting) ? ` · ${picked.filter((r) => r.waiting).length} from the waiting list` : ""}</span>
                   <button type="button" className="btn primary" onClick={() => setEdit(span === "day" ? { date: d.from } : {})}>Edit work orders</button>
-                  {picked.some((r) => !r.waiting && r.crewId && r.date) && <button type="button" className="btn" title="Open this truck's day to put its stops in order by hand or optimize them, with curbside arrival. The ones you ticked can go first, in the order you ticked them." onClick={() => { const r = picked.find((x) => !x.waiting && x.crewId && x.date)!; setRouting({ date: r.date!, crewId: r.crewId }); }}><Ico name="route" size={14} /> Route stops</button>}
+                  <span data-bar-route="">{route.menuFor({})}</span>
                   <Popover open={bulkOpen} setOpen={setBulkOpen} label="More ▾">
                     <div className="cl-menu">
                       {picked.some((r) => !r.waiting && r.status !== "completed") && <button type="button" onClick={() => { setBulkOpen(false); setEdit({ to: "waitlist" }); }}>Back to the waiting list…</button>}
@@ -717,7 +711,6 @@ export function DispatchBoard() {
       )}
       {edit && d && <EditWorkOrders board rows={pickedInOrder} crews={crews} today={d.today} initial={edit} onClose={() => setEdit(null)} onDone={done} />}
       {dayChange && <DayChangeDialog crewId={dayChange.crewId} date={dayChange.date} onClose={() => setDayChange(null)} onSaved={(m) => { setDayChange(null); say(m); refresh(); }} />}
-      {routing && d && <RouteStops lanes={routeLanes.filter((l) => l.date === routing.date)} crewId={routing.crewId} picked={[...selected]} routing={d.routing} curbsideDefault={d.curbside} day={d.day ?? NO_DAY_PLAN} starts={d.starts ?? []} onClose={() => setRouting(null)} onSaved={done} />}
     </>
   );
 }

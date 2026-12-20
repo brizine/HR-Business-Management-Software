@@ -381,6 +381,13 @@ tr.openrow td { background: var(--bg); }
 
 /* Employee photos */
 .pagehead-title { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.pagehead-beside { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pagehead-title:has(.pagehead-beside) { flex-wrap: wrap; }
+/* The dispatch board's header holds its day controls too: a little tighter, so it stays one row on a laptop screen. */
+.pagehead:has(.pagehead-beside) .btn { padding-left: 9px; padding-right: 9px; }
+.pagehead:has(.pagehead-beside) > .row { gap: 6px; }
+.pagehead-beside .db-dates { gap: 5px; }
+.pagehead-beside input[type="date"] { width: 132px; }
 .avatar { border-radius: 50%; object-fit: cover; flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--border); }
 .avatar-initials { background: color-mix(in srgb, var(--primary) 18%, var(--surface, #fff)); color: var(--primary); font-weight: 700; letter-spacing: .02em; }
 .photo-editor { display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -2255,7 +2262,7 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .wl-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
 .wl-dot-closing { background: transparent; border: 3px solid #dc2626; width: 12px; height: 12px; }
 .wl-dot-picked { background: transparent; border: 2px solid #111827; width: 14px; height: 14px; }
-.wl-cluster { display: flex; align-items: center; justify-content: center; flex-direction: column; line-height: 1; border-radius: 50%; background: rgba(37, 99, 235, .85); color: #fff; font-weight: 700; font-size: 13px; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
+.wl-cluster { display: flex; align-items: center; justify-content: center; flex-direction: column; line-height: 1; border-radius: 50%; background: rgba(37, 99, 235, .85); color: #fff; font-weight: 700; font-size: 12px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); cursor: pointer; }
 .wl-cluster small { font-size: 9px; font-weight: 600; }
 .wl-cluster.closing { border-color: #dc2626; }
 .wl-cluster.picked { background: #111827; }
@@ -2317,11 +2324,11 @@ body.wl-resizing { cursor: col-resize; user-select: none; }
 .wl-moveto { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .wl-work-grid .wl-on { background: color-mix(in srgb, var(--primary) 9%, transparent); }
 .wl-work-grid thead .wl-on .cl-sort { color: var(--primary); }
-.wl-pin { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font: 700 12px/1 system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); font-variant-numeric: tabular-nums; }
-.wl-pin.wide { font-size: 9.5px; }
+.wl-pin { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font: 700 10.5px/1 system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); font-variant-numeric: tabular-nums; }
+.wl-pin.wide { font-size: 8.5px; }
 .wl-pin.dim { opacity: .55; }
 .wl-pin.closing { border-color: #dc2626; }
-.wl-pin.picked { outline: 3px solid #111827; outline-offset: 1px; }
+.wl-pin.picked { outline: 2.5px solid #111827; outline-offset: 1px; }
 .wl-shop { width: 26px; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: #fff; color: #111827; border: 2px solid #111827; font-size: 16px; line-height: 1; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
 .wl-cluster.ghost { background: #94a3b8; }
 .wl-cluster.ghost.picked { background: #111827; }
@@ -3346,28 +3353,6 @@ button.hp-card:hover { border-color: var(--primary); }
 .tip.left::before { left: auto; right: -5px; transform: rotate(135deg); }
 @keyframes tip-in { from { opacity: 0; transform: translateY(2px); } }
 @media print { .tip { display: none; } }
-
-/* ───────────── Route stops (components/dispatch/route-stops.tsx) ───────────── */
-.rs { gap: 10px; }
-.rs-head { gap: 12px; align-items: flex-end; flex-wrap: wrap; }
-.rs-crew { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
-.rs-crew select { width: auto; min-width: 180px; }
-.rs-tools { gap: 8px; flex-wrap: wrap; align-items: center; }
-.rs-curb { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; cursor: pointer; }
-.rs-curb input { width: auto; min-height: 0; }
-.rs-curb.off { color: var(--muted); cursor: help; }
-.rs-note { margin: 0; font-size: 13px; }
-.rs-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; max-height: min(52vh, 560px); overflow-y: auto; }
-.rs-stop { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
-.rs-stop:last-child { border-bottom: 0; }
-.rs-stop.done { opacity: .6; }
-.rs-num { flex: none; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
-.rs-main { flex: 1; min-width: 0; }
-.rs-sub { display: block; font-size: 12px; }
-.rs-when { flex: none; text-align: right; font-size: 13px; white-space: nowrap; }
-.rs-lock { flex: none; color: var(--muted); display: inline-flex; }
-.rs-total { font-size: 14px; min-height: 20px; }
-@media (max-width: 640px) { .rs-stop { flex-wrap: wrap; } .rs-when { width: 100%; text-align: left; padding-left: 72px; } }
 
 /* ───────────── Group Selection: the box on the map and its handles (components/waitlist.tsx) ───────────── */
 .wl-map path.wl-sel-box { cursor: move; }
