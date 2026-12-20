@@ -4148,8 +4148,9 @@ the views and filters on top, then the map, the week's workload, and the list. S
 the list, then **Edit work orders** to schedule them.
 
 - **Route stops ▾** (top right; the dispatch board has the same menu) puts the selected stops in order three ways:
-  - **Manual:** click pins on the map (or tick rows) in the order to visit. Each pin shows its number as you go and
-    the bar above the map lists them (zoom in to click single pins; **Start over** clears them). Then **Pick day
+  - **Manual:** left-click pins on the map (or tick rows) in the order to visit. Each pin shows its number as you go
+    and the bar above the map lists them. **Right-click** a numbered pin to take it off: the stops after it move up
+    one (zoom in to click single pins; **Start over** clears them all). Then **Pick day
     and truck**: Edit work orders opens with the route order **In the order picked**, so they go on that truck's
     day after its other stops, in the order you clicked them.
   - **Group stops:** select two or more stops first. They show on the map as one numbered route (purple), from
@@ -4556,15 +4557,17 @@ changes nothing until there is enough history.
 picker and filters on top, then the map, the week's workload, and the list. Select work orders on the map or the
 list, then **Edit work orders** to move them.
 
-- **The view picker** (top left) switches between the two boards, **Waiting list** and **Dispatch board**, and
+- **Beside the title:** the view picker, the day arrows and date, **Today** and **Day / Week**, so the map gets
+  more of the screen. **Badges**, **Day plan**, **Planned vs actual** and **Route sheets** are on the right.
+- **The view picker** switches between the two boards, **Waiting list** and **Dispatch board**, and
   holds this page's views: ready-made ones (Dispatch board, Not done yet, No crew yet, Done or skipped) and your
   own. **Save view** keeps the filters, columns and sort, just for you or shared with everyone.
 - **The day:** the arrows and the date box pick the day; **Week** shows seven days at once. **Today** always opens
   today on its own (one day, even from the week view). Clicking a day in the workload strip opens that day.
 - **Filters** show as chips (✕ removes one). They're the waiting list's (service, tag, Map Code, city, ZIP,
   priority, badge, **Truck** and so on) plus **Status**. **Truck** is the truck each work order is on that day. They apply to the map and the list.
-- **The map:** each stop is a **numbered pin in its crew's color** (the number is its place in the route), each
-  crew's route is drawn as a line, and the shop is marked. Click pins to select them, or use **Group Selection** (a box you drag on the map, then shape or move; see the
+- **The map:** each stop is a small **numbered pin in its crew's color** (the number is its place in the route; when
+  several services are at the same address, the pin shows the first number), each crew's route is drawn as a line, and the shop is marked. Click pins to select them, or use **Group Selection** (a box you drag on the map, then shape or move; see the
   waiting list's map above). **Full
   screen**, **Hide map** and dragging the bottom edge work as on the waiting list. With **Waiting list pins**
   ticked, waiting-list services that match the filters show as **gray pins**: select them the same way and Edit
@@ -4604,24 +4607,18 @@ list, then **Edit work orders** to move them.
 - **Drag a row** onto another row to change its place in the route, or onto another crew's heading (or its rows)
   to give it to that crew; in the week view that can also be another day. The crew's heading shows what the drop
   would do while you hold it there.
-- **Route stops ▾** (top right) is the same menu as on the waiting list: **Manual** (click pins in the order to
-  visit, then pick the day and truck), **Group stops** (the selected stops as one numbered route on the map with
-  the total drive, nothing scheduled) and **Optimize route** (pick the day and truck; shortest drive). See the
-  waiting list above.
-- **Route stops** on a crew's heading (or in the bar when rows are ticked) opens one crew's day as a list to put
-  in order. Pick the **Crew** at the top if it isn't the one you want.
-  - **By hand:** drag a stop by its handle (⠿) to where you want it, or click the handle and press the up and
-    down arrow keys. **Reverse** turns the whole order around. If you ticked stops on the board first, **Ticked
-    first** puts those at the front in the order you ticked them.
-  - **Optimize** lets Crewdesk order the stops for the shortest drive, from the shop and back, keeping locked
-    stops where they are. You can still drag stops afterwards.
-  - **Curbside arrival** plans the drive so the truck pulls up on each stop's own side of the street, so nobody
-    crosses the road. It can add a little driving (a trip round the block). It needs real-road drive times; on
-    estimates the box is greyed out and says so. Where the routing server can't reach a stop from its own side,
-    the route is measured the ordinary way and the window tells you.
-  - Each drive, each arrival time and the totals are measured again as you change things. Nothing changes on
-    the board until **Save order**. The crew's route then keeps the order and the curbside choice through later
-    changes (dragging a row, Optimize, moving a stop off it).
+- **Route stops ▾** is the same menu as on the waiting list: **Manual** (left-click pins in the order to visit,
+  right-click one to take it off, then pick the day and truck), **Group stops** (the stops as one numbered route on
+  the map with the total drive, nothing scheduled) and **Optimize route** (pick the day and truck; shortest drive).
+  See the waiting list above. It's in three places:
+  - **At the right of the filter row** and **in the bar when rows are ticked:** it works on the selection.
+  - **On a truck's heading:** it works on that truck's open stops that day. **Manual** starts with nothing picked,
+    so you click that truck's pins in the new order, and **Pick day and truck** opens Edit work orders on that day
+    and truck. **Group stops** shows that truck's stops as one route. **Optimize route** opens Edit work orders on
+    that day and truck with **Optimize into the route**.
+  - (The old Route Stops box, where you dragged a truck's stops into order, is gone. **Curbside arrival** for new
+    routes is still the company setting under Settings → Company Defaults → Scheduling, and can be set per route in
+    New Dispatch.)
 - **Routes other ways:** drag rows on the board itself; click pins on the map in the order they should be
   visited and choose **More → Route in the order selected**; **Optimize** on a crew's heading to order them from the shop and back with the least driving; or click the **lock** by
   a stop number to keep that stop at its place, and Optimize orders the others around it.

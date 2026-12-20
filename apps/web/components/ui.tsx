@@ -10,8 +10,10 @@ import { BackArrow } from "./back-arrow";
  * (it goes back to the page you came from otherwise); left out, it's the page one step up the address.
  * `back={false}` leaves the arrow off.
  */
-export function PageHead({ title, sub, children, before, back, titleLink }: {
+export function PageHead({ title, sub, children, before, beside, back, titleLink }: {
   title: string; sub?: ReactNode; children?: ReactNode; before?: ReactNode; back?: string | false;
+  /** Controls right beside the title (the dispatch board's view picker and day), left of the page's buttons. */
+  beside?: ReactNode;
   /** The title as a link opening in a new window (a property's street opens Google Maps), with its tip. */
   titleLink?: { href: string; tip: string };
 }) {
@@ -26,6 +28,7 @@ export function PageHead({ title, sub, children, before, back, titleLink }: {
           <h1>{titleLink ? <a className="h1-link" href={titleLink.href} target="_blank" rel="noopener noreferrer" title={titleLink.tip}>{title}</a> : title}</h1>
           {sub && <div className="muted">{sub}</div>}
         </div>
+        {beside && <div className="pagehead-beside">{beside}</div>}
       </div>
       <div className="row">{children}</div>
     </div>

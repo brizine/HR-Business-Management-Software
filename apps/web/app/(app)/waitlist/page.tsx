@@ -170,7 +170,7 @@ function WaitingList() {
           {route.banner}
           <ErrorBox error={route.error} />
           <WaitMap rows={shown} colors={colors} selected={selected} onToggle={toggle} onSelect={(ids) => setSelected(new Set([...selected, ...ids]))} onSelection={(ids) => setSelected(new Set(ids))} fitKey={fitKey} unmapped={shown.filter((r) => r.property.lat == null).length}
-            pinOf={route.pinOf} pinKey={route.pinKey} lines={route.lines} />
+            pinOf={route.pinOf} pinKey={route.pinKey} pick={route.mapPick} lines={route.lines} />
           <WorkloadStrip today={d.today} reloadKey={workKey} selectedMinutes={pickedTotals.minutes} onPick={(date, crewId) => { if (picked.length) setEdit({ date, crewId }); else setNotice("Select work orders on the map or the list first, then click a day to schedule them into it."); }} />
           <div className="card cl-table-card">
             <div className="cl-bulk wl-bulk">
