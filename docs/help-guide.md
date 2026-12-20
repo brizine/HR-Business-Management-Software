@@ -184,8 +184,8 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   Inspections (Operations), or Attendance, Timesheets, Time Off, Training Progress and Payroll (Team).
 
 - **What does this button do?** Rest the pointer on any button for half a second and a small dark box says what
-  it does: "Download this list as a spreadsheet file (CSV)" on **Export**, "Move the whole day's open work…" on
-  **Rain or wind day…**, and so on. It works on the icons in the top bar and the left menu too (each page in the
+  it does: "Download this list as a spreadsheet file (CSV)" on **Export**, "Order every truck's stops to keep the drive
+  shortest…" on **Optimize routes**, and so on. It works on the icons in the top bar and the left menu too (each page in the
   menu says what it's for), on tabs and filter chips, and on column headings (which say they sort). Move straight
   to the next button and its description shows at once. In a menu the description sits beside the menu, so it
   never covers the next choice. With a keyboard, **Tab** to a button to see it; **Esc**
@@ -2684,9 +2684,9 @@ Invoice Layout under Invoices).
   Open one, then **Settings → Reset to Crewdesk's wording** puts it back.
 - **Day-change messages:** what customers get when their work's day changes is yours to word, one email and one
   text for each: **Reschedule (Crewdesk)** (work scheduled from the waiting list, or moved to another day in Edit
-  work orders), **Moved for the weather (Crewdesk)** (Rain day moves it to another day) and **Back to the waiting
-  list (Crewdesk)** (Rain day or Edit work orders sends it back). Four more are there to pick from in Edit work
-  orders' **Pre Visit Notification**: **Moved at your request**, **We're running behind**, **Coming sooner** and
+  work orders), **Moved for the weather (Crewdesk)** (picked in Edit work orders when the weather moves it) and **Back to the
+  waiting list (Crewdesk)** (Edit work orders sends it back). Four more are there to pick from in Edit work
+  orders' **Reschedule Notification**: **Moved at your request**, **We're running behind**, **Coming sooner** and
   **Better timing for your lawn** (Reschedule and Moved for the weather are in that menu too). They go out only when the box to tell customers
   is ticked, to each customer the way they asked (their Pre Visit Notification: a text or an email), and to the
   property's contacts ticked for service notifications. The fill-ins for them: `{{EVENT_DATE}}` (the new day),
@@ -4256,7 +4256,7 @@ the list, then **Edit work orders** to schedule them.
   move their later services by as many days** (below), **Also make the truck the assigned truck** for those
   properties (the truck their future work orders, packages and recurring visits get by default; it only shows for
   properties that don't have that truck yet, and says which truck they have now; unticked, only these work orders
-  change truck), and **Pre Visit Notification, Email & Text** (each customer who wants one gets a text or an email,
+  change truck), and **Reschedule Notification, Email & Text** (each customer who wants one gets a text or an email,
   the way they asked, only when their day changes; pick the **Message** from the menu under it, worded by your
   templates under Resources → Templates; the ones to call are listed for you). A property's contacts who are
   ticked to receive its service notifications, such as a tenant, are told as well. Hold the pointer on the box to
@@ -4580,7 +4580,7 @@ list, then **Edit work orders** to move them.
     when the truck would be over, and lists anyone who would be reached after their time window. A started job
     that isn't finished can go to any day (it goes back to not started there, keeping the time worked). Options:
     make the truck the properties' **assigned truck** (only offered for properties that don't have it already),
-    and **Pre Visit Notification, Email & Text** (each customer gets a text or an email, the way they asked; the ones
+    and **Reschedule Notification, Email & Text** (each customer gets a text or an email, the way they asked; the ones
     who want a call are listed for you; hold the pointer on it for how many each way). Only customers whose day
     changes are told: with the date left on the day they're already on, the box is greyed out. Ticked, a **Message** menu picks what they're told: **Reschedule** (the usual), **Moved for
     the weather** ("because of the weather"), **Moved at your request**, **We're running behind**, **Coming sooner**
@@ -4612,10 +4612,9 @@ list, then **Edit work orders** to move them.
   a stop number to keep that stop at its place, and Optimize orders the others around it.
 - **More** (on a selection): back to the waiting list, route in the order selected, lock or unlock, set the
   priority, skip (with why), or delete (admins).
-- **Rain or wind day…** (or **Rain day** on a crew's heading) moves the whole day's, or one crew's, open work
-  orders in one step: to another day (the next working day is filled in) or back to the waiting list, with why.
-  Ones already started, done or skipped stay. **Tell customers, the way each asked** sends your **Moved for the
-  weather** email or text (to another day) or **Back to the waiting list** (sent back), once to each customer.
+- **Rain or wind:** tick the day's (or one truck's) open work orders and use **Edit work orders**: pick another
+  day with the **Moved for the weather** message, or **Waiting list** with why (rain, wind…). (The separate Rain or
+  wind day button is gone: Edit work orders does the same.)
 - **Waiting list** (the last heading in the list): **Show them** lists the waiting-list services that match the
   filters under the day's work, so you can pick from them; filtering by Map Code shows them automatically.
 

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { describeDefault, BACK_REASONS, BACK_REASON_LABELS, NO_DAY_PLAN, TRAFFIC_PROVIDER_NAMES, clock12, clockText, formatMoney, milesText, routeTimeline, type DayPlan, type DispatchRouting, type LearningInfo, type Leg } from "@crewdesk/shared";
+import { describeDefault, NO_DAY_PLAN, TRAFFIC_PROVIDER_NAMES, clock12, clockText, formatMoney, milesText, routeTimeline, type DayPlan, type DispatchRouting, type LearningInfo, type Leg } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -14,7 +14,6 @@ import {
   AddFilter, BOARD_FILTER_KINDS, BoardPicker, BulkMenu, Columns, EditWorkOrders, FILTER_KINDS, STATUS_LABELS, SaveView, WL_COLUMNS, WaitMap, WorkloadStrip, pinsChanged, useViewFromLink,
   applyFilters, badgeLegend, dayLabel, describeFilter, plusDays, totalsOf,
   type Crew, type Filter, type MapLine, type SavedView, type WCol, type WaitData, type WaitRow, type WaitView,
-  toldParts,
 } from "@/components/waitlist";
 import { crewStartOn, dispatchApi, driveNote, type DRoute, type DayStart, type Planned, type Preview, type TrafficInfo } from "./data";
 import { DayChangeDialog, TruckDayInfo, type TruckDay } from "@/components/truck-days";
@@ -199,7 +198,6 @@ export function DispatchBoard() {
   const [q, setQ] = useState(() => view.filters.find((f) => f.key === "q")?.value ?? "");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [edit, setEdit] = useState<{ date?: string; crewId?: string | null; to?: "board" | "waitlist" } | null>(null);
-  const [rain, setRain] = useState<{ who: string } | null>(null);
   const [routing, setRouting] = useState<{ date: string; crewId?: string | null } | null>(null);
   /** A truck's day being changed ("Change for this day"). */
   const [dayChange, setDayChange] = useState<{ crewId: string; date: string } | null>(null);
@@ -329,7 +327,7 @@ export function DispatchBoard() {
 
   const say = (text: string, bad = false) => setNotice({ text, bad });
   const refresh = async () => { await data.reload(); if (pins || waitOpen) waiting.reload(); if (span === "day") load.reload(); setWorkKey((k) => k + 1); };
-  const done = (msg: string) => { say(msg); setSelected(new Set()); setEdit(null); setRain(null); setRouting(null); refresh(); };
+  const done = (msg: string) => { say(msg); setSelected(new Set()); setEdit(null); setRouting(null); refresh(); };
   const toggle = (ids: string[]) => { const n = new Set(selected); const allOn = ids.every((id) => n.has(id)); for (const id of ids) if (allOn) n.delete(id); else n.add(id); setSelected(n); };
   const removeFilter = (i: number) => { const f = view.filters[i]; if (f.key === "q") setQ(""); setView({ ...view, filters: view.filters.filter((_, j) => j !== i) }); };
   const onSort = (key: string) => setView({ ...view, sort: { key, dir: view.sort?.key === key && view.sort.dir === "asc" ? "desc" : "asc" } });
@@ -577,7 +575,6 @@ export function DispatchBoard() {
               {needs && (needs.products.length > 0 || needs.spray.length > 0) && <ToLoad needs={needs} date={l.date} />}
               {l.crew && l.all.length > 0 && <button type="button" className="linkbtn" disabled={!!busy} title="Put this truck's stops in order by hand (drag them) or optimize them, with curbside arrival" onClick={() => setRouting({ date: l.date, crewId: l.crew!.id })}>Route stops</button>}
               {l.crew && l.all.filter((r) => r.status === "open").length > 1 && <button type="button" className="linkbtn" disabled={!!busy} title="Order this truck's stops to keep the drive shortest, from the shop and back. Locked stops keep their place." onClick={() => optimize([l])}>Optimize</button>}
-              {l.all.some((r) => r.status === "open") && span === "day" && <button type="button" className="linkbtn" title="Rain or wind: move this truck's open work to another day or back to the waiting list" onClick={() => setRain({ who: l.crew?.id ?? "none" })}>Rain day</button>}
             </span>
           </div>
         </td>
@@ -616,7 +613,6 @@ export function DispatchBoard() {
         <span style={{ marginLeft: "auto" }} />
         {d && span === "day" && lanes.some((l) => l.crew && l.all.length > 0) && <button type="button" className="btn" disabled={!!busy} title="Put a truck's stops in order by hand (drag them) or optimize them, with curbside arrival" onClick={() => setRouting({ date: d.from, crewId: picked.find((r) => !r.waiting && r.crewId)?.crewId })}><Ico name="route" size={14} /> Route stops</button>}
         {d && lanes.some((l) => l.crew && l.all.filter((r) => r.status === "open").length > 1) && <button type="button" className="btn" disabled={!!busy} title="Order every truck's stops to keep the drive shortest, from the shop and back. Locked stops keep their place." onClick={() => optimize(lanes)}>{busy === "all" ? "Ordering…" : "Optimize routes"}</button>}
-        {d && span === "day" && all.some((r) => r.status === "open") && <button type="button" className="btn" onClick={() => setRain({ who: "all" })}>Rain or wind day…</button>}
         <button type="button" className="btn" onClick={() => d && exportRows(picked.length ? picked : shown, columns, ctx, d.from)} disabled={!shown.length}><Icon name="download" size={14} /> Export{picked.length ? ` ${picked.length}` : ""}</button>
       </div>
       {/* The filters, as on the plan's mock-up: the search, the chips in use, and "Filter" to add one. */}
@@ -727,7 +723,6 @@ export function DispatchBoard() {
       {edit && d && <EditWorkOrders board rows={picked} crews={crews} today={d.today} initial={edit} onClose={() => setEdit(null)} onDone={done} />}
       {dayChange && <DayChangeDialog crewId={dayChange.crewId} date={dayChange.date} onClose={() => setDayChange(null)} onSaved={(m) => { setDayChange(null); say(m); refresh(); }} />}
       {routing && d && <RouteStops lanes={routeLanes.filter((l) => l.date === routing.date)} crewId={routing.crewId} picked={[...selected]} routing={d.routing} curbsideDefault={d.curbside} day={d.day ?? NO_DAY_PLAN} starts={d.starts ?? []} onClose={() => setRouting(null)} onSaved={done} />}
-      {rain && d && <RainDay rows={all} crews={crews} date={d.from} who={rain.who} onClose={() => setRain(null)} onDone={done} />}
     </>
   );
 }
@@ -742,63 +737,5 @@ function ToLoad({ needs, date }: { needs: { products: { product: string; unit: s
         <Link href={`/chemical-tracking/load-sheet?date=${date}`}>Open the load sheet</Link>
       </div>
     </Popover>
-  );
-}
-
-/** Rain or wind day: a crew's, or the whole day's, open work goes to another day or back to the waiting list. */
-function RainDay({ rows, crews, date, who: first, onClose, onDone }: { rows: BoardRow[]; crews: Crew[]; date: string; who: string; onClose: () => void; onDone: (text: string) => void }) {
-  const [who, setWho] = useState(first);
-  const [to, setTo] = useState<"waitlist" | "next">("next");
-  const [reason, setReason] = useState<(typeof BACK_REASONS)[number]>("rain");
-  const [note, setNote] = useState("");
-  const [notify, setNotify] = useState(true);
-  const next = useApi<{ date: string }>(`/dispatch/next-working-day?after=${date}`);
-  const [toDate, setToDate] = useState("");
-  useEffect(() => { if (next.data && !toDate) setToDate(next.data.date); }, [next.data, toDate]);
-  const act = useAction();
-  const open = rows.filter((r) => r.date === date && r.status === "open" && (who === "all" || (who === "none" ? !r.crewId : r.crewId === who)));
-  const hear = (b: "text_ahead" | "email_ahead" | "call_ahead") => new Set(open.filter((r) => r.badges.includes(b)).map((r) => r.customer.id)).size;
-  const texts = hear("text_ahead"), emails = hear("email_ahead"), calls = hear("call_ahead");
-  // Tenants and other property contacts ticked for service notifications hear too (once per property).
-  const contacts = [...new Map(open.map((r) => [r.property.id, r.property.notifyContacts ?? 0])).values()].reduce((a, b) => a + b, 0);
-  return (
-    <div className="cal-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <form className="cal-modal card stack wl-edit" role="dialog" aria-modal="true" aria-label="Rain or wind day" onSubmit={(e) => {
-        e.preventDefault();
-        act.run(async () => {
-          const r = await dispatchApi.rain({ date, crewId: who, to, ...(to === "next" ? { toDate } : {}), reason, note, notify });
-          onDone(`${r.moved} work order${r.moved === 1 ? "" : "s"} moved ${r.to ? `to ${dayLabel(r.to)}` : "back to the waiting list"}.${notify ? ` ${toldParts(r).join(" ") || "Nobody asked to be told."}` : ""}`);
-        });
-      }}>
-        <div className="row" style={{ justifyContent: "space-between" }}><h2 style={{ margin: 0 }}>Rain or Wind Day</h2><button type="button" className="btn sm" onClick={onClose} aria-label="Close"><Icon name="close" size={14} /></button></div>
-        <p className="muted" style={{ margin: 0 }}>Moves the open work orders on {dayLabel(date, { weekday: "long", month: "long", day: "numeric" })} in one step. Ones already started, done or skipped stay where they are.</p>
-        <div className="formgrid">
-          <label>Whose work
-            <select value={who} onChange={(e) => setWho(e.target.value)}>
-              <option value="all">The whole day</option>
-              {crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              <option value="none">No truck yet</option>
-            </select>
-          </label>
-          <label>Where it goes
-            <select value={to} onChange={(e) => setTo(e.target.value as "waitlist" | "next")}>
-              <option value="next">To another day</option>
-              <option value="waitlist">Back to the waiting list</option>
-            </select>
-          </label>
-          {to === "next" && <label>The day<input type="date" required value={toDate} min={plusDays(date, 1)} onChange={(e) => setToDate(e.target.value)} />{next.data && toDate === next.data.date && <span className="muted wl-sub">The next working day.</span>}</label>}
-          <label>Why<select value={reason} onChange={(e) => setReason(e.target.value as (typeof BACK_REASONS)[number])}>{BACK_REASONS.map((r) => <option key={r} value={r}>{BACK_REASON_LABELS[r]}</option>)}</select></label>
-          <label>Note (optional)<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Gusts over 20 mph" /></label>
-        </div>
-        <label className="check"><input type="checkbox" checked={notify && texts + emails + calls + contacts > 0} disabled={!texts && !emails && !calls && !contacts} onChange={(e) => setNotify(e.target.checked)} /> Tell customers, the way each asked{texts || emails || calls || contacts ? ` (${[texts && `${texts} by text`, emails && `${emails} by email`, calls && `${calls} to call`, contacts && `${contacts} property contact${contacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")})` : " (none of them asked to be told)"}</label>
-        <p className="muted" style={{ margin: "-4px 0 0 24px", fontSize: 12 }} data-wording="">The words are your “{to === "next" ? "Moved for the weather" : "Back to the waiting list"}” email and text: <a href="/templates" target="_blank" rel="noopener">change them in Resources → Templates</a>.</p>
-        <p className="wl-adds" style={{ margin: 0 }}><strong>{open.length}</strong> work order{open.length === 1 ? "" : "s"} will move. Who does them stays the same; they come off their routes.</p>
-        <ErrorBox error={act.error} />
-        <div className="row">
-          <button className="btn primary" disabled={act.busy || !open.length || (to === "next" && !toDate)}>{act.busy ? "Moving…" : `Move ${open.length}`}</button>
-          <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        </div>
-      </form>
-    </div>
   );
 }
