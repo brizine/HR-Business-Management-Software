@@ -91,10 +91,10 @@ function EstHours({ r }: { r: WaitRow }) {
 
 export const STATUS_LABELS: Record<string, string> = { open: "Open", on_site: "On site", completed: "Done", skipped: "Skipped" };
 /** The dispatch board's own filters, offered there on top of the waiting list's. */
-export const BOARD_FILTER_KINDS: { key: string; label: string }[] = [{ key: "assigned", label: "Truck" }, { key: "status", label: "Status" }];
+export const BOARD_FILTER_KINDS: { key: string; label: string }[] = [{ key: "status", label: "Status" }];
 export const FILTER_KINDS: { key: string; label: string }[] = [
   { key: "service", label: "Service" }, { key: "tag", label: "Tag" }, { key: "mc", label: "Map Code" }, { key: "city", label: "City" }, { key: "zip", label: "ZIP" },
-  { key: "priority", label: "Priority" }, { key: "badge", label: "Badge" }, { key: "crew", label: "Assigned truck" }, { key: "near", label: "Within miles of a property" },
+  { key: "priority", label: "Priority" }, { key: "badge", label: "Badge" }, { key: "assigned", label: "Truck" }, { key: "near", label: "Within miles of a property" },
   { key: "due", label: "Due by on or before" }, { key: "eligible", label: "Eligible by" },
 ];
 
@@ -113,13 +113,13 @@ export function describeFilter(f: Filter, ctx: { services: Map<string, string>; 
     case "zip": return `ZIP: ${f.value}`;
     case "priority": return `Priority: ${PRIORITY_LABELS[f.value as Priority] ?? f.value}`;
     case "badge": return BADGE_LABELS[f.value as WaitBadge] ?? f.value;
-    case "crew": return f.value === "none" ? "No assigned truck" : `Assigned truck: ${ctx.crews.find((c) => c.id === f.value)?.name ?? "a removed truck"}`;
     case "near": { const [, , mi, ...label] = f.value.split(","); return `Within ${mi} mi of ${label.join(",")}`; }
     case "due": return `Due by ${shortDay(f.value)} or sooner`;
     case "eligible": return `Eligible by ${shortDay(f.value)}`;
     case "upcoming": return "Including ones not released yet";
     case "status": return `Status: ${STATUS_LABELS[f.value] ?? f.value}`;
-    case "assigned": return f.value === "none" ? "No truck yet" : `Truck: ${ctx.crews.find((c) => c.id === f.value)?.name ?? "a removed truck"}`;
+    // "crew" (Assigned truck) is no longer offered; a saved view that still has it filters by the work order's truck.
+    case "crew": case "assigned": return f.value === "none" ? "No truck yet" : `Truck: ${ctx.crews.find((c) => c.id === f.value)?.name ?? "a removed truck"}`;
     default: return `${f.key}: ${f.value}`;
   }
 }
@@ -140,7 +140,6 @@ function matches(r: WaitRow, f: Filter): boolean {
     case "zip": return (r.property.zip ?? "").startsWith(v);
     case "priority": return r.priority === f.value;
     case "badge": return r.badges.includes(f.value as WaitBadge);
-    case "crew": return f.value === "none" ? !r.preferredCrewId : r.preferredCrewId === f.value;
     case "near": {
       const [lat, lng, mi] = f.value.split(",").map(Number);
       return r.property.lat != null && r.property.lng != null && miles({ lat, lng }, { lat: r.property.lat, lng: r.property.lng }) <= mi;
@@ -148,7 +147,7 @@ function matches(r: WaitRow, f: Filter): boolean {
     case "due": return !!r.dueBy && r.dueBy <= f.value;
     case "eligible": return !r.eligible || r.eligible <= f.value;
     case "status": return r.status === f.value;
-    case "assigned": return f.value === "none" ? !r.crewId : r.crewId === f.value;
+    case "crew": case "assigned": return f.value === "none" ? !r.crewId : r.crewId === f.value;
     default: return true;
   }
 }
@@ -223,7 +222,6 @@ export function AddFilter({ rows, crews, tags, onAdd, kinds = FILTER_KINDS }: { 
     case "city": input = <select aria-label="City" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick a city</option>{opts.city.map((c) => <option key={c} value={c}>{c}</option>)}</select>; break;
     case "priority": input = <select aria-label="Priority" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick</option>{PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}</select>; break;
     case "badge": input = <select aria-label="Badge" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick a badge</option>{(Object.keys(BADGE_LABELS) as WaitBadge[]).map((b) => <option key={b} value={b}>{BADGE_LABELS[b]}</option>)}</select>; break;
-    case "crew": input = <select aria-label="Assigned truck" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick</option><option value="none">No assigned truck</option>{crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>; break;
     case "assigned": input = <select aria-label="Truck" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick</option><option value="none">No truck yet</option>{crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>; break;
     case "status": input = <select aria-label="Status" value={value} onChange={(e) => setValue(e.target.value)}><option value="">Pick</option>{Object.entries(STATUS_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>; break;
     case "near": input = (

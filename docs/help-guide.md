@@ -4155,8 +4155,10 @@ the list, then **Edit work orders** to schedule them.
   - **Priority** (low, normal or high) and an **appointment window** ("after 1 pm", or 9 am to 12 pm).
 - **Badges** (the **Badges** button explains each): **Callback** (a return visit at no charge), **Missed**, **Closing**, **Too early**, **Needs card**,
   **High priority**, **Dog** (from the property's pets), **Text ahead**, **Email ahead** and **Call ahead**.
-- **Filters** show as chips (✕ removes one): service, **tag**, **Map Code**, city, ZIP, priority, badge, preferred
-  crew (or none), **within X miles of a property**, due by and eligible by, plus the search box. Several of one kind
+- **Filters** show as chips (✕ removes one): service, **tag**, **Map Code**, city, ZIP, priority, badge, **Truck**
+  (the truck the work order is on, or **No truck yet**), **within X miles of a property**, due by and eligible by, plus
+  the search box. (A property's own assigned truck is a filter on the **Properties** list; its new work starts on that
+  truck, so on the waiting list **Truck** finds the same work.) Several of one kind
   match any of them (Round 3 or Round 4). They apply to the map and the list.
   - **Tag:** search the list and tick one or more tags (the number is how many on the list have it). It matches
     tags on the work order, the customer or the property.
@@ -4547,7 +4549,7 @@ list, then **Edit work orders** to move them.
 - **The day:** the arrows and the date box pick the day; **Week** shows seven days at once. **Today** always opens
   today on its own (one day, even from the week view). Clicking a day in the workload strip opens that day.
 - **Filters** show as chips (✕ removes one). They're the waiting list's (service, tag, Map Code, city, ZIP,
-  priority, badge and so on) plus **Truck / crew** and **Status**. They apply to the map and the list.
+  priority, badge, **Truck** and so on) plus **Status**. **Truck** is the truck each work order is on that day. They apply to the map and the list.
 - **The map:** each stop is a **numbered pin in its crew's color** (the number is its place in the route), each
   crew's route is drawn as a line, and the shop is marked. Click pins to select them, or use **Group Selection** (a box you drag on the map, then shape or move; see the
   waiting list's map above). **Full
