@@ -329,7 +329,7 @@ export const DAY_CHANGE_TEMPLATE_KEYS = {
 } as const;
 export type DayChange = keyof typeof DAY_CHANGE_TEMPLATE_KEYS;
 /**
- * The prebuilt messages Edit work orders offers for its Previsit notification when work is put on a day, in the
+ * The prebuilt messages Edit work orders offers for its Reschedule Notification when work is put on a day, in the
  * menu's order. "Moved for the weather" there says "because of the weather".
  */
 export const PREVISIT_MESSAGES = [
@@ -342,17 +342,17 @@ export const PREVISIT_MESSAGES = [
 ] as const satisfies readonly { key: DayChange; label: string }[];
 export type PrevisitMessage = (typeof PREVISIT_MESSAGES)[number]["key"];
 export const PREVISIT_MESSAGE_KEYS = PREVISIT_MESSAGES.map((m) => m.key) as [PrevisitMessage, ...PrevisitMessage[]];
-/** What "Moved for the weather" says is the reason when it's picked in Edit work orders (Rain day says rain, wind…). */
+/** What "Moved for the weather" says is the reason when it's picked in Edit work orders. */
 export const PREVISIT_WEATHER_REASON = "the weather";
 /** When each day-change message goes out, for the template editor. */
 export const DAY_CHANGE_SENT_WHEN: Record<DayChange, string> = {
-  scheduled: "Goes out when work is scheduled from the waiting list, or moved to another day in Edit work orders with Previsit notification ticked (it's the message picked unless you choose another). Each customer gets the text or the email, the way they asked.",
-  moved: "Goes out when Rain day moves a truck's work to another day with the box to tell customers ticked, or when it's the message picked for a Previsit notification in Edit work orders (there it says \"because of the weather\"). Each customer gets the text or the email, the way they asked.",
-  request: "One of the messages to pick for a Previsit notification when you move work to another day in Edit work orders: for a customer who asked for a different day. Each customer gets the text or the email, the way they asked.",
-  behind: "One of the messages to pick for a Previsit notification when you move work to another day in Edit work orders: when you're behind schedule. Each customer gets the text or the email, the way they asked.",
-  sooner: "One of the messages to pick for a Previsit notification when you move work to another day in Edit work orders: when you can come earlier than planned. Each customer gets the text or the email, the way they asked.",
-  timing: "One of the messages to pick for a Previsit notification when you move work to another day in Edit work orders: when the day moves so the treatment works best (weather, season, growth). Each customer gets the text or the email, the way they asked.",
-  put_off: "Goes out when work is sent back to the waiting list (Rain day, or Edit work orders → Waiting list), with the box to tell customers ticked. Each customer gets the text or the email, the way they asked.",
+  scheduled: "Goes out when work is scheduled from the waiting list, or moved to another day in Edit work orders with Reschedule Notification ticked (it's the message picked unless you choose another). Each customer gets the text or the email, the way they asked.",
+  moved: "Goes out when it's the message picked for a Reschedule Notification in Edit work orders (it says \"because of the weather\"). Each customer gets the text or the email, the way they asked.",
+  request: "One of the messages to pick for a Reschedule Notification when you move work to another day in Edit work orders: for a customer who asked for a different day. Each customer gets the text or the email, the way they asked.",
+  behind: "One of the messages to pick for a Reschedule Notification when you move work to another day in Edit work orders: when you're behind schedule. Each customer gets the text or the email, the way they asked.",
+  sooner: "One of the messages to pick for a Reschedule Notification when you move work to another day in Edit work orders: when you can come earlier than planned. Each customer gets the text or the email, the way they asked.",
+  timing: "One of the messages to pick for a Reschedule Notification when you move work to another day in Edit work orders: when the day moves so the treatment works best (weather, season, growth). Each customer gets the text or the email, the way they asked.",
+  put_off: "Goes out when work is sent back to the waiting list (Edit work orders → Waiting list), with the box to tell customers ticked. Each customer gets the text or the email, the way they asked.",
 };
 /** The change a Crewdesk template is for, from its key ("day_moved_text" → "moved"). */
 export const dayChangeOf = (key: string | null | undefined): DayChange | null =>
