@@ -366,7 +366,15 @@ if (ONLY.has("ledger")) {
             methodDetail: blank(p.Detail), status: p.Voided === "True" ? "void" : "completed", voidedAt: p.Voided === "True" ? new Date(p.Date) : null, refundedCents: p.Refunded === "True" ? Math.min(cents(a["Amount Applied"]), cents(p["Refund Amount"])) : 0, batchId });
           touched.add(invId); n++;
         }
-        if (cents(p.Unapplied) > 0) bump("unapplied payment cents", cents(p.Unapplied));
+        // Money paid but never applied to an invoice stays on the customer's account in SA; here it becomes an open
+        // credit, so their balance and the office's choices (apply, refund, write off) are the same as before.
+        if (cents(p.Unapplied) > 0 && p.Voided !== "True") {
+          const unapplied = cents(p.Unapplied);
+          if (!DRY) await tx.insert(customerCredits).values({ companyId, number: await nextCreditNumber(tx, companyId), customerId, amountCents: unapplied, reason: "Imported",
+            description: `Unapplied payment from Service Autopilot${blank(p.Detail) ? ` (${p.Detail})` : ""}`, note: `Paid ${p.Date}: ${(cents(p.Amount) / 100).toFixed(2)} received, ${(cents(p.Applied) / 100).toFixed(2)} applied to invoices${blank(p.Memo) ? `. ${p.Memo}` : ""}`,
+            issuedOn: p.Date, status: "open" });
+          bump("unapplied payments made credits"); bump("unapplied payment cents", unapplied);
+        }
         await link(tx, "payment", p["SA Payment ID"], batchId); bump("payments made"); bump("payment allocations", n);
       }
     });
@@ -433,6 +441,8 @@ if (ONLY.has("ledger")) {
     }
     report["open balance after import ($)"] = Math.round(open) / 100; report["open balance in SA ($)"] = saOpen / 100; report["settled by imported credit memos ($)"] = fromMemos / 100;
     report["settled by balance adjustments ($)"] = adjustmentCents / 100; report["invoices below SA balance"] = under;
+    const [{ openCredit }] = await db.select({ openCredit: sql<number>`coalesce(sum(${customerCredits.amountCents} - ${customerCredits.appliedCents}), 0)::int` }).from(customerCredits).where(and(eq(customerCredits.companyId, companyId), eq(customerCredits.status, "open")));
+    report["open customer credit after import ($)"] = openCredit / 100;
   }
   console.log("ledger:", JSON.stringify(report));
 }
