@@ -5908,6 +5908,12 @@ new tab (until Bigcapital is connected, the link opens Settings → Integrations
       with a blank label after it:** the paper size is the wrong way round (30 mm across, 50 mm long). **Extra blank
       labels:** the paper size is longer than one label; if it's right, press the printer's feed button once with the
       roll in so it finds the gap between labels.
+    - **Printed off centre, or the top of the QR cut off:** some printers start each label a little early or to one
+      side. Under the steps, **Position on the label** has **Move down** and **Move right** (in mm, half a millimetre at
+      a time; a minus number moves it up or left, up to 6 mm). Print one label, adjust, and print again. The labels on the
+      screen move to match, and the setting is kept on that computer. If a move would take the QR or words past the
+      edge of the label, they print a little smaller so nothing is cut off (the page says by how much). After loading a
+      different roll, print one to check it again; **Reset** puts it back to the middle.
     - Crewdesk leaves the paper size to the printer (a size set by the page made Chrome lock Layout on landscape, and
       the PM220 printed the label sideways across two labels). The label prints 29 mm tall and 1.5 mm in from each side,
       so a printer that can't print right to the edge (the PM220 prints 48 mm of the 50) still gets all of it on one
