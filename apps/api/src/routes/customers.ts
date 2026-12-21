@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { defaultDelivery, toE164, BULK_MAX, NO_CANCEL_EFFECTS, bringBackResultText, bringBackSchema, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
+import { propertyTypeForKind, defaultDelivery, toE164, BULK_MAX, NO_CANCEL_EFFECTS, bringBackResultText, bringBackSchema, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
 import { placeProperty } from "../lib/mapCodes";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, updatedCustom } from "../lib/customFields";
@@ -217,7 +217,8 @@ const routes: FastifyPluginAsync = async (app) => {
         const { tagIds: propTags, ...typed } = property;
         const p = { ...typed, ...propOwn.columns };
         const ptags = await checkTags(tx, companyId, propTags);
-        const [prop] = await tx.insert(properties).values({ ...p, mapCodeManual: !!p.mapCode, custom: propOwn.custom, tagIds: ptags, lawnSqFt: lawnTotal(p), companyId, createdById: sub }).returning();
+        // Their first property's type: as picked, else from the kind of customer (a business's starts Commercial).
+        const [prop] = await tx.insert(properties).values({ ...p, propertyType: p.propertyType ?? propertyTypeForKind(c.kind), mapCodeManual: !!p.mapCode, custom: propOwn.custom, tagIds: ptags, lawnSqFt: lawnTotal(p), companyId, createdById: sub }).returning();
         await recordTagChanges(tx, { companyId, before: [], after: ptags, propertyId: prop.id, source: "hand", byId: sub });
         await assignCustomer(tx, { companyId, propertyId: prop.id, customerId: c.id, role: "bill_to", startDate: today });
         firstProperty = prop.id;
@@ -236,7 +237,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const props = await db
       .select({
         assignmentId: propertyAssignments.id, role: propertyAssignments.role, startDate: propertyAssignments.startDate, endDate: propertyAssignments.endDate,
-        id: properties.id, name: properties.name, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip,
+        id: properties.id, name: properties.name, propertyType: properties.propertyType, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip,
         mapCode: properties.mapCode, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, custom: properties.custom, status: properties.status, tagIds: properties.tagIds, taxRate: properties.taxRate, cardExemptAt: properties.cardExemptAt, preferredCrewId: properties.preferredCrewId,
         lastService: sql<string | null>`(select max(v.date)::text from visits v where v.property_id = ${properties.id} and v.status = 'completed')`,
         nextService: sql<string | null>`(select min(v.date)::text from visits v where v.property_id = ${properties.id} and v.status in ('open', 'on_site') and v.date >= current_date)`,

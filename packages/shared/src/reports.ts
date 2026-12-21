@@ -42,7 +42,7 @@ export const REPORT_DEFS: Record<ReportName, ReportDef> = {
   customers: {
     title: "Customers", dated: true,
     about: "New customers and leads, cancellations and the ones who came back: by month, by source or by type.",
-    groups: [{ key: "month", label: "Month" }, { key: "source", label: "Source" }, { key: "type", label: "Type" }],
+    groups: [{ key: "month", label: "Month" }, { key: "source", label: "Source" }, { key: "type", label: "Customer type" }],
   },
   revenue: {
     title: "Revenue", dated: true,

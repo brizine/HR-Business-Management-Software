@@ -11,7 +11,16 @@ import { formatMoney } from "./money";
 
 export const CUSTOMER_KINDS = ["residential", "commercial", "hoa"] as const;
 export type CustomerKind = (typeof CUSTOMER_KINDS)[number];
-export const CUSTOMER_KIND_LABELS: Record<CustomerKind, string> = { residential: "Residential", commercial: "Commercial", hoa: "HOA" };
+/**
+ * What kind of client the customer is: a person, or a business or HOA named by its company (which then needs a
+ * company name, and goes to the books as a business). The property's own type (Residential, Commercial…) is the
+ * property's Property Type, not this.
+ */
+export const CUSTOMER_KIND_LABELS: Record<CustomerKind, string> = { residential: "Person", commercial: "Business", hoa: "HOA" };
+/** The property types a company starts with (Settings → Lists & Fields → Drop-down Lists → Property Types). */
+export const PROPERTY_TYPES = ["Residential", "Commercial", "HOA"] as const;
+/** A new property's type from the kind of customer it's added for (a business's property starts Commercial). */
+export const propertyTypeForKind = (kind: string | null | undefined) => (kind === "commercial" ? "Commercial" : kind === "hoa" ? "HOA" : "Residential");
 
 /**
  * Leads haven't bought yet; inactive customers are hidden from everyday lists but never deleted.
@@ -207,6 +216,8 @@ function checkCustomer(c: z.infer<typeof customerFields>, ctx: z.RefinementCtx) 
 const propertyFields = z.object({
   /** Optional label, e.g. "Rental on Elm" or "Clubhouse". */
   name: optText(120),
+  /** Residential, Commercial, HOA… from the company's Property Types list. */
+  propertyType: optText(80),
   street: z.string().trim().min(1, "Enter the street address").max(200),
   city: optText(100),
   state,

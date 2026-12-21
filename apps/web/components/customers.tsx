@@ -139,7 +139,7 @@ export function CustomerFields({ value, onChange, tags, showStatus }: { value: C
   return (
     <div className="stack">
       <div className="formgrid">
-        <label>Type
+        <label>Customer type
           <select value={value.kind} onChange={(e) => set({ kind: e.target.value })}>
             {CUSTOMER_KINDS.map((k) => <option key={k} value={k}>{CUSTOMER_KIND_LABELS[k]}</option>)}
           </select>
@@ -249,14 +249,14 @@ export function customerBody(v: CustomerFormValue) {
 }
 
 export interface PropertyFormValue {
-  name: string; street: string; city: string; state: string; zip: string; mapCode: string; frontSqFt: string; backSqFt: string; otherSqFt: string; lawnSqFt: string;
+  name: string; propertyType: string; street: string; city: string; state: string; zip: string; mapCode: string; frontSqFt: string; backSqFt: string; otherSqFt: string; lawnSqFt: string;
   measurementId: string | null; measurementName: string; gateCode: string; pets: string; accessNotes: string; notes: string; tagIds: string[];
   lat: number | null; lng: number | null; custom: CustomValues; newRecord: boolean; taxRate: string;
 }
 
 export function propertyFormValue(p?: any): PropertyFormValue {
   return {
-    name: blank(p?.name), street: blank(p?.street), city: blank(p?.city), state: p?.state ?? "OK", zip: blank(p?.zip), mapCode: blank(p?.mapCode),
+    name: blank(p?.name), propertyType: blank(p?.propertyType), street: blank(p?.street), city: blank(p?.city), state: p?.state ?? "OK", zip: blank(p?.zip), mapCode: blank(p?.mapCode),
     frontSqFt: blank(p?.frontSqFt != null ? Math.round(p.frontSqFt) : ""), backSqFt: blank(p?.backSqFt != null ? Math.round(p.backSqFt) : ""),
     otherSqFt: blank(p?.otherSqFt != null ? Math.round(p.otherSqFt) : ""), lawnSqFt: blank(p?.lawnSqFt != null ? Math.round(p.lawnSqFt) : ""),
     measurementId: p?.measurementId ?? null, measurementName: p?.measurement?.name ?? "", gateCode: blank(p?.gateCode), pets: blank(p?.pets),
@@ -272,7 +272,7 @@ export function propertyBody(v: PropertyFormValue) {
     measurementId: v.measurementId, lat: v.lat, lng: v.lng, custom: v.custom, taxRate: v.taxRate.trim() === "" ? null : Number(v.taxRate),
   };
   // Sent even when blank: an emptied box clears the field (a new property just starts without it).
-  for (const k of ["name", "city", "zip", "mapCode", "gateCode", "pets", "accessNotes", "notes"] as const) out[k] = v[k].trim();
+  for (const k of ["name", "propertyType", "city", "zip", "mapCode", "gateCode", "pets", "accessNotes", "notes"] as const) out[k] = v[k].trim();
   return out;
 }
 
@@ -330,6 +330,24 @@ function PropertyFieldInputs({ value, onChange }: { value: PropertyFormValue; on
   );
 }
 
+/**
+ * The property's Property Type, from the company's list (Settings → Lists & Fields → Drop-down Lists). A type taken
+ * off the list stays choosable for the property that has it. On a new property, blank lets Crewdesk pick: Commercial
+ * for a business's, HOA for an HOA's, else Residential.
+ */
+export function PropertyTypeSelect({ value, onChange, newRecord, id, label = "Property type" }: { value: string; onChange: (v: string) => void; newRecord?: boolean; id?: string; label?: string | null }) {
+  const types = useMenus().propertyTypes;
+  const extra = value && !types.includes(value) ? value : null;
+  const select = (
+    <select id={id} aria-label={label ?? "Property type"} value={value} onChange={(e) => onChange(e.target.value)} data-property-type-select>
+      <option value="">{newRecord ? "From the customer (Residential unless a business or HOA)" : "—"}</option>
+      {types.map((t) => <option key={t} value={t}>{t}</option>)}
+      {extra && <option value={extra}>{extra} (not on the list)</option>}
+    </select>
+  );
+  return label ? <label>{label}{select}</label> : select;
+}
+
 /** Address, the property's image (a saved Property Measure, which fills in the sizes), its details and tags. */
 export function PropertyFields({ value, onChange, tags }: { value: PropertyFormValue; onChange: (v: PropertyFormValue) => void; tags: Tag[] }) {
   const set = (patch: Partial<PropertyFormValue>) => onChange({ ...value, ...patch });
@@ -345,6 +363,7 @@ export function PropertyFields({ value, onChange, tags }: { value: PropertyFormV
         {text("state", "State", { maxLength: 2 })}
         {text("zip", "ZIP", { inputMode: "numeric" })}
         {text("name", "Label (optional)", { placeholder: "Rental A, Clubhouse…" })}
+        <PropertyTypeSelect value={value.propertyType} onChange={(propertyType) => set({ propertyType })} newRecord={value.newRecord} />
         {text("taxRate", "Sales tax rate here (%)", { inputMode: "decimal", placeholder: "Blank: the customer's, else the company's" })}
       </div>
       <MeasurementPicker value={value} onPick={(m) => {

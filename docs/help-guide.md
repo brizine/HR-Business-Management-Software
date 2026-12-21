@@ -530,9 +530,10 @@ The parts:
   - **Drop-down Lists:** the **Reasons for going inactive** (admins in Customers & billing), the **To-do Categories**
     (To-dos managers: add, rename, which renames it on every to-do, and remove, which leaves its to-dos with no
     category) and, for the owner, every drop-down menu with choices you can change: lists you keep (job titles,
-    departments, contact types, **How They Heard About Us**, document categories, asset types, spray mix measurements)
+    departments, contact types, **How They Heard About Us**, **Property Types**, document categories, asset types, spray mix measurements)
     and the wording of the fixed choices (role, employee status, pay type and the rest). Renaming a choice in a list
-    you keep changes it everywhere it's used (renaming a source changes it on every customer who has it). The layout
+    you keep changes it everywhere it's used (renaming a source changes it on every customer who has it; renaming a
+    property type changes it on every property that has it). The layout
     editor's **Edit drop-down menus** still shows just the page you're on.
   - **Tags** (admins in Customers & billing): the one tag list for customers, properties and work orders.
   - **Map Codes** (Customers & billing managers): your service area, drawn as outlines (see **Map Codes**).
@@ -930,7 +931,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     kept in their conversation in the Email inbox (see *Email Replies from Customers*). The **Unsubscribed from emails** filter and **Unsubscribed** column find them.
   - The address in the browser keeps the tab, search, filters, sort and page, so **Back**, refreshing and sharing
     the link all bring the same list up.
-- **Add customer:** Residential, Commercial or HOA (commercial and HOA accounts are listed by company name),
+- **Add customer:** the **Customer type**: Person, Business or HOA (business and HOA accounts are listed by company name;
+  this is about who the customer is, not the property: each property has its own **Property Type**, see Property Info),
   contact details, billing address, how invoices are sent (email, paper, text; any of them), how they heard
   about you, tags, notes and **Other contacts** (a spouse, property manager or accounts payable, each with a
   **Cell phone**, an **Other phone** and an **Email**; tick **Copy on invoices** for anyone who should get a copy,
@@ -965,7 +967,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       Payments). Under it: **Add payment** opens the Add Payment box (see **Payments** under Invoices), **Add
       credit** opens the credit form at the top of the page (see **Credits** under Invoices), and **Show revenue
       projection** shows what scheduled work brings in today, this week, this month or this year.
-    - **Customer Info** (it used to be called Main Info): type, name, **Cell Phone**, **Other Phone**, email, **Bill to email** (where
+    - **Customer Info** (it used to be called Main Info): **Customer type** (Person, Business or HOA), name, **Cell Phone**, **Other Phone**, email, **Bill to email** (where
       their invoices, receipts, refunds, late fee notices and prepayment emails go, such as an accounts payable
       address; blank shows "Same as email" and they go to their email. Estimates and other messages still go to their
       email. A property can have its own, in its Property Info box), billing address, tags and
@@ -1132,8 +1134,11 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
 - **The Property Info box:** everything about the property in one box, each piece its own item, and the one place
   to change any of it (there's no separate Edit at the top of the page). It starts with the **Service Address** and
   the **Label** (an optional name, such as "Rental A" or "Clubhouse", shown under the address at the top of the
-  page), then the **Type** (Residential, Commercial or HOA: the bill-to customer's, with a link to change it on
-  their page; it also shows under the address), and has the **Tags** and the **Sales Tax Rate** (blank: the
+  page), then the **Property Type** (a drop-down list you keep: Residential, Commercial and HOA to start, under
+  Settings → Lists & Fields → Drop-down Lists → **Property Types**; it also shows under the address and in the
+  **Type** column of the customer's Properties list). The type is the property's own, not the customer's: a person
+  can own a rent house or a commercial lot. A new property starts as Commercial when its bill-to is a business,
+  HOA when it's an HOA, and Residential otherwise; change it here. It has the **Tags** and the **Sales Tax Rate** (blank: the
   customer's, else the company's). Every item is
   a cell of the same size with its title above its value, so they sit side by side across the box; only long
   **Access Notes** or **Notes** (more than about 60 letters, or more than one line), an open **Pin Location** or

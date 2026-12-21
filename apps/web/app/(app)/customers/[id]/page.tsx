@@ -120,7 +120,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   return (
     <>
       <PageHead title={c.name} back="/customers"
-        sub={<>#{c.number} · {CUSTOMER_KIND_LABELS[c.kind as CustomerKind]} · <Badge value={c.status} text={statusWord(c.status)} />{c.sample && <> · <span className="tag tag-gray">Sample</span></>}</>}>
+        sub={<>#{c.number}{c.kind !== "residential" && <> · {CUSTOMER_KIND_LABELS[c.kind as CustomerKind]}</>} · <Badge value={c.status} text={statusWord(c.status)} />{c.sample && <> · <span className="tag tag-gray">Sample</span></>}</>}>
         {/* The envelope writes to any address on their file (the email box offers them all). */}
         <ReachButtons name={c.name} phone={c.phone || c.altPhone} email={c.email || c.billingEmail || c.contacts?.find((k: any) => k.email)?.email}
           onText={() => { if (texting.data?.connected) { setTab("communication"); setTextFocus((n) => n + 1); } else setPanel("text"); }}
@@ -286,11 +286,12 @@ function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any
   return (
     <div className="tablewrap">
       <table>
-        <thead><tr><th>Address</th><th>Role</th><th>Lawn</th><th>Last serviced</th><th>Next service</th><th>Tags</th><th>{past ? "Dates" : "Status"}</th></tr></thead>
+        <thead><tr><th>Address</th><th>Type</th><th>Role</th><th>Lawn</th><th>Last serviced</th><th>Next service</th><th>Tags</th><th>{past ? "Dates" : "Status"}</th></tr></thead>
         <tbody>{rows.map((p) => (
           <tr key={p.assignmentId}>
             <td><Link href={`/properties/${p.id}`}><strong>{p.street}</strong></Link>{p.name && <div className="muted">{p.name}</div>}<div className="muted">{[p.city, p.zip].filter(Boolean).join(" ")}</div>
               {p.needsCard && !past && <div><span className="badge warn" data-tip={`${p.needsCard}. Its work can't be scheduled until one is added, or the requirement is turned off for it.`}>Needs card on file</span></div>}</td>
+            <td data-prop-type>{p.propertyType || "—"}</td>
             <td>{p.both ? "Bill-to and resident" : PROPERTY_ROLE_LABELS[p.role as PropertyRole]}</td>
             <td className="nowrap">{p.lawnSqFt ? `${Math.round(p.lawnSqFt).toLocaleString()} sq ft` : "—"}{p.mapCode ? <div className="muted">MC {p.mapCode}</div> : autoCodes && !past && p.status !== "cancelled" ? <div><span className="badge warn" title="Outside every map code's outline, or not on the map yet. Open the property to see which.">No MC</span></div> : null}</td>
             <td className="nowrap">{p.lastService ? fmtDate(p.lastService) : "—"}</td>
@@ -392,8 +393,9 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside, edi
       <div className="info-split">
       <div className="info-main">
       <div className="grid prop-items cinfo-items">
-        {item("Type", CUSTOMER_KIND_LABELS[c.kind as CustomerKind] ?? c.kind, editing && (
-          <select aria-label="Type" value={editing.kind} onChange={(e) => set({ kind: e.target.value })}>
+        {/* What kind of client they are (a person, a business or an HOA); a property's own type is its Property Type. */}
+        {item("Customer type", CUSTOMER_KIND_LABELS[c.kind as CustomerKind] ?? c.kind, editing && (
+          <select aria-label="Customer type" value={editing.kind} onChange={(e) => set({ kind: e.target.value })}>
             {CUSTOMER_KINDS.map((k) => <option key={k} value={k}>{CUSTOMER_KIND_LABELS[k]}</option>)}
           </select>
         ))}

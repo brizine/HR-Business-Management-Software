@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { lawnTotal, type TagColor } from "@crewdesk/shared";
+import { lawnTotal, propertyTypeForKind, type TagColor } from "@crewdesk/shared";
 import { crmTags, customerContacts, customers, properties } from "../db/schema";
 import { assignCustomer, nextCustomerNumber, recordTagChanges, type Tx } from "./crm";
 
@@ -131,7 +131,7 @@ export async function addSamples(tx: Tx, companyId: string, byId: string, today:
     if (contacts?.length) await tx.insert(customerContacts).values(contacts.map((k, i) => ({ ...k, companyId, customerId: row.id, sortOrder: i })));
     for (const p of props ?? []) {
       const { residentKey, tags: ptags, ...pv } = p;
-      const [prop] = await tx.insert(properties).values({ ...pv, lawnSqFt: lawnTotal(pv), companyId, sample: true, tagIds: tagged(ptags), createdById: byId }).returning();
+      const [prop] = await tx.insert(properties).values({ ...pv, propertyType: propertyTypeForKind(row.kind), lawnSqFt: lawnTotal(pv), companyId, sample: true, tagIds: tagged(ptags), createdById: byId }).returning();
       await recordTagChanges(tx, { companyId, before: [], after: prop.tagIds, propertyId: prop.id, source: "sample", byId });
       await assignCustomer(tx, { companyId, propertyId: prop.id, customerId: row.id, role: "bill_to", startDate: today });
       if (residentKey) {
