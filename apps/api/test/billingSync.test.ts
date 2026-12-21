@@ -21,6 +21,8 @@ let nextId = 500;
 const items: { id: number; name: string }[] = [{ id: 99, name: "Core aeration" }];
 const ACCOUNTS: { id: number; code: string; name: string; account_type: string; active: boolean }[] = [["1020", 1002], ["1030", 1034], ["4000", 1026], ["4100", 1047], ["4200", 1048], ["4950", 1028], ["20006", 1090]]
   .map(([code, id]) => ({ id: id as number, code: code as string, name: `Acct ${code}`, account_type: "income", active: true }));
+// Accounts Receivable (Bigcapital's own, coded 1200 in these books): where refunds go back to what the customer owes.
+ACCOUNTS.push({ id: 1006, code: "1200", name: "Accounts Receivable", account_type: "accounts-receivable", active: true });
 const applied: { id: number; creditNoteId: number; invoiceId: number; amount: number }[] = [];
 let server: Server;
 let baseUrl = "";
@@ -289,17 +291,23 @@ describe("Bigcapital billing sync", () => {
     // Its own entries first, then the payment for what was kept.
     expect(sent.map((c) => `${c.method} ${c.path.split("/")[1]}`)).toEqual(["POST manual-journals", "POST manual-journals", "DELETE payments-received", "POST payments-received"]);
     const [out, came, , kept] = sent;
-    // The refund, on the day it was paid back: out of Undeposited Funds, and out of the invoice's income accounts in proportion ($60 : $20).
+    // The refund, on the day it was paid back: out of Undeposited Funds, and back onto Accounts Receivable for the
+    // customer (the invoice is owed again, as in Crewdesk). Income isn't touched: the invoice was the income.
     expect(out.body).toMatchObject({ date: "2026-03-20", publish: true });
     expect(out.body.description).toContain("Refund paid back to the customer: $30.00 of the $80.00 check 2207 payment on invoice");
     expect(out.body.description).toContain("Paid back: Check 3105 · Missed the back yard");
-    expect(line(out, 1002)).toMatchObject({ credit: 30 });
-    expect([line(out, 1026).debit, line(out, 1048).debit]).toEqual([22.5, 7.5]);
-    expect(out.body.entries.filter((e: any) => e.contactId)).toHaveLength(1);
-    // The payment's own day: a payment for the $50 kept, and an entry for the $30 that was later paid back. Together, the $80 that came in.
+    expect(out.body.entries).toEqual([
+      expect.objectContaining({ accountId: 1006, debit: 30, contactId: expect.any(Number) }),
+      expect.objectContaining({ accountId: 1002, credit: 30 }),
+    ]);
+    // The payment's own day: a payment for the $50 kept, and an entry for the $30 that was later paid back, off
+    // Accounts Receivable. Together, the $80 that came in.
     expect(came.body).toMatchObject({ date: "2026-03-14" });
-    expect(line(came, 1002)).toMatchObject({ debit: 30 });
-    expect([line(came, 1026).credit, line(came, 1048).credit]).toEqual([22.5, 7.5]);
+    expect(came.body.entries).toEqual([
+      expect.objectContaining({ accountId: 1002, debit: 30 }),
+      expect.objectContaining({ accountId: 1006, credit: 30, contactId: expect.any(Number) }),
+    ]);
+    expect(sent.some((c) => c.body?.entries?.some((e: any) => [1026, 1048].includes(e.accountId)))).toBe(false);
     expect(kept.body).toMatchObject({ depositAccountId: 1002, referenceNo: "Check 2207", paymentDate: "2026-03-14", entries: [{ paymentAmount: 50 }] });
     expect((await call("GET", `/invoices/${id}`, "owner")).body.sync.payments[p.body.payment.id]).toMatchObject({ status: "posted" });
     // Asked again with nothing changed: nothing more goes.
@@ -350,13 +358,13 @@ describe("Bigcapital billing sync", () => {
     await syncPayment(companyId, card.id);
     expect(steps(before)).toEqual(["POST manual-journals", "POST manual-journals", "DELETE payments-received", "POST payments-received"]);
     let [out, came, , kept] = toBooks(before);
-    // On the 19th: out of Card Processor Clearing and out of the invoice's income.
+    // On the 19th: out of Card Processor Clearing and back onto Accounts Receivable.
     expect(out.body).toMatchObject({ date: "2026-03-19", reference: `Invoice ${inv.number} refund` });
     expect(out.body.description).toContain(`Refund to Visa ·· 4242 through Stripe (made in Stripe's dashboard): $30.00 of the $90.00 Visa ·· 4242 payment on invoice ${inv.number}`);
-    expect([line(out, 1034).credit, line(out, 1026).debit]).toEqual([30, 30]);
+    expect([line(out, 1034).credit, line(out, 1006).debit]).toEqual([30, 30]);
     // On the payment's own day: $60 kept and $30 later refunded, the $90 that came in.
     expect(came.body).toMatchObject({ date: "2026-03-13" });
-    expect([line(came, 1034).debit, line(came, 1026).credit]).toEqual([30, 30]);
+    expect([line(came, 1034).debit, line(came, 1006).credit]).toEqual([30, 30]);
     expect(kept.body).toMatchObject({ depositAccountId: 1034, paymentDate: "2026-03-13", entries: [{ paymentAmount: 60 }] });
 
     // Stripe says it was $20 after all: posted again for $20.
@@ -387,6 +395,30 @@ describe("Bigcapital billing sync", () => {
     const mine = toBooks(before).filter((c) => c.method === "POST" && c.path.startsWith("/manual-journals") && String(c.body.reference).startsWith(`Invoice ${inv.number} `));
     expect(mine.map((c) => [c.body.date, line(c, 1034).credit ?? line(c, 1034).debit])).toEqual([["2026-03-21", 45], ["2026-03-13", 45]]);
     expect(last("POST", "/payments-received")!.body.entries).toMatchObject([{ paymentAmount: 45 }]);
+  });
+
+  it("a refund posted through income (before refunds went through Accounts Receivable) is redone by the scheduled check", async () => {
+    const id = await sentInvoice(ID.rita, [{ description: "Round 5", quantity: 1, unitPriceCents: 5000, incomeAccountCode: "4000" }]);
+    const p = await call("POST", `/invoices/${id}/payments`, "owner", { amountCents: 5000, method: "cash", receivedOn: "2026-03-16" });
+    expect((await call("POST", `/invoices/${id}/payments/${p.body.payment.id}/refund`, "owner", { amountCents: 1000, paidBack: "Cash", paidBackOn: "2026-03-18" })).status).toBe(200);
+    await flushBillingSync();
+    // Pretend its two entries were posted the earlier way.
+    await pool.query("update payment_refunds set bigcapital_to_receivable = false, created_at = now() - interval '1 hour' where payment_id = $1", [p.body.payment.id]);
+    const before = calls.length;
+    await retryBillingSyncs();
+    const steps = calls.slice(before).filter((c) => c.method !== "GET" && (c.path.startsWith("/manual-journals") || c.path.startsWith("/payments-received")));
+    // Both entries out and in again through Accounts Receivable, on their own days; the payment for what was kept stays.
+    expect(steps.map((c) => `${c.method} ${c.path.split("/")[1]}`)).toEqual(["DELETE manual-journals", "DELETE manual-journals", "POST manual-journals", "POST manual-journals"]);
+    const [out, came] = steps.slice(2).map((c) => c.body);
+    expect(out).toMatchObject({ date: "2026-03-18" });
+    expect(out.entries[0]).toMatchObject({ accountId: 1006, debit: 10, contactId: expect.any(Number) });
+    expect(came).toMatchObject({ date: "2026-03-16" });
+    expect(came.entries[1]).toMatchObject({ accountId: 1006, credit: 10, contactId: expect.any(Number) });
+    expect((await pool.query("select bigcapital_to_receivable as ar from payment_refunds where payment_id = $1", [p.body.payment.id])).rows).toEqual([{ ar: true }]);
+    // Done: the next check leaves it alone.
+    const n = calls.length;
+    await retryBillingSyncs();
+    expect(calls.slice(n).filter((c) => c.method !== "GET" && c.path.startsWith("/manual-journals"))).toEqual([]);
   });
 
   it("sample customers never reach the real books (outside the test company)", async () => {

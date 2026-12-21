@@ -2549,6 +2549,28 @@ export const invoicePayments = pgTable(
   ],
 );
 
+/**
+ * Which Crewdesk row a record from another system became (the Service Autopilot migration: customers, properties,
+ * packages, invoices, payments, credits). `source` names the system, `kind` the sort of record, `externalId` its id
+ * there. An import that runs again finds its earlier work here instead of making it twice.
+ */
+export const importLinks = pgTable(
+  "import_links",
+  {
+    id: id(),
+    companyId: companyId(),
+    source: text("source").notNull(),
+    kind: text("kind").notNull(),
+    externalId: text("external_id").notNull(),
+    localId: uuid("local_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("import_links_external_idx").on(t.companyId, t.source, t.kind, t.externalId),
+    index("import_links_local_idx").on(t.localId),
+  ],
+);
+
 /** Which Bigcapital record a Crewdesk thing became, where the thing has no column of its own (e.g. price-list items). */
 export const bigcapitalLinks = pgTable(
   "bigcapital_links",
@@ -2760,6 +2782,8 @@ export const paymentRefunds = pgTable(
     bigcapitalInJournalId: text("bigcapital_in_journal_id"),
     /** The amount those two entries were made for (empty: its amount, for ones made before this was kept). */
     bigcapitalJournalCents: integer("bigcapital_journal_cents"),
+    /** Its entries go through Accounts Receivable (anything posted before Dec 21, 2026 went through income and is redone). */
+    bigcapitalToReceivable: boolean("bigcapital_to_receivable").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [index("payment_refunds_payment_idx").on(t.paymentId), uniqueIndex("payment_refunds_stripe_idx").on(t.stripeRefundId, t.paymentId)],
