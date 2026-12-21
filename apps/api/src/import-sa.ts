@@ -113,7 +113,10 @@ for (const d of decisionRows) {
   if (action === "merge" && d.a && d.b) mergeInto.set(d.b.trim(), d.a.trim());
   else if (action === "split" && d.a && d.b) splitOut.set(d.b.trim(), `${d.a.trim()}:${d.b.trim().slice(0, 8)}`);
 }
-if ((mergeInto.size || splitOut.size) && [...links.keys()].some((k) => k.startsWith("invoice:"))) {
+// Decisions that already shaped this company (every split-off customer exists, no merged-away key has a customer of its
+// own) are fine to keep passing on later runs; new or changed ones after the ledger is in would strand its invoices.
+const decisionsApplied = [...splitOut.values()].every((k) => links.has(`customer:${k}`)) && [...mergeInto.keys()].every((k) => !links.has(`customer:${k}`));
+if ((mergeInto.size || splitOut.size) && !decisionsApplied && [...links.keys()].some((k) => k.startsWith("invoice:"))) {
   console.error("Review decisions (merge/split) can only be applied before the ledger is imported: the invoices, payments and credits already in Crewdesk would not follow the customers. Start from a clean company, or drop the decisions file.");
   process.exit(1);
 }
