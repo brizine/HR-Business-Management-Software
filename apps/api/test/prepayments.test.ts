@@ -1,4 +1,4 @@
-/** Prepayments: taking them (with a discount), paying invoices from them, voiding a use, taking back the discount, refunding the rest, and the Bigcapital entries (income when received). */
+/** Prepayments: taking them (with a discount), paying invoices from them, voiding a use, taking back the discount, refunding the rest, and the Bigcapital entries (held in 2400 until invoiced). */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { FastifyInstance } from "fastify";
@@ -111,10 +111,10 @@ describe("Prepayments", () => {
     await flushBillingSync();
     const journal = calls.find((c) => c.method === "POST" && c.path === "/manual-journals")!;
     expect(journal.body.reference).toBe("Prepayment PP-1");
-    // Income when received: Undeposited Funds → 4000 Lawn Treatment Programs (nothing to 2400).
+    // Held until the work is done: Undeposited Funds → 2400 Customer Prepayments (no income yet).
     expect(journal.body.entries).toEqual([
       expect.objectContaining({ accountId: 1002, debit: 475 }),
-      expect.objectContaining({ accountId: 1026, credit: 475, contactId: expect.any(Number) }),
+      expect.objectContaining({ accountId: 1029, credit: 475, contactId: expect.any(Number) }),
     ]);
     ID.pp1 = r.body.id;
   });
@@ -127,14 +127,25 @@ describe("Prepayments", () => {
     expect(a.payments[0]).toMatchObject({ method: "prepaid", amountCents: 9500, prepaymentNumber: 1 });
     expect(a.credits[0]).toMatchObject({ amountCents: 500, reason: "prepay_discount" });
     expect(await pp(ID.pp1)).toMatchObject({ appliedCents: 9500, appliedDiscountCents: 500, cashLeftCents: 38000, discountLeftCents: 2000 });
-    // In Bigcapital: it already counted as income when received, so the invoice is closed by a credit note on
-    // 4000 (no payment, so no second income on cash basis); the discount is a credit note in 4900.
+    // In Bigcapital: the invoice is the income (in its own month). It's closed by a payment into 1045 Crewdesk
+    // Clearing (made the first time it's needed), and a journal moves the same $95 out of 2400 into 1045, so 1045
+    // nets to zero. The discount is a credit note in 4900.
     await flushBillingSync();
+    const made = calls.find((c) => c.method === "POST" && c.path === "/accounts")!;
+    expect(made.body).toMatchObject({ code: "1045", name: "Crewdesk Clearing", accountType: "other-current-asset" });
+    const clearingId = ACCOUNTS.find((a) => a.code === "1045")!.id;
+    const pay = calls.filter((c) => c.method === "POST" && c.path === "/payments-received").map((c) => c.body);
+    expect(pay).toEqual([expect.objectContaining({ depositAccountId: clearingId, referenceNo: "Prepayment PP-1", amount: 95, entries: [expect.objectContaining({ paymentAmount: 95 })] })]);
+    const out = calls.filter((c) => c.method === "POST" && c.path === "/manual-journals").map((c) => c.body);
+    expect(out).toHaveLength(1);
+    expect(out[0].entries).toEqual([
+      expect.objectContaining({ accountId: 1029, debit: 95, contactId: expect.any(Number) }),
+      expect.objectContaining({ accountId: clearingId, credit: 95 }),
+    ]);
     const notes = calls.filter((c) => c.method === "POST" && c.path === "/credit-notes").map((c) => c.body);
-    expect(notes.find((n) => n.entries[0].rate === 95)).toMatchObject({ referenceNo: "Prepayment PP-1", entries: [{ rate: 95, sellAccountId: 1026 }] });
-    expect(notes.find((n) => n.entries[0].rate === 5)!.entries[0]).toMatchObject({ sellAccountId: 1031 });
-    expect(calls.filter((c) => c.method === "POST" && /apply-invoices$/.test(c.path))).toHaveLength(2);
-    expect(calls.some((c) => c.path.startsWith("/payments-received") || (c.method === "POST" && c.path === "/accounts"))).toBe(false);
+    expect(notes).toHaveLength(1);
+    expect(notes[0].entries[0]).toMatchObject({ rate: 5, sellAccountId: 1031 });
+    expect(calls.filter((c) => c.method === "POST" && /apply-invoices$/.test(c.path))).toHaveLength(1);
     // A bigger invoice takes the rest: $380 cash + $20 discount; $50 still owed.
     ID.i450 = await sentInvoice(45000);
     expect(await inv(ID.i450)).toMatchObject({ status: "partial", paidCents: 38000, creditedCents: 2000, balanceCents: 5000 });
@@ -149,8 +160,9 @@ describe("Prepayments", () => {
     expect(await pp(ID.pp1)).toMatchObject({ cashLeftCents: 9500, discountLeftCents: 500 });
     await flushBillingSync();
     const deletes = calls.filter((c) => c.method === "DELETE").map((c) => c.path.replace(/\d+/g, "#"));
-    expect(deletes).toEqual(expect.arrayContaining(["/credit-notes/applied-invoices/#", "/credit-notes/#"]));
-    expect(deletes.filter((d) => d === "/credit-notes/#")).toHaveLength(2); // the prepaid credit note and the discount's
+    // The payment into 1045 and its journal out of 2400 (the money is back in 2400), and the discount's credit note.
+    expect(deletes).toEqual(expect.arrayContaining(["/payments-received/#", "/manual-journals/#", "/credit-notes/applied-invoices/#", "/credit-notes/#"]));
+    expect(deletes.filter((d) => d === "/credit-notes/#")).toHaveLength(1);
   });
 
   it("the customer cancels: the discount is taken back (paid from the prepayment at full price), and the rest refunded", async () => {
@@ -173,7 +185,7 @@ describe("Prepayments", () => {
       .toEqual([{ about_type: null, about_label: expect.stringMatching(/^Prepayment PP-\d+$/), by_id: null }]);
     await flushBillingSync();
     const back = calls.find((c) => c.method === "POST" && c.path === "/manual-journals")!;
-    expect(back.body.entries).toEqual([expect.objectContaining({ accountId: 1026, debit: 25 }), expect.objectContaining({ accountId: 1002, credit: 25 })]);
+    expect(back.body.entries).toEqual([expect.objectContaining({ accountId: 1029, debit: 25, contactId: expect.any(Number) }), expect.objectContaining({ accountId: 1002, credit: 25 })]);
     // Invoice 100 still owes: nothing is left to pay it.
     expect(await inv(ID.i100)).toMatchObject({ balanceCents: 10000 });
   });
@@ -194,7 +206,7 @@ describe("Prepayments", () => {
     let js = journals();
     expect(js.map((c) => c.method)).toEqual(["POST"]);
     expect(js[0].body).toMatchObject({ date: day(-3), reference: `Prepayment PP-${r.body.number} refund`, description: `Prepayment PP-${r.body.number}: $60.00 refunded paid back by the office: Check 4410` });
-    expect(js[0].body.entries).toEqual([expect.objectContaining({ accountId: 1026, debit: 60 }), expect.objectContaining({ accountId: 1002, credit: 60 })]);
+    expect(js[0].body.entries).toEqual([expect.objectContaining({ accountId: 1029, debit: 60 }), expect.objectContaining({ accountId: 1002, credit: 60 })]);
     expect((await pool.query("select amount_cents, status, refunded_on::text as on, reference, stripe_refund_id, bigcapital_journal_id is not null as posted from prepayment_refunds where prepayment_id = $1", [r.body.id])).rows)
       .toEqual([{ amount_cents: 6000, status: "succeeded", on: day(-3), reference: "Check 4410", stripe_refund_id: null, posted: true }]);
 
@@ -243,7 +255,7 @@ describe("Prepayments", () => {
     expect(await inv(c)).toMatchObject({ paidCents: 2000, status: "paid" });
   });
 
-  it("counts as income in each covered service's own account; an entered amount where it's told", async () => {
+  it("is held in 2400 whatever it covers (the income comes with the invoices); it keeps which accounts it was for", async () => {
     const pest = (await call("POST", "/service-types", "owner", { name: "Quarterly pest control", pricing: "flat", priceCents: 9000, incomeAccountCode: "4100" })).body.id;
     const lawn = (await call("POST", "/service-types", "owner", { name: "Lawn round", pricing: "flat", priceCents: 6000, incomeAccountCode: "4000" })).body.id;
     calls.length = 0;
@@ -258,25 +270,45 @@ describe("Prepayments", () => {
     const j = calls.filter((c) => c.method === "POST" && c.path === "/manual-journals").map((c) => c.body).find((b) => b.reference === `Prepayment PP-${r.body.number}`)!;
     expect(j.entries).toEqual([
       expect.objectContaining({ accountId: 1002, debit: 270 }),
-      expect.objectContaining({ accountId: 1026, credit: 108 }),
-      expect.objectContaining({ accountId: 1047, credit: 162 }),
+      expect.objectContaining({ accountId: 1029, credit: 270 }),
     ]);
   });
 
-  it("anything booked the earlier way (into 2400) is redone as income", async () => {
+  it("anything booked as income when received is redone into 2400, and an invoice it paid is closed the new way", async () => {
+    const { db } = await import("../src/db");
+    const { prepayments, invoicePayments } = await import("../src/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const { retryBillingSyncs } = await import("../src/lib/billingSync");
     const r = await take({ coversCents: 4000, how: "cash", description: "Old style" });
     await flushBillingSync();
-    // Pretend it was booked before this change.
-    const { db } = await import("../src/db");
-    const { prepayments } = await import("../src/db/schema");
-    const { eq } = await import("drizzle-orm");
-    await db.update(prepayments).set({ bigcapitalAsIncome: false }).where(eq(prepayments.id, r.body.id));
+    // Pretend it was booked while prepayments counted as income when received.
+    await db.update(prepayments).set({ bigcapitalIn2400: false, bigcapitalAsIncome: true }).where(eq(prepayments.id, r.body.id));
     calls.length = 0;
-    // The regular retry pass picks it up on its own.
-    const { retryBillingSyncs } = await import("../src/lib/billingSync");
+    // The regular retry pass picks it up on its own: its journal out, and in again into 2400 on the same day.
     await retryBillingSyncs();
-    expect(calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path.replace(/\d+/g, "#")}`)).toEqual(["DELETE /manual-journals/#", "POST /manual-journals"]);
-    expect(calls.find((c) => c.method === "POST")!.body.entries[1]).toMatchObject({ accountId: 1026, credit: 40 });
+    const steps = calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path.replace(/\d+/g, "#")}`);
+    expect(steps).toEqual(["DELETE /manual-journals/#", "POST /manual-journals"]);
+    const again = calls.find((c) => c.method === "POST")!.body;
+    expect(again.date).toBe((await pool.query("select received_on::text as d from prepayments where id = $1", [r.body.id])).rows[0].d);
+    expect(again.entries[1]).toMatchObject({ accountId: 1029, credit: 40 });
+    expect((await pool.query("select bigcapital_in_2400 as held from prepayments where id = $1", [r.body.id])).rows[0].held).toBe(true);
+    await retryBillingSyncs();
+
+    // An invoice paid from a prepayment the earlier way (a credit note on income): the credit note comes off, and it's
+    // closed through 1045 with a journal out of 2400.
+    const b = await sentInvoice(1500, ID.propA);
+    const r2 = await take({ coversCents: 1500, how: "cash", description: "Paid the old way", useNow: true });
+    expect(r2.body.appliedCents).toBe(1500);
+    await flushBillingSync();
+    const use = (await inv(b)).payments.find((x: any) => x.method === "prepaid");
+    await db.update(invoicePayments).set({ bigcapitalPaymentId: null, bigcapitalJournalId: null, bigcapitalCreditNoteId: "5550", bigcapitalApplicationId: "5551" }).where(eq(invoicePayments.id, use.id));
+    calls.length = 0;
+    await retryBillingSyncs();
+    expect(calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`)).toEqual([
+      "DELETE /credit-notes/applied-invoices/5551", "DELETE /credit-notes/5550", "POST /payments-received", "POST /manual-journals",
+    ]);
+    const row = (await pool.query("select bigcapital_credit_note_id as note, bigcapital_payment_id is not null as paid, bigcapital_journal_id is not null as moved from invoice_payments where id = $1", [use.id])).rows[0];
+    expect(row).toEqual({ note: null, paid: true, moved: true });
   });
 
   it("voids a mistake, but not one that paid invoices; a pay link needs Stripe", async () => {

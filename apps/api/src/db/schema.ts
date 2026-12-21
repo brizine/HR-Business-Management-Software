@@ -2386,6 +2386,12 @@ export const invoices = pgTable(
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     voidReason: text("void_reason"),
     bigcapitalInvoiceId: text("bigcapital_invoice_id"),
+    /**
+     * Voided in a later month than its date: it stays in Bigcapital in its own month, and is cancelled there on the day
+     * it was voided by a credit note on its income accounts (applied to it) and, for sales tax, a payment into 1045
+     * with a journal out of Tax Payable. Their Bigcapital ids.
+     */
+    bigcapitalVoid: jsonb("bigcapital_void").$type<{ noteId?: string; applicationId?: string; paymentId?: string; journalId?: string }>(),
     /** A level billing agreement's invoice: which one, and which of its monthly invoices (none on its settle-up invoice). */
     levelAgreementId: uuid("level_agreement_id").references((): AnyPgColumn => levelBillingAgreements.id, { onDelete: "set null" }),
     levelIndex: integer("level_index"),
@@ -2518,9 +2524,12 @@ export const invoicePayments = pgTable(
     feeCents: integer("fee_cents"),
     /** For "prepaid": the prepayment it came from. */
     prepaymentId: uuid("prepayment_id").references(() => prepayments.id, { onDelete: "restrict" }),
-    /** For "prepaid" (booked the earlier way): the Bigcapital journal moving it out of 2400; removed when redone. */
+    /**
+     * For "prepaid": the Bigcapital journal moving it out of 2400 Customer Prepayments into 1045 (the payment above
+     * went into 1045, so 1045 nets to zero).
+     */
     bigcapitalJournalId: text("bigcapital_journal_id"),
-    /** For "prepaid": the Bigcapital credit note (on the prepayment's income account) that closes the invoice, and its application. */
+    /** For "prepaid", booked while prepayments counted as income when received: a credit note on income closing the invoice, and its application (redone). */
     bigcapitalCreditNoteId: text("bigcapital_credit_note_id"),
     bigcapitalApplicationId: text("bigcapital_application_id"),
     /** Refunded so far (refunds pending or done); what counts toward the invoice is amount − refunded. */
@@ -2575,7 +2584,7 @@ export const prepayments = pgTable(
     lines: jsonb("lines").$type<{ serviceTypeId?: string | null; description: string; quantity: number; unitPriceCents: number }[]>().notNull().default([]),
     /** Value of what it covers; amount (what the customer pays) + discount. */
     coversCents: integer("covers_cents").notNull(),
-    /** Where the money counts as income when received: [{ code: "4000", cents }], adding up to amountCents. */
+    /** The income accounts it was for: [{ code: "4000", cents }], adding up to amountCents (the books hold it in 2400 and count income on the invoices). */
     income: jsonb("income").$type<{ code: string; cents: number }[]>().notNull().default([]),
     discountCents: integer("discount_cents").notNull().default(0),
     amountCents: integer("amount_cents").notNull(),
@@ -2604,8 +2613,10 @@ export const prepayments = pgTable(
     bigcapitalReceiptId: text("bigcapital_receipt_id"),
     bigcapitalRefundId: text("bigcapital_refund_id"),
     bigcapitalRefundCents: integer("bigcapital_refund_cents").notNull().default(0),
-    /** Its Bigcapital journals book it as income when received (older ones went to 2400 and are redone). */
+    /** Booked as income when received (Nov 22 to Dec 2026); redone into 2400. */
     bigcapitalAsIncome: boolean("bigcapital_as_income").notNull().default(false),
+    /** Its Bigcapital journals hold it in 2400 Customer Prepayments until it pays invoices (anything else is redone). */
+    bigcapitalIn2400: boolean("bigcapital_in_2400").notNull().default(false),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     voidedAt: timestamp("voided_at", { withTimezone: true }),

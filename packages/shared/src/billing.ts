@@ -539,8 +539,8 @@ export const prepaymentSchema = z.object({
   /** Value of what it covers, before the discount (entered directly when there are no lines). */
   coversCents: z.number().int().positive("Enter the amount").max(50_000_000),
   /**
-   * Where it counts as income when received (prepayments are income when received): for an entered
-   * amount, and for lines that aren't price-list services. Price-list services use their own account.
+   * Which income account it's for: an entered amount, and lines that aren't price-list services (price-list
+   * services use their own). Kept with the prepayment; the books hold it in 2400 and count income on the invoices.
    */
   incomeAccountCode: z.enum(INCOME_ACCOUNTS.map((a) => a.code) as [string, ...string[]]).default("4000"),
   discountKind: z.enum(["none", "percent", "amount"]).default("none"),

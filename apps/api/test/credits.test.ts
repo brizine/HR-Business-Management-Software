@@ -244,7 +244,10 @@ describe("Credits in Bigcapital", () => {
     calls.length = 0;
     await call("POST", `/invoices/${id}/void`, "office", { reason: "Duplicate" });
     await flushBillingSync();
-    const order = calls.filter((x) => x.method === "DELETE").map((x) => x.path.split("/")[1] + (x.path.includes("applied") ? "-applied" : ""));
-    expect(order).toEqual(["credit-notes-applied", "sale-invoices"]);
+    // The credit comes off the invoice first; then the invoice (dated in an earlier month) is cancelled with its own
+    // credit note, staying in its month in the books.
+    const order = calls.filter((x) => x.method !== "GET").map((x) => `${x.method} ${x.path.replace(/\d+/g, "#")}`);
+    expect(order).toEqual(["DELETE /credit-notes/applied-invoices/#", "POST /credit-notes", "POST /credit-notes/#/apply-invoices"]);
+    expect(calls.find((x) => x.method === "POST" && x.path === "/credit-notes")!.body.creditNoteNumber).toMatch(/^VOID-\d+$/);
   });
 });

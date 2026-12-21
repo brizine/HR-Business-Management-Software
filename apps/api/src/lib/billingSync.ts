@@ -4,6 +4,7 @@ import { db } from "../db";
 import { accountingPostings, bigcapitalLinks, companies, creditApplications, customerCredits, customers, invoiceLines, invoicePayments, invoices, paymentRefunds, prepaymentRefunds, prepayments, serviceTypes } from "../db/schema";
 import { accountingConfig } from "./accounting";
 import { companyToday } from "./payRates";
+import { localParts } from "./tz";
 import { billingSettings } from "./invoices";
 import { bigcapital, BigcapitalError, type BigcapitalInvoice } from "./bigcapital";
 
@@ -11,11 +12,15 @@ import { bigcapital, BigcapitalError, type BigcapitalInvoice } from "./bigcapita
  * Keeps Bigcapital in step with Crewdesk's billing (see the plan's "Bigcapital sync"):
  * - A customer is created in Bigcapital the first time one of their invoices is sent, then kept up to date.
  * - A sent invoice becomes a Bigcapital sale invoice with the same number; each line goes to its income
- *   account (4000/4100/4200/4950) through a Bigcapital service item. Edits update it; voiding deletes it.
+ *   account (4000/4100/4200/4950) through a Bigcapital service item. Edits update it. Voiding it in the month of its
+ *   date deletes it; voiding it in a later month leaves it in its own month (as reported) and cancels it with a credit
+ *   note on the day it was voided (see cancelInBooks).
  * - A payment becomes a payment received against that invoice: cash, checks and other payments go to
  *   1020 Undeposited Funds, card and bank payments to 1030 Card Processor Clearing. Voiding deletes it.
  * - Each refund is its own journal on the day it was refunded, card and bank (through Stripe) or cash and checks
  *   (paid back by the office); the payment is replaced by one for what was kept (see syncRefundEntries).
+ * - A prepayment is held in 2400 Customer Prepayments (a liability) until the work it pays for is invoiced; each
+ *   invoice it pays is the income, in the invoice's month (see syncPrepayment and syncPrepaidUse).
  * Accounts are found by code, so the same setup works with the real books and the test books.
  * Bigcapital being down never blocks Crewdesk: each failure is recorded and retried.
  * Sample customers are only ever sent from the test company, so they can't reach the real books.
@@ -24,6 +29,21 @@ import { bigcapital, BigcapitalError, type BigcapitalInvoice } from "./bigcapita
 type Client = ReturnType<typeof bigcapital>;
 const dollars = (cents: number) => Math.round(cents) / 100;
 const DEPOSIT_CODES: Record<string, string> = { cash: "1020", check: "1020", other: "1020", card: "1030", ach: "1030" };
+/** Where prepayments are held until the invoices they pay for (or a refund) take them out. */
+const PREPAYMENTS = "2400";
+/** Bigcapital's own sales tax account (it books invoice tax there). */
+const TAX_PAYABLE = "20006";
+/**
+ * Crewdesk's clearing account. Bigcapital closes an invoice only with a payment into a cash, bank or other current
+ * asset account, or a credit note on income accounts. So an invoice paid from a prepayment (and the sales tax on a
+ * cancelled invoice) is closed by a payment into 1045, and a journal moves the same amount out of 2400 (or Tax
+ * Payable) into 1045: 1045 always nets to zero.
+ */
+const CLEARING = "1045";
+/** Accounts Crewdesk adds when they're first needed. */
+const MADE_BY_CREWDESK: Record<string, { name: string; accountType: string; description: string }> = {
+  [CLEARING]: { name: "Crewdesk Clearing", accountType: "other-current-asset", description: "Crewdesk: invoices paid from 2400 Customer Prepayments (and sales tax on cancelled invoices) pass through here; always nets to zero" },
+};
 /** A refund's statuses that count: money going back, or gone. A failed or cancelled refund didn't happen. */
 export const REFUNDING = ["pending", "requires_action", "succeeded"];
 
@@ -67,7 +87,12 @@ async function connection(companyId: string) {
   let byCode: Map<string, number> | null = null;
   const account = async (code: string) => {
     if (!byCode) byCode = new Map((await bc.accounts()).filter((a) => a.code).map((a) => [a.code!, a.id]));
-    const id = byCode.get(code);
+    let id = byCode.get(code);
+    // Crewdesk's own working accounts are made the first time they're needed.
+    if (!id && MADE_BY_CREWDESK[code]) {
+      const made = await bc.createAccount({ code, ...MADE_BY_CREWDESK[code] });
+      if (made) { id = Number(made); byCode.set(code, id); }
+    }
     if (!id) throw new BigcapitalError(`Bigcapital has no account with code ${code}. Add it there (or run Set up test books in the test company).`);
     return id;
   };
@@ -213,6 +238,14 @@ async function syncInvoiceNow(companyId: string, invoiceId: string, by: string |
       return "skipped";
     }
     if (inv.status === "void") {
+      // Voided in a later month than its date: it stays in its own month, as reported, and is cancelled on the day
+      // it was voided. In the same month: it comes out.
+      const voidDay = await companyDay(companyId, inv.voidedAt ?? new Date());
+      if (inv.bigcapitalInvoiceId && (inv.bigcapitalVoid || voidDay.slice(0, 7) > inv.issueDate.slice(0, 7))) {
+        const noteId = await cancelInBooks(conn, companyId, inv, voidDay);
+        await record(companyId, "invoice", inv.id, { status: "posted", externalId: noteId ?? inv.bigcapitalInvoiceId, amountCents: 0, error: null, by });
+        return "posted";
+      }
       if (inv.bigcapitalInvoiceId) {
         await conn.bc.deleteInvoice(inv.bigcapitalInvoiceId);
         await db.update(invoices).set({ bigcapitalInvoiceId: null }).where(eq(invoices.id, inv.id));
@@ -235,6 +268,75 @@ async function syncInvoiceNow(companyId: string, invoiceId: string, by: string |
     await record(companyId, "invoice", inv.id, { status: "failed", externalId: inv.bigcapitalInvoiceId, amountCents: inv.totalCents, error: (e as Error).message, by });
     return "failed";
   }
+}
+
+/** A moment as a date in the company's own time zone. */
+async function companyDay(companyId: string, at: Date) {
+  const [c] = await db.select({ tz: companies.timezone }).from(companies).where(eq(companies.id, companyId));
+  return localParts(at, c?.tz ?? "America/Chicago").date;
+}
+
+/**
+ * Cancels an invoice in Bigcapital without taking it out of the month it was dated in (so that month stays as it
+ * was reported): on the day it was voided, a credit note on the invoice's own income accounts (in proportion, after
+ * its discount) is applied to it, taking the income back out in the month it was cancelled. Bigcapital's credit
+ * notes carry no sales tax, so any tax on it is closed with a payment into 1045 and a journal moving the same amount
+ * out of Tax Payable. Each step is kept as it's made, so a step that fails is picked up where it stopped.
+ * (Crewdesk only voids an invoice with nothing paid, and any credit on it goes back to the customer first, so the
+ * whole invoice is open.) Returns the credit note's id.
+ */
+async function cancelInBooks(conn: Conn, companyId: string, inv: typeof invoices.$inferSelect, voidDay: string) {
+  const done = { ...(inv.bigcapitalVoid ?? {}) };
+  const save = async () => { await db.update(invoices).set({ bigcapitalVoid: { ...done } }).where(eq(invoices.id, inv.id)); };
+  const bcInvoiceId = Number(inv.bigcapitalInvoiceId);
+  const customerBcId = await ensureCustomer(conn, companyId, inv.customerId);
+  const why = `Invoice ${inv.number} cancelled on ${voidDay}${inv.voidReason ? ` (${inv.voidReason})` : ""}; it stays in ${inv.issueDate.slice(0, 7)} as reported`;
+  const incomeCents = inv.totalCents - inv.taxCents;
+  if (incomeCents > 0) {
+    if (!done.noteId) {
+      const lines = await db.select({ code: invoiceLines.incomeAccountCode, cents: invoiceLines.amountCents }).from(invoiceLines).where(eq(invoiceLines.invoiceId, inv.id));
+      const parts = splitIncome(incomeCents, lines.map((l) => [l.code, l.cents] as [string, number]));
+      const itemId = await ensureItem(conn, companyId, null, "4950");
+      const noteId = await conn.bc.createCreditNote({
+        customerId: customerBcId, creditNoteDate: voidDay, creditNoteNumber: `VOID-${inv.number}`, referenceNo: `Invoice ${inv.number}`, note: why,
+        entries: await Promise.all(parts.map(async (part, i) => ({ index: i + 1, itemId, rate: dollars(part.cents), quantity: 1, description: `Invoice ${inv.number} cancelled`, sellAccountId: await conn.account(part.code) }))),
+      });
+      if (!noteId) throw new BigcapitalError("Bigcapital didn't return the credit note's id");
+      done.noteId = noteId;
+      await save();
+    }
+    if (!done.applicationId) {
+      const before = new Set((await conn.bc.creditNoteApplications(done.noteId)).map((x) => x.id));
+      await conn.bc.applyCreditNote(done.noteId, [{ invoiceId: bcInvoiceId, amount: dollars(incomeCents) }]);
+      done.applicationId = (await conn.bc.creditNoteApplications(done.noteId)).find((x) => !before.has(x.id) && x.invoiceId === bcInvoiceId)?.id ?? "unknown";
+      await save();
+    }
+  }
+  if (inv.taxCents > 0) {
+    const clearing = await conn.account(CLEARING);
+    if (!done.paymentId) {
+      const id = await conn.bc.createPayment({
+        customerId: customerBcId, paymentDate: voidDay, depositAccountId: clearing, referenceNo: `VOID-${inv.number}`, statement: `Sales tax on ${why}`,
+        entries: [{ invoiceId: bcInvoiceId, paymentAmount: dollars(inv.taxCents) }],
+      });
+      if (!id) throw new BigcapitalError("Bigcapital didn't return the new payment's id");
+      done.paymentId = id;
+      await save();
+    }
+    if (!done.journalId) {
+      const id = await conn.bc.createJournal({
+        date: voidDay, reference: `VOID-${inv.number}`, description: `Sales tax on ${why}`,
+        lines: [
+          { accountId: await conn.account(TAX_PAYABLE), debitCents: inv.taxCents, contactId: customerBcId, note: `Invoice ${inv.number} cancelled` },
+          { accountId: clearing, creditCents: inv.taxCents, note: `Invoice ${inv.number} cancelled` },
+        ],
+      });
+      if (!id) throw new BigcapitalError("Bigcapital didn't return the journal's id");
+      done.journalId = id;
+      await save();
+    }
+  }
+  return done.noteId ?? done.paymentId ?? null;
 }
 
 /* ── Payments ── */
@@ -385,18 +487,17 @@ async function syncRefundEntries(conn: Conn, companyId: string, p: typeof invoic
 /* ── Prepayments ── */
 
 /**
- * Prepayments count as income when they're received. Bigcapital gets a journal for the money in
- * (bank or card clearing → each covered service's income account) and one for each refund back out, on the day it
- * was refunded (paid back by the office, or made by Stripe). A Stripe refund that fails or is cancelled comes out
- * again, and one whose amount changes is posted again.
- * Each invoice it pays is closed with a credit note on the same income account (see syncPrepaidUse).
- * Nothing goes until it's paid; voiding removes both journals.
+ * Prepayments are held in 2400 Customer Prepayments (a liability) until the work is done: Bigcapital gets a journal
+ * for the money in (bank or card clearing → 2400) and one for each refund back out, on the day it was refunded (paid
+ * back by the office, or made by Stripe), out of 2400. A Stripe refund that fails or is cancelled comes out again,
+ * and one whose amount changes is posted again. The income is each invoice it pays, in that invoice's month (see
+ * syncPrepaidUse). Nothing goes until it's paid; voiding removes its journals. One booked while prepayments counted
+ * as income when received is taken out and booked again into 2400 (on its own days, so the earlier months show
+ * the money held, not earned).
  */
 export function syncPrepayment(companyId: string, prepaymentId: string, by: string | null = null) {
   return serialize(companyId, () => syncPrepaymentNow(companyId, prepaymentId, by));
 }
-
-const incomeOf = (p: typeof prepayments.$inferSelect) => (p.income?.length ? p.income : [{ code: "4000", cents: p.amountCents }]);
 
 async function syncPrepaymentNow(companyId: string, prepaymentId: string, by: string | null): Promise<"posted" | "failed" | "skipped" | "not_connected"> {
   let [p] = await db.select().from(prepayments).where(and(eq(prepayments.id, prepaymentId), eq(prepayments.companyId, companyId)));
@@ -430,25 +531,27 @@ async function syncPrepaymentNow(companyId: string, prepaymentId: string, by: st
       await record(companyId, "prepayment", p.id, { status: "posted", amountCents: 0, error: null, by });
       return "posted";
     }
-    // Booked the earlier way (into 2400 Customer Prepayments): redo it as income.
-    if (p.bigcapitalReceiptId && !p.bigcapitalAsIncome) {
+    // Booked another way (as income when received, Nov 22 to Dec 2026): take it out and book it into 2400.
+    if (p.bigcapitalReceiptId && !p.bigcapitalIn2400) {
       await removeJournals();
       [p] = await db.select().from(prepayments).where(eq(prepayments.id, p.id));
     }
     const customerBcId = await ensureCustomer(conn, companyId, p.customerId);
     const deposit = await conn.account(DEPOSIT_CODES[p.method ?? "other"] ?? "1020");
+    const held = await conn.account(PREPAYMENTS);
     const ref = `Prepayment PP-${p.number}`;
     if (!p.bigcapitalReceiptId) {
-      const income = incomeOf(p);
       const id = await conn.bc.createJournal({
-        date: p.receivedOn!, reference: ref, description: `${ref}: ${p.description}${p.discountCents ? ` (covers ${dollarsText(p.coversCents)}, ${dollarsText(p.discountCents)} prepay discount)` : ""}; income when received`,
+        date: p.receivedOn!, reference: ref,
+        description: `${ref}: ${p.description}${p.discountCents ? ` (covers ${dollarsText(p.coversCents)}, ${dollarsText(p.discountCents)} prepay discount)` : ""}; held in 2400 until the work is invoiced`,
         lines: [
           { accountId: deposit, debitCents: p.amountCents, note: p.methodDetail ?? p.method ?? undefined },
-          ...(await Promise.all(income.map(async (part, i) => ({ accountId: await conn.account(part.code), creditCents: part.cents, ...(i === 0 ? { contactId: customerBcId } : {}), note: `Prepaid: ${p.description}` })))),
+          { accountId: held, creditCents: p.amountCents, contactId: customerBcId, note: `Prepaid: ${p.description}` },
         ],
       });
       if (!id) throw new BigcapitalError("Bigcapital didn't return the journal's id");
-      await db.update(prepayments).set({ bigcapitalReceiptId: id, bigcapitalAsIncome: true }).where(eq(prepayments.id, p.id));
+      await db.update(prepayments).set({ bigcapitalReceiptId: id, bigcapitalIn2400: true, bigcapitalAsIncome: false }).where(eq(prepayments.id, p.id));
+      p.bigcapitalReceiptId = id;
     }
     // One journal for everything refunded, from before each refund was kept with its own day: the refunds below take its place.
     if (p.bigcapitalRefundId) {
@@ -460,14 +563,13 @@ async function syncPrepaymentNow(companyId: string, prepaymentId: string, by: st
     const counts = (r: (typeof refunds)[number]) => REFUNDING.includes(r.status) && r.amountCents > 0;
     for (const r of refunds) if (r.bigcapitalJournalId && (!counts(r) || (r.bigcapitalJournalCents ?? r.amountCents) !== r.amountCents)) await dropRefund(r);
     for (const r of refunds.filter((x) => counts(x) && !x.bigcapitalJournalId)) {
-      const parts = splitIncome(r.amountCents, incomeOf(p).map((x) => [x.code, x.cents] as [string, number]));
       const how = r.stripeRefundId
         ? `to ${p.methodDetail ?? (p.method === "ach" ? "their bank account" : "their card")} through Stripe${r.createdById ? "" : " (made in Stripe's dashboard)"}`
         : `paid back by the office${r.reference ? `: ${r.reference}` : ""}`;
       const id = await conn.bc.createJournal({
         date: r.refundedOn, reference: `${ref} refund`, description: `${ref}: ${dollarsText(r.amountCents)} refunded ${how}`,
         lines: [
-          ...(await Promise.all(parts.map(async (part, i) => ({ accountId: await conn.account(part.code), debitCents: part.cents, ...(i === 0 ? { contactId: customerBcId } : {}), note: "Prepayment refunded" })))),
+          { accountId: held, debitCents: r.amountCents, contactId: customerBcId, note: "Prepayment refunded" },
           { accountId: deposit, creditCents: r.amountCents, note: r.stripeRefundId ? "Refunded through Stripe" : "Paid back by the office" },
         ],
       });
@@ -477,26 +579,28 @@ async function syncPrepaymentNow(companyId: string, prepaymentId: string, by: st
     await record(companyId, "prepayment", p.id, { status: "posted", externalId: p.bigcapitalReceiptId, amountCents: p.amountCents, error: null, by });
     return "posted";
   } catch (e) {
-    await record(companyId, "prepayment", p.id, { status: "failed", externalId: p.bigcapitalReceiptId, amountCents: p.amountCents, error: (e as Error).message, by });
+    const [now] = await db.select({ bc: prepayments.bigcapitalReceiptId }).from(prepayments).where(eq(prepayments.id, p.id));
+    await record(companyId, "prepayment", p.id, { status: "failed", externalId: now?.bc ?? null, amountCents: p.amountCents, error: (e as Error).message, by });
     return "failed";
   }
 }
 
 /**
- * An invoice paid from a prepayment. The prepayment already counted as income when it came in, so the
- * invoice is closed with a credit note on the same income account(s), applied to it. Credit notes only
- * touch the accrual books, so on cash basis the income isn't counted a second time.
+ * An invoice paid from a prepayment. The invoice is the income (in its own month); the prepayment was held in 2400.
+ * Bigcapital closes the invoice with a payment into 1045 (Crewdesk Clearing), and a journal on the same day moves the
+ * amount out of 2400 into 1045, so 1045 nets to zero and 2400 goes down by what was used. One closed the earlier way
+ * (a credit note on income, while prepayments counted as income when received) is taken out and done again.
  */
 async function syncPrepaidUse(conn: Conn, companyId: string, p: typeof invoicePayments.$inferSelect, by: string | null): Promise<"posted" | "failed" | "skipped" | "not_connected"> {
   const net = p.status === "completed" ? p.amountCents - p.refundedCents : 0;
   try {
-    // Booked the earlier way (a payment through 1045 and a journal out of 2400): take that out first.
-    if (p.bigcapitalPaymentId || p.bigcapitalJournalId) await takeOutOfBooks(conn, p);
-    if (p.bigcapitalCreditNoteId) {
+    if (p.bigcapitalCreditNoteId) await removePrepaidUse(conn, p);
+    if (p.bigcapitalPaymentId || p.bigcapitalJournalId) {
       const [posted] = await db.select({ amountCents: accountingPostings.amountCents, status: accountingPostings.status }).from(accountingPostings)
         .where(and(eq(accountingPostings.companyId, companyId), eq(accountingPostings.kind, "payment"), eq(accountingPostings.sourceId, p.id)));
-      if (net > 0 && posted?.status === "posted" && posted.amountCents === net) return "posted";
-      await removePrepaidUse(conn, p);
+      if (net > 0 && p.bigcapitalPaymentId && p.bigcapitalJournalId && posted?.status === "posted" && posted.amountCents === net) return "posted";
+      await takeOutOfBooks(conn, p);
+      p.bigcapitalPaymentId = null; p.bigcapitalJournalId = null;
     }
     if (net <= 0) {
       await record(companyId, "payment", p.id, { status: "posted", amountCents: 0, error: null, by });
@@ -509,32 +613,36 @@ async function syncPrepaidUse(conn: Conn, companyId: string, p: typeof invoicePa
       [inv] = await db.select().from(invoices).where(eq(invoices.id, p.invoiceId));
       if (!inv.bigcapitalInvoiceId) throw new BigcapitalError("Its invoice couldn't be sent to Bigcapital yet");
     }
-    const [pp] = p.prepaymentId ? await db.select().from(prepayments).where(eq(prepayments.id, p.prepaymentId)) : [];
-    const n = pp?.number ?? 0;
+    const [pp] = p.prepaymentId ? await db.select({ number: prepayments.number }).from(prepayments).where(eq(prepayments.id, p.prepaymentId)) : [];
+    const ref = `Prepayment PP-${pp?.number ?? "?"}`;
     const customerBcId = await ensureCustomer(conn, companyId, p.customerId);
-    const itemId = await ensureItem(conn, companyId, null, "4950");
-    const parts = splitIncome(net, (pp ? incomeOf(pp) : [{ code: "4000", cents: net }]).map((x) => [x.code, x.cents] as [string, number]));
-    const noteId = await conn.bc.createCreditNote({
-      customerId: customerBcId, creditNoteDate: p.receivedOn, creditNoteNumber: `PP${n}-${inv.number}-${p.id.slice(0, 4)}`, referenceNo: `Prepayment PP-${n}`,
-      note: `Invoice ${inv.number} paid from prepayment PP-${n} (counted as income when it was received)`,
-      entries: await Promise.all(parts.map(async (part, i) => ({ index: i + 1, itemId, rate: dollars(part.cents), quantity: 1, description: `Paid from prepayment PP-${n}`, sellAccountId: await conn.account(part.code) }))),
+    const clearing = await conn.account(CLEARING);
+    const paymentId = await conn.bc.createPayment({
+      customerId: customerBcId, paymentDate: p.receivedOn, depositAccountId: clearing, referenceNo: ref,
+      statement: `Invoice ${inv.number} paid from ${ref.toLowerCase()} (held in 2400 until now)`,
+      entries: [{ invoiceId: Number(inv.bigcapitalInvoiceId), paymentAmount: dollars(net) }],
     });
-    if (!noteId) throw new BigcapitalError("Bigcapital didn't return the credit note's id");
-    await db.update(invoicePayments).set({ bigcapitalCreditNoteId: noteId }).where(eq(invoicePayments.id, p.id));
-    const before = new Set((await conn.bc.creditNoteApplications(noteId)).map((x) => x.id));
-    await conn.bc.applyCreditNote(noteId, [{ invoiceId: Number(inv.bigcapitalInvoiceId), amount: dollars(net) }]);
-    const made = (await conn.bc.creditNoteApplications(noteId)).find((x) => !before.has(x.id) && x.invoiceId === Number(inv.bigcapitalInvoiceId));
-    await db.update(invoicePayments).set({ bigcapitalApplicationId: made?.id ?? "unknown" }).where(eq(invoicePayments.id, p.id));
-    await record(companyId, "payment", p.id, { status: "posted", externalId: noteId, amountCents: net, by });
+    if (!paymentId) throw new BigcapitalError("Bigcapital didn't return the new payment's id");
+    await db.update(invoicePayments).set({ bigcapitalPaymentId: paymentId }).where(eq(invoicePayments.id, p.id));
+    const journalId = await conn.bc.createJournal({
+      date: p.receivedOn, reference: `${ref} → invoice ${inv.number}`, description: `${ref} used on invoice ${inv.number}: out of 2400 Customer Prepayments`,
+      lines: [
+        { accountId: await conn.account(PREPAYMENTS), debitCents: net, contactId: customerBcId, note: `Invoice ${inv.number}` },
+        { accountId: clearing, creditCents: net, note: `Invoice ${inv.number}` },
+      ],
+    });
+    if (!journalId) throw new BigcapitalError("Bigcapital didn't return the journal's id");
+    await db.update(invoicePayments).set({ bigcapitalJournalId: journalId }).where(eq(invoicePayments.id, p.id));
+    await record(companyId, "payment", p.id, { status: "posted", externalId: paymentId, amountCents: net, by });
     return "posted";
   } catch (e) {
-    const [now] = await db.select({ bc: invoicePayments.bigcapitalCreditNoteId }).from(invoicePayments).where(eq(invoicePayments.id, p.id));
+    const [now] = await db.select({ bc: invoicePayments.bigcapitalPaymentId }).from(invoicePayments).where(eq(invoicePayments.id, p.id));
     await record(companyId, "payment", p.id, { status: "failed", externalId: now?.bc ?? null, amountCents: net, error: (e as Error).message, by });
     return "failed";
   }
 }
 
-/** Takes a prepaid payment's credit note off its invoice and out of Bigcapital. */
+/** Takes a prepaid payment's credit note (booked while prepayments counted as income when received) off its invoice and out of Bigcapital. */
 async function removePrepaidUse(conn: Conn, p: typeof invoicePayments.$inferSelect) {
   if (!p.bigcapitalCreditNoteId) return;
   let appId = p.bigcapitalApplicationId;
@@ -546,9 +654,10 @@ async function removePrepaidUse(conn: Conn, p: typeof invoicePayments.$inferSele
   await db.update(invoicePayments).set({ bigcapitalApplicationId: null }).where(eq(invoicePayments.id, p.id));
   await conn.bc.deleteCreditNote(p.bigcapitalCreditNoteId);
   await db.update(invoicePayments).set({ bigcapitalCreditNoteId: null }).where(eq(invoicePayments.id, p.id));
+  p.bigcapitalCreditNoteId = null; p.bigcapitalApplicationId = null;
 }
 
-/** Takes a payment out of Bigcapital (and, for a prepaid one booked the earlier way, its 2400 journal). */
+/** Takes a payment out of Bigcapital (and, for a prepaid one, its journal out of 2400). */
 async function takeOutOfBooks(conn: Conn, p: typeof invoicePayments.$inferSelect) {
   if (p.bigcapitalPaymentId) {
     await conn.bc.deletePayment(p.bigcapitalPaymentId);
@@ -670,11 +779,12 @@ export async function retryBillingSyncs(limit = 25) {
   const sync = { invoice: syncInvoice, credit: syncCredit, prepayment: syncPrepayment, payment: syncPayment } as Record<string, (c: string, id: string) => Promise<unknown>>;
   for (const f of failed) { tried++; await (sync[f.kind] ?? syncPayment)(f.companyId, f.sourceId); }
   for (const p of unsentPrepayments) { tried++; await syncPrepayment(p.companyId, p.id); }
-  // Booked before prepayments counted as income when received (into 2400, through 1045): redo them.
+  // Booked while prepayments counted as income when received: redo them into 2400 (the money in, its refunds, and
+  // each invoice it paid).
   const oldPrepayments = await db.select({ companyId: prepayments.companyId, id: prepayments.id }).from(prepayments)
-    .where(and(isNotNull(prepayments.bigcapitalReceiptId), eq(prepayments.bigcapitalAsIncome, false))).limit(limit);
+    .where(and(isNotNull(prepayments.bigcapitalReceiptId), eq(prepayments.bigcapitalIn2400, false))).limit(limit);
   const oldUses = await db.select({ companyId: invoicePayments.companyId, id: invoicePayments.id }).from(invoicePayments)
-    .where(and(eq(invoicePayments.method, "prepaid"), isNotNull(invoicePayments.bigcapitalJournalId))).limit(limit);
+    .where(and(eq(invoicePayments.method, "prepaid"), isNotNull(invoicePayments.bigcapitalCreditNoteId))).limit(limit);
   // Refunds made before each had its own entries in the books (or whose entries didn't go), and ones posted that
   // failed or changed since: put right now.
   const counting = and(inArray(paymentRefunds.status, REFUNDING), eq(invoicePayments.status, "completed"));
