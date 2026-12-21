@@ -1,8 +1,9 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { MoveWorkTicks, type AssignCounts } from "@/components/assign-truck";
 import {
-  NOTICE_CHANNELS, NOTICE_CHANNEL_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, followPropertyTotal, formatCustomValue, formatTaxRate, propertyFieldValues,
+  CUSTOMER_KIND_LABELS, NOTICE_CHANNELS, NOTICE_CHANNEL_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, followPropertyTotal, formatCustomValue, formatTaxRate, propertyFieldValues,
   type CustomFieldDef, type CustomValue, type CustomValues, type NotifyBefore, type PreferredPayment,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -40,7 +41,7 @@ type Property = {
   /** Why it has no card on file that counts (only when one is required and it isn't exempt). */
   needsCard?: string | null;
   preferredPayment?: PreferredPayment | null; paymentMethodId?: string | null; billingEmail?: string | null;
-  assignments?: { customerId: string; role: string; endDate: string | null; preferredPayment?: PreferredPayment; email?: string | null; billingEmail?: string | null }[];
+  assignments?: { customerId: string; role: string; endDate: string | null; kind?: string; name?: string; preferredPayment?: PreferredPayment; email?: string | null; billingEmail?: string | null }[];
 };
 
 /**
@@ -164,6 +165,15 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
           <label className="prop-label" htmlFor={editing ? "prop-name" : undefined} title="A name for the property, shown under its address: Rental A, Clubhouse…">Label</label>
           {editing ? <input id="prop-name" value={core.name} maxLength={120} placeholder="Rental A, Clubhouse…" onChange={(e) => setC({ name: e.target.value })} data-core="name" />
             : <div className="prop-value" data-label-value>{p.name || <span className="muted">—</span>}</div>}
+        </div>
+        {/* Residential, Commercial or HOA: the bill-to customer's Type, changed on their page (Customer Info). */}
+        <div className="prop-item" aria-label="Type" data-lkey="customer-type">
+          <div className="prop-label" title="Residential, Commercial or HOA. It belongs to the bill-to customer: change it in their Customer Info.">Type</div>
+          <div className="prop-value" data-prop-type>
+            {billTo?.kind ? <>{CUSTOMER_KIND_LABELS[billTo.kind as keyof typeof CUSTOMER_KIND_LABELS] ?? billTo.kind}
+              <div className="muted" style={{ fontSize: 12.5 }}>Set on <Link href={`/customers/${billTo.customerId}`}>{billTo.name ?? "the bill-to"}</Link>&apos;s page</div></>
+              : <span className="muted">— (no bill-to)</span>}
+          </div>
         </div>
         {fields.map((f) => {
           const v = editing ? editing[f.id] : values[f.id];
