@@ -159,6 +159,7 @@ const emails = (v: string | undefined) => (v ?? "").split(/[,;\s]+/).map((e) => 
 // Card tokens can't leave Service Autopilot, so nobody arrives with a card on file: SA's autopay customers come in as
 // card payers with autopay OFF (their SA bill type "AUTOPAY" stays in the custom field for re-enrolling them once they
 // add a card in Crewdesk). Turning autopay on for a customer with no card would only start failed-payment handling.
+const CARD_EXEMPT = "Imported from Service Autopilot: no card on file yet";
 const PAYMENT_PREF: Record<string, string> = { autopay: "card", "card on file": "card", check: "check", cash: "cash", other: "other" };
 /** Crewdesk's customer kind is who the customer is: a person, a business (named by its company), or an HOA. Whether the
  *  grounds are residential or commercial is the property's own type, set below from SA's account type per record. */
@@ -225,6 +226,9 @@ if (ONLY.has("customers")) {
         billingStreet: blank(c["Billing Street"]), billingCity: blank(c["Billing City"]), billingState: blank(c["Billing State"]) ?? "OK", billingZip: blank(c["Billing Zip"]),
         delivery: c["Invoice Delivery (SA)"]?.toLowerCase().includes("email") && c["Invoice Delivery (SA)"]?.toLowerCase().includes("print") ? ["email", "paper"] : c["Invoice Delivery (SA)"]?.toLowerCase().includes("email") ? ["email"] : ["paper"],
         source: blank(c.Source), notes: blank(notes), status: c.Status, autopay: false,
+        // No card could come over from SA, so "card on file required" would block every imported property's work until one
+        // is added. Imported customers (and, below, their properties) are exempt; the office lifts the exemption as cards arrive.
+        cardExemptReason: CARD_EXEMPT, cardExemptAt: new Date(),
         preferredPayment: PAYMENT_PREF[c["Preferred Payment (Crewdesk)"]] ?? "other",
         termsDays: /net\s*(\d+)/i.test(c["Billing Terms (SA)"] ?? "") ? Number(/net\s*(\d+)/i.exec(c["Billing Terms (SA)"])![1]) : null,
         custom: { ...(c["Bill Type (SA)"] ? { [customFieldIds["customer:SA Bill Type"]]: c["Bill Type (SA)"] } : {}) } as Record<string, string>,
@@ -266,6 +270,7 @@ if (ONLY.has("customers")) {
         frontSqFt: num(p["Front Sq Ft"]), backSqFt: num(p["Back Sq Ft"]), otherSqFt: num(p["Other Sq Ft"]), lawnSqFt: num(p["Total Sq Ft (SA)"]) ?? num(p["Front+Back+Other"]),
         pets: blank(p.Pets), billingEmail: emails(p["Property Billing Email"])[0] ?? null, notes: blank(acct), status: p["Property Status"] === "cancelled" ? "cancelled" : "active",
         notifyBefore: /call/i.test(p["Notify Before Service"] ?? "") ? "call" : /text/i.test(p["Notify Before Service"] ?? "") ? "text" : null,
+        cardExemptReason: CARD_EXEMPT, cardExemptAt: new Date(),
         custom, updatedAt: new Date(),
       };
       const had = linked("property", cid);
