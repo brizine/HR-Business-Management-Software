@@ -69,10 +69,16 @@ function Labels() {
             <strong>Thermal printer:</strong> each label prints as a page of its own, 50 × 30 mm (2″ × 1.18″). In the print box:
             <ol style={{ margin: "6px 0 0", paddingLeft: 20 }}>
               <li><strong>Destination:</strong> the label printer (for example the PM220).</li>
-              <li><strong>More settings → Paper size:</strong> the 50 × 30 mm label. If it isn&apos;t listed, add it in the printer&apos;s <strong>Printing Preferences</strong> in Windows, then close and reopen Chrome.</li>
-              <li><strong>Layout: Portrait</strong>, <strong>Margins: None</strong>, <strong>Scale: Default</strong>.</li>
-              <li>If a label comes out sideways or across two labels, switch <strong>Layout</strong> to <strong>Landscape</strong>. Chrome remembers these for the printer.</li>
-              <li>If each print feeds extra blank labels, the paper size is longer than one label: check step 2 shows 50 × 30 mm, and set the same size as the default in the printer&apos;s Printing Preferences. Still blank ones after that? Press the printer&apos;s feed button once with the roll in, so it finds the gap between labels.</li>
+              <li><strong>Paper size: 50 × 30 mm</strong>, Width 50 mm (across the roll) and Height 30 mm (along it), not the other way round.
+                <ul style={{ margin: "2px 0", paddingLeft: 18 }}>
+                  <li><strong>On a Mac:</strong> click <strong>Print using system dialog</strong> at the bottom of the print box (or press ⌥⌘P). Under <strong>Paper Size</strong> choose <strong>Manage Custom Sizes…</strong>, click <strong>+</strong>, enter Width 50 mm and Height 30 mm, set <strong>Non-Printable Area</strong> to User defined with all four at 0, and click OK. Pick that size, keep <strong>Scale</strong> at 100% and print. The Mac keeps the size for next time.</li>
+                  <li><strong>On Windows:</strong> add it in the printer&apos;s <strong>Printing Preferences</strong> and set it as the default, close and reopen Chrome, then pick it under <strong>More settings → Paper size</strong>.</li>
+                </ul>
+              </li>
+              <li><strong>Layout: Portrait</strong>, <strong>Margins: None</strong>, <strong>Scale: Default</strong> (100%).</li>
+              <li>Comes out sideways or across two labels? Switch <strong>Layout</strong> (Orientation on a Mac) to <strong>Landscape</strong>.</li>
+              <li>Comes out small and off to one side, with a blank label after it? The paper size is the wrong way round (30 mm across, 50 mm long): make it Width 50 mm, Height 30 mm.</li>
+              <li>Feeds extra blank labels? The paper size is longer than one label: check it&apos;s 50 × 30 mm. Still blank ones? Press the printer&apos;s feed button once with the roll in, so it finds the gap between labels.</li>
             </ol>
           </div>
         ) : <p className="muted">Tip: use weatherproof vinyl labels for vehicles and outdoor equipment.</p>}
