@@ -95,6 +95,9 @@ async function ownColumns(companyId: string, raw: unknown, cleaned: CustomValues
  * Properties: service addresses, each assigned to one bill-to customer plus any residents. Lawn
  * size can come from a saved Property Measure.
  */
+/** The property's own words that can be emptied: the label, city, ZIP and the notes for the crew. */
+const CLEARABLE = ["name", "city", "zip", "gateCode", "pets", "accessNotes", "notes"] as const;
+
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
   app.addHook("preHandler", requireRole("manager", AREA));
@@ -229,8 +232,11 @@ const routes: FastifyPluginAsync = async (app) => {
         mapCode: body.mapCode ?? null, mapCodeManual, frontSqFt: kept("frontSqFt"), backSqFt: kept("backSqFt"), otherSqFt: kept("otherSqFt"),
         lawnSqFt: lawnTotal({ otherSqFt: p.otherSqFt, ...body }),
       };
+      // A text field sent blank is cleared (the schema reads "" as not sent, which would keep the old words).
+      const raw = (req.body ?? {}) as Record<string, unknown>;
+      const cleared = Object.fromEntries(CLEARABLE.filter((k) => k in raw && (raw[k] == null || (typeof raw[k] === "string" && !(raw[k] as string).trim()))).map((k) => [k, null]));
       const [u] = await tx.update(properties).set({
-        ...body, ...(own ? { custom: own.custom } : {}), mapCode: state.mapCode, mapCodeManual, lawnSqFt: state.lawnSqFt, tagIds, updatedAt: new Date(),
+        ...body, ...cleared, ...(own ? { custom: own.custom } : {}), mapCode: state.mapCode, mapCodeManual, lawnSqFt: state.lawnSqFt, tagIds, updatedAt: new Date(),
         ...(own ? propertyColumnChanges(state, own.columns) : {}),
       }).where(eq(properties.id, p.id)).returning();
       await recordTagChanges(tx, { companyId, before: p.tagIds, after: tagIds, propertyId: p.id, source: "hand", byId: sub });

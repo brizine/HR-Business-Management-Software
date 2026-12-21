@@ -271,7 +271,8 @@ export function propertyBody(v: PropertyFormValue) {
     street: v.street, state: v.state || "OK", tagIds: v.tagIds, frontSqFt: num(v.frontSqFt), backSqFt: num(v.backSqFt), otherSqFt: num(v.otherSqFt), lawnSqFt: num(v.lawnSqFt),
     measurementId: v.measurementId, lat: v.lat, lng: v.lng, custom: v.custom, taxRate: v.taxRate.trim() === "" ? null : Number(v.taxRate),
   };
-  for (const k of ["name", "city", "zip", "mapCode", "gateCode", "pets", "accessNotes", "notes"] as const) if (v[k].trim()) out[k] = v[k];
+  // Sent even when blank: an emptied box clears the field (a new property just starts without it).
+  for (const k of ["name", "city", "zip", "mapCode", "gateCode", "pets", "accessNotes", "notes"] as const) out[k] = v[k].trim();
   return out;
 }
 

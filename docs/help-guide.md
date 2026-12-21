@@ -1125,7 +1125,10 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       says so before you save, and names what will be cleared. Set them again in Property Info if the new
       bill-to needs them. **Automations turned off for the property** (its Automations card) are turned back on
       the same way, and the box names those too.
-- **The Property Info box:** everything about the property in one box, each piece its own item. Every item is
+- **The Property Info box:** everything about the property in one box, each piece its own item, and the one place
+  to change any of it (there's no separate Edit at the top of the page). It starts with the **Service Address** and
+  the **Label** (an optional name, such as "Rental A" or "Clubhouse", shown under the address at the top of the
+  page), and has the **Tags** and the **Sales Tax Rate** (blank: the customer's, else the company's). Every item is
   a cell of the same size with its title above its value, so they sit side by side across the box; only long
   **Access Notes** or **Notes** (more than about 60 letters, or more than one line), an open **Pin Location** or
   **Measurement**, and the **card on file** warning take a whole row. On a phone the box shows two cells a row.
@@ -1142,7 +1145,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **Map Code:** typed by hand, or, once **automatic map codes** are on (see **Map Codes**), the code of the
     outline the property's pin is in. A code you type is kept and marked **(set by hand)**, with **Back to
     automatic** beside it. **No MC** means the pin is outside every outline, or there's no pin yet.
-  - **Edit details** turns every field into a box to type in; **Save details** saves them all.
+  - **Edit details** turns every field into a box to type in, the address, label, tags and tax rate included;
+    **Save details** saves them all. Empty a box (the label, a gate code, a note) and saving clears it. A changed
+    address gets a new map pin.
   - **The sizes:** **Total ft** follows Front + Back + Other while you type them. Type your own total and it
     stays as you typed it (that is how you override it). Leave the total blank and it is added up for you.
   - **Pin Location:** the property on the aerial photo, with a pin where Crewdesk has it. Routes, drive times and

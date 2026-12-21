@@ -139,6 +139,25 @@ describe("customers and properties", () => {
     expect((await call("GET", `/properties?tags=${ID.dog}`, "office")).body.total).toBe(1);
   });
 
+  it("a label, city, ZIP or note emptied on the property's form is cleared; one left out is kept", async () => {
+    const elm = await call("GET", `/properties/${ID.elm}`, "office");
+    const { id, assignments, measurement, cancellations, companyId, createdAt, updatedAt, createdById, sample, status, mapCodeManual, ...rest } = elm.body;
+    const base = stripNulls(rest);
+    const named = await call("PUT", `/properties/${ID.elm}`, "office", { ...base, name: "Rent house", gateCode: "1234", pets: "Big dog", notes: "Side gate" });
+    expect(named.status, JSON.stringify(named.body)).toBe(200);
+    expect(named.body).toMatchObject({ name: "Rent house", gateCode: "1234", pets: "Big dog", notes: "Side gate" });
+    // Sent blank: cleared.
+    const cleared = await call("PUT", `/properties/${ID.elm}`, "office", { ...base, name: "", gateCode: "  ", pets: "", notes: "Side gate", zip: "" });
+    expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+    expect(cleared.body).toMatchObject({ name: null, gateCode: null, pets: null, notes: "Side gate", zip: null, street: "215 Elm St" });
+    // Not sent at all (an older form): kept as it was.
+    const { notes: _n, ...withoutNotes } = base;
+    expect((await call("PUT", `/properties/${ID.elm}`, "office", { ...withoutNotes, zip: base.zip ?? "" })).body.notes).toBe("Side gate");
+    // Put back as it was for the tests after.
+    const back = await call("PUT", `/properties/${ID.elm}`, "office", { ...base, notes: base.notes ?? "", zip: base.zip ?? "" });
+    expect(back.body).toMatchObject({ zip: rest.zip ?? null, notes: rest.notes ?? null, name: rest.name ?? null });
+  });
+
   it("bulk tagging records who did it; tags can be merged", async () => {
     const r = await call("POST", "/crm/tags/apply", "office", { tagId: ID.vip, action: "add", customerIds: [ID.lee, ID.tara, ID.jane] });
     expect(r.body.changed).toBe(2);

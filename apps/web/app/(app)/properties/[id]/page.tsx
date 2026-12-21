@@ -11,7 +11,7 @@ import { LinkedEstimates } from "@/components/estimates";
 import { WorkOrdersBox } from "@/components/work-orders-box";
 import { BringBackPicker } from "@/components/bring-back";
 import { Badge, ErrorBox, PageHead } from "@/components/ui";
-import { CancelEffectsList, CancelForm, ReactivateForm, CustomerPicker, PropertyFields, propertyBody, propertyFormValue, useTags } from "@/components/customers";
+import { CancelEffectsList, CancelForm, ReactivateForm, CustomerPicker, useTags } from "@/components/customers";
 import { CreditForm } from "@/components/credits";
 import { PropertyBox } from "@/components/property-box";
 import { AccountPanel, PowerButton, ReachButtons } from "@/components/customer-page";
@@ -35,7 +35,6 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   // Made inactive: its work orders and packages went with it, so that box is read again.
   const [endedVersion, setEndedVersion] = useState(0);
   const property = useApi<any>(`/properties/${id}`);
-  const [editing, setEditing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   // Reactivate found cancelled work to offer: the Bring back list shows before anything is changed.
   const [reactivating, setReactivating] = useState(false);
@@ -91,7 +90,6 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
           }}
           onEmail={() => setPanel("email")} />
         <a className="btn head-icon no-print" href={mapsLink} target="_blank" rel="noopener noreferrer" aria-label="Open in Google Maps" title="Open this address in Google Maps (new window)"><Icon name="pin" size={17} /></a>
-        {p.status !== "cancelled" && <button className="btn" onClick={() => setEditing(!editing)}>Edit</button>}
         <Popover label={<>Create ▾</>} open={open === "create"} setOpen={(o) => setOpen(o ? "create" : null)} align="right" buttonClass="btn primary">
           <div className="cl-menu">
             <Link href={`/visits/new?${billTo ? `customerId=${billTo.customerId}&` : ""}propertyId=${id}`}>Work order</Link>
@@ -148,8 +146,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
         </>
       )}
       {creditNote && <p className="notice" role="status">{creditNote} <Link href={`/customers/${billTo?.customerId}`}>Open {billTo?.name}</Link></p>}
-      {editing ? <EditProperty property={p} tags={tags} onDone={() => { setEditing(false); property.reload(); }} /> : (
-        <>
+      <>
         {/* Property Info across the top, with this property's account only at its right. */}
         <PropertyBox property={p} tags={tags} onSaved={property.reload}
           aside={billTo && can("manager", "customers") ? <AccountPanel key={acctVersion} customerId={billTo.customerId} propertyId={id} onChanged={(m) => setCreditNote(m)}
@@ -220,7 +217,6 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
           {can("manager", "customers") && <PropertyAutomations key={billTo?.customerId ?? "nobody"} propertyId={id} />}
         </div>
         </>
-      )}
       {can("manager", "customers") && (
         <div className="card stack" data-lheight-default="medium" style={{ marginTop: 16 }} data-property-payments>
           <div className="row box-head">
@@ -261,18 +257,6 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
         </div>
       )}
     </>
-  );
-}
-
-function EditProperty({ property, tags, onDone }: { property: any; tags: any[]; onDone: () => void }) {
-  const [value, setValue] = useState(propertyFormValue(property));
-  const { busy, error, run } = useAction();
-  return (
-    <form className="card stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await api(`/properties/${property.id}`, { method: "PUT", body: propertyBody(value) }); onDone(); }); }}>
-      <PropertyFields value={value} onChange={setValue} tags={tags} />
-      <ErrorBox error={error} />
-      <div className="row"><button className="btn primary" disabled={busy}>Save</button><button type="button" className="btn" onClick={onDone}>Cancel</button></div>
-    </form>
   );
 }
 

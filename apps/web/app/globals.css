@@ -3406,6 +3406,9 @@ button.hp-card:hover { border-color: var(--primary); }
    its value below. The line is one column wide, on the wide fields too (they line their title up with the grid). */
 .prop-items .prop-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; line-height: 1.3; padding-bottom: 4px; border-bottom: 1px solid var(--border); margin-bottom: 3px; }
 .prop-items .prop-label > .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+/* Property Info's Tags while editing: the picker's title looks like every other cell's. */
+.prop-items .tag-picker { border: 0; padding: 0; margin: 0; }
+.prop-items .tag-picker > legend { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 0 0 4px; margin-bottom: 6px; }
 .prop-items > .prop-item.wide { grid-template-columns: subgrid; column-gap: 16px; }
 .prop-items > .prop-item.wide > * { grid-column: 1 / -1; }
 .prop-items > .prop-item.wide > .prop-label { grid-column: 1; }
@@ -3855,6 +3858,9 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .field-note .badge.warn { margin-right: 2px; }
 /* In a property's Notes from the Field box: rows with a line between them, not cards inside a card. */
 .field-note.here { padding: 10px 0; border-top: 1px solid var(--border); }
+/* Property Info: the address being changed, street wide and the rest beside it (stacked on a phone). */
+.prop-address-edit { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(120px, 1.2fr) 64px 100px; gap: 8px; }
+@media (max-width: 700px) { .prop-address-edit { grid-template-columns: 1fr 64px 100px; } .prop-address-edit > :first-child { grid-column: 1 / -1; } }
 .field-note.here:first-child { border-top: 0; padding-top: 4px; }
 
 /* A rate typed the way the label prints it: amount, unit, per acre or per 1,000 sq ft, and what it comes to. */
