@@ -5893,20 +5893,25 @@ new tab (until Bigcapital is connected, the link opens Settings → Integrations
 - **Print QR labels:** scanning a label with any phone camera opens a page to inspect, log a
   reading or report an issue. Tick the equipment, pick a size and click **Print**:
   - **Large (4″ × 2″)** and **Small (2.6″ × 1″)** fill a sheet, for plain paper or adhesive label sheets.
-  - **Thermal printer (50 × 30 mm)** prints each label (2″ × 1.18″) as a page of its own, edge to edge, in black only
-    (a thermal printer has no grey). In the print box: **Destination** the label printer (such as the Nelko PM220);
-    **More settings → Paper size** the 50 × 30 mm label (if it isn't listed, add it in the printer's **Printing
-    Preferences** in Windows with **Width 50 mm** across the roll and **Height 30 mm** along it, then close and reopen
-    Chrome); **Layout: Portrait**, **Margins: None**, **Scale:
-    Default**. If a label comes out sideways or split across two labels, switch **Layout** to **Landscape**. Chrome
-    remembers these for that printer. If the label prints small and off to one side with a blank label after it, the
-    paper size is the wrong way round (30 mm across, 50 mm long): make it Width 50 mm, Height 30 mm in Printing
-    Preferences, set it as the default and reopen Chrome. If each print feeds extra blank labels, the paper size is longer than one label:
-    make sure it's 50 × 30 mm in the print box and set the same size as the default in the printer's Printing
-    Preferences; if blanks still come out, press the printer's feed button once with the roll in so it finds the gap
-    between labels. The QR and words print centred on the label, 1.5 mm in from each side and 29 mm tall in all, so a
-    printer that can't print right to the edge (the PM220 prints 48 mm of the 50) still gets all of it on one label. (Crewdesk leaves the paper size to the printer: a size set by the page made
-    Chrome lock Layout on landscape, and the PM220 printed the label sideways across two labels.)
+  - **Thermal printer (50 × 30 mm)** prints each label (2″ × 1.18″) as a page of its own, centred, in black only (a
+    thermal printer has no grey). In the print box: **Destination** the label printer (such as the Nelko PM220), and
+    **paper size 50 × 30 mm**, with **Width 50 mm** across the roll and **Height 30 mm** along it (not the other way
+    round):
+    - **On a Mac:** click **Print using system dialog** at the bottom of Chrome's print box (or press ⌥⌘P). Under
+      **Paper Size** choose **Manage Custom Sizes…**, click **+**, enter Width 50 mm and Height 30 mm, set
+      **Non-Printable Area** to User defined with all four at 0, click OK, pick that size, keep **Scale** at 100% and
+      print. The Mac keeps the size for next time.
+    - **On Windows:** add the size in the printer's **Printing Preferences**, set it as the default, close and reopen
+      Chrome, then pick it under **More settings → Paper size**.
+    - Then **Layout: Portrait**, **Margins: None**, **Scale: Default**. Chrome remembers these for that printer.
+    - **Sideways or across two labels:** switch Layout (Orientation on a Mac) to Landscape. **Small and off to one side,
+      with a blank label after it:** the paper size is the wrong way round (30 mm across, 50 mm long). **Extra blank
+      labels:** the paper size is longer than one label; if it's right, press the printer's feed button once with the
+      roll in so it finds the gap between labels.
+    - Crewdesk leaves the paper size to the printer (a size set by the page made Chrome lock Layout on landscape, and
+      the PM220 printed the label sideways across two labels). The label prints 29 mm tall and 1.5 mm in from each side,
+      so a printer that can't print right to the edge (the PM220 prints 48 mm of the 50) still gets all of it on one
+      label.
   - The size you pick is remembered on that computer, so the one by the label printer opens on Thermal.
   - **Print label** on an asset's page opens the same screen with only that asset ticked.
 
