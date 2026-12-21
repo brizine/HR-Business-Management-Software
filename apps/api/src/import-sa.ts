@@ -44,24 +44,36 @@ const companyArg = arg("company");
 if (!companyArg) { console.error("Give --company <id or name>"); process.exit(1); }
 
 // ---------- CSV ----------
-function parseCsv(text: string): Record<string, string>[] {
-  const rows: string[][] = []; let row: string[] = []; let cell = ""; let q = false;
-  for (let i = 0; i < text.length; i++) {
+/** RFC 4180 parser working by slices (char-by-char concatenation costs ~4× the memory on these 20 MB files).
+ *  `keep` names the columns worth holding on to; the rest are dropped as rows are built. */
+function parseCsv(text: string, keep?: readonly string[]): Record<string, string>[] {
+  const rows: string[][] = []; let row: string[] = []; let i = 0; const n = text.length;
+  while (i < n) {
+    let cell: string;
+    if (text[i] === '"') {
+      let j = i + 1; let s = "";
+      for (;;) { const k = text.indexOf('"', j); if (k < 0) { s += text.slice(j); j = n; break; } s += text.slice(j, k); if (text[k + 1] === '"') { s += '"'; j = k + 2; } else { j = k + 1; break; } }
+      cell = s; i = j;
+    } else {
+      let j = i; while (j < n && text[j] !== "," && text[j] !== "\n" && text[j] !== "\r") j++;
+      cell = text.slice(i, j); i = j;
+    }
+    row.push(cell);
+    if (i >= n) { rows.push(row); break; }
     const c = text[i];
-    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
-    if (c === '"') q = true;
-    else if (c === ",") { row.push(cell); cell = ""; }
-    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
-    else cell += c;
+    if (c === ",") { i++; if (i >= n) { row.push(""); rows.push(row); } continue; }
+    if (c === "\r") i++;
+    if (text[i] === "\n") i++;
+    rows.push(row); row = [];
   }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
   const [head, ...body] = rows.filter((r) => r.length > 1 || (r.length === 1 && r[0] !== ""));
-  return body.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])));
+  const idx = head.map((h, k) => [h, k] as const).filter(([h]) => !keep || keep.includes(h));
+  return body.map((r) => { const o: Record<string, string> = {}; for (const [h, k] of idx) o[h] = r[k] ?? ""; return o; });
 }
-const load = (name: string, required = true) => {
+const load = (name: string, required = true, keep?: readonly string[]) => {
   const p = resolve(DIR, name);
   if (!existsSync(p)) { if (required) throw new Error(`Missing ${p}`); return [] as Record<string, string>[]; }
-  return parseCsv(readFileSync(p, "utf8"));
+  return parseCsv(readFileSync(p, "utf8"), keep);
 };
 const num = (s: string | undefined) => { const n = Number(String(s ?? "").replace(/[$,]/g, "")); return s === "" || s == null || Number.isNaN(n) ? null : n; };
 const cents = (s: string | number | null | undefined) => { const n = typeof s === "number" ? s : num(s as string); return n == null ? 0 : Math.round(n * 100); };
@@ -113,11 +125,11 @@ const propRows = load("properties.csv");
 const catalogue = ONLY.has("packages") ? load("package_catalogue.csv") : [];
 const pkgRows = ONLY.has("packages") ? load("packages.csv") : [];
 const roundRows = ONLY.has("packages") ? load("package_rounds.csv") : [];
-const invRows = ONLY.has("ledger") ? load("invoice_details.csv") : [];
-const lineRows = ONLY.has("ledger") ? load("invoice_lines.csv") : [];
-const payRows = ONLY.has("ledger") ? load("payments.csv") : [];
-const allocRows = ONLY.has("ledger") ? load("payment_allocations.csv") : [];
-const txRows = ONLY.has("ledger") ? load("transactions.csv") : [];
+const invRows = ONLY.has("ledger") ? load("invoice_details.csv", true, ["Invoice #", "Invoice Date", "Due Date", "Sales Tax", "Total", "PO Number", "Memo", "SA Invoice ID", "SA ClientID"]) : [];
+const lineRows = ONLY.has("ledger") ? load("invoice_lines.csv", true, ["Item", "Item Type", "Rate", "Rate Type", "Qty", "Line Total", "Line Date", "SA Invoice ID"]) : [];
+const payRows = ONLY.has("ledger") ? load("payments.csv", true, ["Date", "Amount", "Method", "Detail", "Reference #", "Memo", "Applied", "Unapplied", "Voided", "Refunded", "Refund Amount", "SA Payment ID", "SA ClientID"]) : [];
+const allocRows = ONLY.has("ledger") ? load("payment_allocations.csv", true, ["Amount Applied", "SA Payment ID", "SA Invoice ID"]) : [];
+const txRows = ONLY.has("ledger") ? load("transactions.csv", true, ["Date", "Type", "Number / Ref", "Amount", "Invoice Balance", "Credit Applied", "SA Transaction ID", "SA ClientID"]) : [];
 const noteRows = load("client_notes.csv", false);
 const aliasRows = load("aliases.csv", false);
 const keptFor = new Map(aliasRows.filter((a) => a["Kept SA ClientID"]).map((a) => [a["SA ClientID"], a["Kept SA ClientID"]]));
