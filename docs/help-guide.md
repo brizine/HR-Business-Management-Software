@@ -967,9 +967,13 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       Payments). Under it: **Add payment** opens the Add Payment box (see **Payments** under Invoices), **Add
       credit** opens the credit form at the top of the page (see **Credits** under Invoices), and **Show revenue
       projection** shows what scheduled work brings in today, this week, this month or this year.
+    - **Fields left blank that use something else** (their email, your usual terms or tax rate, the customer's
+      setting on a property) show the value in use with where it comes from in grey, so there's nothing to look up.
+      The field stays blank underneath, so it keeps following that value when it changes; type in it to give this
+      customer or property its own.
     - **Customer Info** (it used to be called Main Info): **Customer type** (Person, Business or HOA), name, **Cell Phone**, **Other Phone**, email, **Bill to email** (where
       their invoices, receipts, refunds, late fee notices and prepayment emails go, such as an accounts payable
-      address; blank shows "Same as email" and they go to their email. Estimates and other messages still go to their
+      address; left blank, their email shows here with "(same as email)" beside it and that's where they go. Estimates and other messages still go to their
       email. A property can have its own, in its Property Info box), billing address, tags and
       **Preferred payment** (how they usually pay: **Autopay credit card** to start, **Autopay ACH (bank account)**,
       **Credit card on file** or **ACH on file** (charged by the office), online from the invoice, check, cash or
@@ -1050,7 +1054,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       PO, sales tax, autopay; **Change** edits them), **Customer portal** (the emails that can sign in, and
       **View as customer**), when it was made inactive and why, and photos and documents.
   - **Their own invoice defaults** (Edit → "Their invoices and estimates"): **Discount %**, **Days to pay** and
-    **Notes on their invoices**. New invoices use their days to pay and notes. Invoices made from work orders also
+    **Notes on their invoices**. A blank **Days to pay** or **Sales tax rate** shows the value it uses, such as
+    "30 days (your usual terms)" or "8.25% (your usual rate)", and the box shows it too while it's blank. New invoices use their days to pay and notes. Invoices made from work orders also
     get their discount. The invoice and estimate forms start with their discount filled in.
 - **Properties** (Operations → Properties): search by address, ZIP, label or customer; filter by **Map Code
   starts with** (e.g. 80 for 800–809; type **none** for properties without one), status, property tags, and the
@@ -1139,7 +1144,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   **Type** column of the customer's Properties list). The type is the property's own, not the customer's: a person
   can own a rent house or a commercial lot. A new property starts as Commercial when its bill-to is a business,
   HOA when it's an HOA, and Residential otherwise; change it here. It has the **Tags** and the **Sales Tax Rate** (blank: the
-  customer's, else the company's). Every item is
+  customer's, else the company's; the rate in use shows with where it comes from, such as "8.25% (the customer's
+  rate)", "None (the customer is tax exempt)" or "7% (your usual rate)"). **Pre Visit Notification** left on
+  **Same as the customer** names the customer's choice, such as "Same as the customer (Text ahead)". Every item is
   a cell of the same size with its title above its value, so they sit side by side across the box; only long
   **Access Notes** or **Notes** (more than about 60 letters, or more than one line), an open **Pin Location** or
   **Measurement**, and the **card on file** warning take a whole row. On a phone the box shows two cells a row.
@@ -5850,7 +5857,8 @@ new tab (until Bigcapital is connected, the link opens Settings → Integrations
 - **Reminder settings** (top of the Assets page): company default for how far ahead "due soon"
   reminders go out (miles, engine hours, days; blank = 10% of the interval) and an optional repeat
   every N days while overdue. Each schedule can override this with **Change** in its Reminder
-  column.
+  column. The Reminder column shows the timing each schedule uses, such as "500 mi / 18 days before (default)",
+  and the boxes left blank name what they use (the company default, or 10% of the interval).
 - **Maintenance History** (on each asset's page): every completed repair order and service, newest
   first, with the date, repair order number, what was done and notes, mileage / engine hours at the
   time, who did it and the vendor, and parts, labor and total cost. **Filters**: search (service,

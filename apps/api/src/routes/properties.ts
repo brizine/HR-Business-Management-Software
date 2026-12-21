@@ -175,6 +175,8 @@ const routes: FastifyPluginAsync = async (app) => {
         assignmentId: propertyAssignments.id, role: propertyAssignments.role, startDate: propertyAssignments.startDate, endDate: propertyAssignments.endDate,
         customerId: customers.id, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName,
         email: customers.email, billingEmail: customers.billingEmail, phone: customers.phone, altPhone: customers.altPhone, status: customers.status, number: customers.number, preferredPayment: customers.preferredPayment,
+        // What the property uses while its own is blank: shown in Property Info beside the blank field.
+        taxExempt: customers.taxExempt, taxRate: customers.taxRate, notifyBefore: customers.notifyBefore,
         // Their agreement to texts about the service (a switch beside them under People), and a STOP.
         textServiceAt: customers.textServiceAt, textOptOutAt: customers.textOptOutAt,
         // An address on one of their contacts: the envelope writes to any address on the file.

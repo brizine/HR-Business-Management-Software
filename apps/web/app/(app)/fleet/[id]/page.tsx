@@ -11,7 +11,7 @@ import { FuelLog, TotalCostOfOwnership } from "@/components/fuel-log";
 import { DocumentList } from "@/components/documents";
 import { QrCode, assetQrUrl, qrSvg } from "@/components/qr";
 import { MaintenanceHistory } from "@/components/maintenance-history";
-import { RenewalBadge, ScheduleNoteEditor, ScheduleReminderEditor, describeLead } from "@/components/maintenance-reminders";
+import { RenewalBadge, ScheduleNoteEditor, ScheduleReminderEditor, leadInUse, leadPlaceholder } from "@/components/maintenance-reminders";
 import { CustomFieldsCard } from "@/components/custom-fields";
 
 export default function AssetDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -23,7 +23,7 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
   const [addingSchedule, setAddingSchedule] = useState(false);
   const [remindFor, setRemindFor] = useState<string | null>(null);
   const [noteFor, setNoteFor] = useState<string | null>(null);
-  const fleet = useApi<{ renewalRemindDays?: number[] }>("/assets/settings");
+  const fleet = useApi<{ renewalRemindDays?: number[]; remindMilesBefore?: number | null; remindHoursBefore?: number | null; remindDaysBefore?: number | null }>("/assets/settings");
   const edit = useAction();
   const sched = useAction();
   const meter = useAction();
@@ -96,9 +96,9 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
               <label>Last service date<input name="lastServiceDate" type="date" /></label>
               <label>Last service odometer<input name="lastServiceOdometer" type="number" min="0" /></label>
               <label>Last service hours<input name="lastServiceHours" type="number" min="0" /></label>
-              <label>Remind miles before<input name="remindMilesBefore" type="number" min="1" placeholder="Company default" /></label>
-              <label>Remind engine hours before<input name="remindHoursBefore" type="number" min="1" step="0.5" placeholder="Company default" /></label>
-              <label>Remind days before<input name="remindDaysBefore" type="number" min="1" placeholder="Company default" /></label>
+              <label>Remind miles before<input name="remindMilesBefore" type="number" min="1" placeholder={leadPlaceholder("miles", fleet.data)} /></label>
+              <label>Remind engine hours before<input name="remindHoursBefore" type="number" min="1" step="0.5" placeholder={leadPlaceholder("hours", fleet.data)} /></label>
+              <label>Remind days before<input name="remindDaysBefore" type="number" min="1" placeholder={leadPlaceholder("days", fleet.data)} /></label>
               <label>Assign to
                 <select name="assignedToId" defaultValue="">
                   <option value="">No one</option>
@@ -135,7 +135,7 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
                   ) : (nameOf(s.assignedToId) || "—")}
                 </td>
                 <td>
-                  <span className="muted" style={{ fontSize: 13 }}>{describeLead(s) ? `${describeLead(s)} before` : "Company default"}</span>
+                  <span style={{ fontSize: 13 }} data-lead>{(() => { const l = leadInUse(s, fleet.data); return l.text ? <>{l.text} before{!l.own && <span className="muted"> (default)</span>}</> : <span className="muted">—</span>; })()}</span>
                   {can("manager", "fleet") && <div><button className="btn sm" onClick={() => setRemindFor(remindFor === s.id ? null : s.id)}>Change</button></div>}
                 </td>
                 <td className="row">
@@ -150,7 +150,7 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
               ),
               remindFor === s.id && (
                 <tr key={s.id + "-remind"}><td colSpan={8}>
-                  <ScheduleReminderEditor schedule={s} onClose={() => setRemindFor(null)} onSaved={() => { setRemindFor(null); asset.reload(); }} />
+                  <ScheduleReminderEditor schedule={s} company={fleet.data} onClose={() => setRemindFor(null)} onSaved={() => { setRemindFor(null); asset.reload(); }} />
                 </td></tr>
               ),
             ])}</tbody>
