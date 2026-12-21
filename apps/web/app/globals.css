@@ -265,7 +265,11 @@ tr.openrow td { background: var(--bg); }
 .label-small .label-code { font-size: 8px; margin-top: 1px; }
 /* Thermal: a 50 × 30 mm (2″ × 1.18″) label, QR on the left at nearly the full height. Black only (a thermal printer has no grey). */
 .labelsheet-thermal { grid-template-columns: repeat(auto-fill, 50mm); }
-.label-thermal { width: 50mm; height: 28mm; box-sizing: border-box; overflow: hidden; padding: 0.6mm 1.5mm; gap: 1.5mm; border-radius: 3px; color: #000; justify-content: center; }
+.label-thermal { width: 50mm; height: 28mm; box-sizing: border-box; overflow: hidden; padding: 0.6mm 1.5mm; border-radius: 3px; color: #000; justify-content: center; }
+/* The QR and words as one block. --label-x / --label-y move it (the office's nudge for where its printer starts each
+   label) and --label-k shrinks it just enough to stay on the label; all three are set on the sheet by the labels page. */
+.label-thermal .label-body { display: flex; align-items: center; gap: 1.5mm; min-width: 0; flex: 0 1 auto;
+  transform: translate(var(--label-x, 0mm), var(--label-y, 0mm)) scale(var(--label-k, 1)); }
 /* 28 mm tall, not the label's full 30: a printer whose usable height is a little under 30 mm still gets one page per
    label (a full-height label spilled onto a blank second one). 1.5 mm in from each side: the PM220 prints 48 mm of the
    50 mm label. The QR and words are centred across the label as a group; printed, a 1 mm white top edge centres them
