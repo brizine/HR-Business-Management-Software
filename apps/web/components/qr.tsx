@@ -27,7 +27,7 @@ export function QrCode({ value, size = 160 }: { value: string; size?: number }) 
 
 /** Label sizes: large (4″ × 2″) and small (2.6″ × 1″) sheets, or a 50 × 30 mm (2″ × 1.18″) thermal label printer's roll. */
 export type LabelSize = "large" | "small" | "thermal";
-const QR_PX: Record<LabelSize, number> = { large: 130, small: 84, thermal: 102 };
+const QR_PX: Record<LabelSize, number> = { large: 130, small: 84, thermal: 98 };
 
 /** A printable label: QR, asset name and its code (for typing in if the QR is damaged). */
 export function AssetLabel({ asset, company, size = "large" }: { asset: { name: string; qrCode: string; licensePlate?: string | null; serialNumber?: string | null }; company: string; size?: LabelSize }) {
