@@ -23,7 +23,7 @@ import { PROPERTY_BUILTIN_FIELDS } from "@crewdesk/shared";
 import { db, pool } from "./db";
 import {
   companies, crews, customerContacts, customFields, customerCredits, customers, importLinks, invoiceLines, invoicePayments, invoices,
-  packageLines, packages, properties, propertyPackageRounds, propertyPackages, serviceTypes,
+  packageLines, packages, properties, propertyPackageRounds, propertyPackages, serviceTypes, techNotes,
 } from "./db/schema";
 import { applyCredit, nextCreditNumber } from "./lib/credits";
 import { assignCustomer, nextCustomerNumber, type Tx } from "./lib/crm";
@@ -125,6 +125,7 @@ const propRows = load("properties.csv");
 const catalogue = ONLY.has("packages") ? load("package_catalogue.csv") : [];
 const pkgRows = ONLY.has("packages") ? load("packages.csv") : [];
 const roundRows = ONLY.has("packages") ? load("package_rounds.csv") : [];
+const pkgNoteRows = ONLY.has("packages") ? load("package_notes.csv", false) : [];
 const invRows = ONLY.has("ledger") ? load("invoice_details.csv", true, ["Invoice #", "Invoice Date", "Due Date", "Sales Tax", "Total", "PO Number", "Memo", "SA Invoice ID", "SA ClientID"]) : [];
 const lineRows = ONLY.has("ledger") ? load("invoice_lines.csv", true, ["Item", "Item Type", "Rate", "Rate Type", "Qty", "Line Total", "Line Date", "SA Invoice ID"]) : [];
 const payRows = ONLY.has("ledger") ? load("payments.csv", true, ["Date", "Amount", "Method", "Detail", "Reference #", "Memo", "Applied", "Unapplied", "Voided", "Refunded", "Refund Amount", "SA Payment ID", "SA ClientID"]) : [];
@@ -347,6 +348,8 @@ if (ONLY.has("packages")) {
     }
 
     // Property packages + per-round pricing.
+    const notesByJob = new Map<string, Record<string, string>[]>();
+    for (const n of pkgNoteRows) notesByJob.set(n["SA Job ID"], [...(notesByJob.get(n["SA Job ID"]) ?? []), n]);
     const roundsByJob = new Map<string, Record<string, string>[]>();
     for (const r of roundRows) roundsByJob.set(r["SA Job ID"], [...(roundsByJob.get(r["SA Job ID"]) ?? []), r]);
     const STATUS: Record<string, string> = { active: "active", cancelled: "cancelled", expired: "ended", "call to renew": "active", completed: "ended" };
@@ -379,6 +382,22 @@ if (ONLY.has("packages")) {
       const seen = new Set<string>(); const unique = roundVals.filter((v) => (seen.has(v.roundId) ? false : (seen.add(v.roundId), true)));
       if (unique.length && !DRY) await tx.insert(propertyPackageRounds).values(unique);
       bump("property package rounds", unique.length);
+      // SA route sheet notes → notes for the tech on this package: the master note for every round, a round's note for that round only.
+      for (const nrow of notesByJob.get(p["SA Job ID"]) ?? []) {
+        const body = (nrow.Note ?? "").replace(/\r\n?/g, "\n").trim();
+        if (!body) continue;
+        const roundName = nrow.Round, wantsRound = nrow.Scope === "round";
+        const lid = wantsRound && roundName ? [...lineIdByPkgRound.entries()].find(([k]) => k.startsWith(`${p.Package}|`) && k.endsWith(`|${roundName}`))?.[1] : undefined;
+        if (wantsRound && !lid) { bump(roundName ? "tech notes for a round not in the package (made package-wide)" : "tech notes for an unnamed round (made package-wide)"); }
+        const vals = { companyId, propertyId, propertyPackageId: ppId, scope: lid ? "round" : "package", packageRoundIds: lid ? [lid] : [], body: !lid && wantsRound && roundName ? `${roundName}: ${body}` : body, startDate: blank(nrow.Start), endDate: blank(nrow.End), updatedAt: new Date() };
+        const ext = `${p["SA Job ID"]}:${nrow["SA Note ID"]}`;
+        const noteId = linked("tech_note", ext);
+        if (noteId) { if (!DRY) await tx.update(techNotes).set(vals).where(eq(techNotes.id, noteId)); bump("tech notes updated"); }
+        else {
+          const id = DRY ? randomUUID() : (await tx.insert(techNotes).values(vals).returning({ id: techNotes.id }))[0].id;
+          await link(tx, "tech_note", ext, id); bump(lid ? "tech notes made (for one round)" : "tech notes made (whole package)");
+        }
+      }
     }
     // SA's "call ahead" on a running package → the property's own call-before-service setting.
     if (callAheadProps.size && !DRY) await tx.update(properties).set({ notifyBefore: "call" }).where(and(inArray(properties.id, [...callAheadProps]), sql`${properties.notifyBefore} is null`));
