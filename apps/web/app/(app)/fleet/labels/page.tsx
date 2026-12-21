@@ -6,19 +6,22 @@ import { useApi } from "@/lib/hooks";
 import { AssetLabel, type LabelSize } from "@/components/qr";
 import { Empty, PageHead } from "@/components/ui";
 
-const SIZES: [LabelSize, string][] = [["large", "Large (4″ × 2″)"], ["small", "Small (2.6″ × 1″)"], ["thermal", "Thermal printer (2″ × 1.18″)"]];
+const SIZES: [LabelSize, string][] = [["large", "Large (4″ × 2″)"], ["small", "Small (2.6″ × 1″)"], ["thermal", "Thermal printer (50 × 30 mm)"]];
 const SIZE_KEY = "crewdesk.qrLabelSize";
 /**
- * A thermal label printer feeds one label at a time, so each label is a page of its own at the label's exact size.
- * The page is only 2″ wide, which brings in the phone layout's padding: that is taken off too, or the first label
- * would start 16px down and spill onto a blank second page.
+ * A thermal label printer feeds one label at a time, so each label is a page of its own, 50 × 30 mm (2″ × 1.18″).
+ * The page size isn't set here: the printer's own 50 × 30 mm paper size is picked in the print box. A size set here
+ * that is wider than tall makes Chrome send the page as landscape and lock its Layout choice, and label printers
+ * (the Nelko PM220) then turn it sideways across two labels. Without it, Layout stays the office's choice.
+ * The page is narrow, which brings in the phone layout's padding: that is taken off too, or the first label would
+ * start 16px down and spill onto a blank second page.
  */
-const THERMAL_PAGE = "@media print { @page { size: 2in 1.18in !important; margin: 0 !important; }"
+const THERMAL_PAGE = "@media print { @page { margin: 0 !important; }"
   + " html, body, .app, .shell, .main, .layout-page { margin: 0 !important; padding: 0 !important; gap: 0 !important; } }";
 
 /**
  * Print sheet of QR labels: on plain paper or adhesive label sheets (large or small), or one label per page on a
- * 2″ × 1.18″ thermal label printer. The size chosen is remembered on this computer, so the one by the label printer
+ * 50 × 30 mm (2″ × 1.18″) thermal label printer. The size chosen is remembered on this computer, so the one by the label printer
  * opens on Thermal.
  */
 function Labels() {
@@ -62,10 +65,15 @@ function Labels() {
           ))}
         </div>
         {size === "thermal" ? (
-          <p className="notice" data-thermal-note>
-            <strong>Thermal printer:</strong> each label prints as a page of its own, 2″ × 1.18″. In the print box choose the
-            label printer, set its paper size to the 2″ × 1.18″ label (under More settings), <strong>Margins: None</strong> and <strong>Scale: 100</strong>.
-          </p>
+          <div className="notice" data-thermal-note>
+            <strong>Thermal printer:</strong> each label prints as a page of its own, 50 × 30 mm (2″ × 1.18″). In the print box:
+            <ol style={{ margin: "6px 0 0", paddingLeft: 20 }}>
+              <li><strong>Destination:</strong> the label printer (for example the PM220).</li>
+              <li><strong>More settings → Paper size:</strong> the 50 × 30 mm label. If it isn&apos;t listed, add it in the printer&apos;s <strong>Printing Preferences</strong> in Windows, then close and reopen Chrome.</li>
+              <li><strong>Layout: Portrait</strong>, <strong>Margins: None</strong>, <strong>Scale: Default</strong>.</li>
+              <li>If a label comes out sideways or across two labels, switch <strong>Layout</strong> to <strong>Landscape</strong>. Chrome remembers these for the printer.</li>
+            </ol>
+          </div>
         ) : <p className="muted">Tip: use weatherproof vinyl labels for vehicles and outdoor equipment.</p>}
       </div>
       {size === "thermal" && <style>{THERMAL_PAGE}</style>}

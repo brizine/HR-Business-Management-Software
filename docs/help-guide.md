@@ -5893,9 +5893,13 @@ new tab (until Bigcapital is connected, the link opens Settings → Integrations
 - **Print QR labels:** scanning a label with any phone camera opens a page to inspect, log a
   reading or report an issue. Tick the equipment, pick a size and click **Print**:
   - **Large (4″ × 2″)** and **Small (2.6″ × 1″)** fill a sheet, for plain paper or adhesive label sheets.
-  - **Thermal printer (2″ × 1.18″)** prints each label as a page of its own, edge to edge, in black only (a thermal
-    printer has no grey). In the print box choose the label printer, set its paper size to the 2″ × 1.18″ label
-    (under **More settings**), **Margins: None** and **Scale: 100**.
+  - **Thermal printer (50 × 30 mm)** prints each label (2″ × 1.18″) as a page of its own, edge to edge, in black only
+    (a thermal printer has no grey). In the print box: **Destination** the label printer (such as the Nelko PM220);
+    **More settings → Paper size** the 50 × 30 mm label (if it isn't listed, add it in the printer's **Printing
+    Preferences** in Windows, then close and reopen Chrome); **Layout: Portrait**, **Margins: None**, **Scale:
+    Default**. If a label comes out sideways or split across two labels, switch **Layout** to **Landscape**. Chrome
+    remembers these for that printer. (Crewdesk leaves the paper size to the printer: a size set by the page made
+    Chrome lock Layout on landscape, and the PM220 printed the label sideways across two labels.)
   - The size you pick is remembered on that computer, so the one by the label printer opens on Thermal.
   - **Print label** on an asset's page opens the same screen with only that asset ticked.
 
