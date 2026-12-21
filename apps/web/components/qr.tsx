@@ -25,7 +25,7 @@ export function QrCode({ value, size = 160 }: { value: string; size?: number }) 
   return <div className="qr" style={{ width: size, height: size }} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
-/** Label sizes: large (4″ × 2″) and small (2.6″ × 1″) sheets, or a 2″ × 1.18″ thermal label printer's roll. */
+/** Label sizes: large (4″ × 2″) and small (2.6″ × 1″) sheets, or a 50 × 30 mm (2″ × 1.18″) thermal label printer's roll. */
 export type LabelSize = "large" | "small" | "thermal";
 const QR_PX: Record<LabelSize, number> = { large: 130, small: 84, thermal: 102 };
 
