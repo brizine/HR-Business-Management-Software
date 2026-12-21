@@ -213,12 +213,15 @@ if (ONLY.has("customers")) {
         const saStatus = ({ Client: "active", FormerClient: "cancelled", Lead: "lead", ClosedLead: "cancelled" } as Record<string, string>)[pr?.["SA Type"] ?? ""] ?? c0.Status;
         c = { ...c0, "First Name": m ? m[2].trim() : "", "Last Name": m ? m[1].trim() : "", "Company Name": m ? "" : saName, Status: saStatus, "Office Notes": `Split from ${srcKey} on import` };
       }
-      const phones = [["Cell", c["Cell Phone"]], ["Home", c["Home Phone"]], ["Work", c["Work Phone"]], ["Other", c["Other Phone"]]].filter(([, v]) => v);
-      const extraPhones = phones.length > 2 ? `Other numbers: ${phones.slice(2).map(([l, v]) => `${l} ${v}`).join(", ")}` : "";
+      // Crewdesk's `phone` is the cell (texts go there), `altPhone` the other number: SA's cell stays the cell, the first of
+      // home/work/other becomes Other Phone, and any beyond that go in the notes rather than onto the wrong line.
+      const cell = blank(c["Cell Phone"]);
+      const others = [["Home", c["Home Phone"]], ["Work", c["Work Phone"]], ["Other", c["Other Phone"]]].filter(([, v]) => v);
+      const extraPhones = others.length > 1 ? `Other numbers: ${others.slice(1).map(([l, v]) => `${l} ${v}`).join(", ")}` : "";
       const notes = [c["Office Notes"], extraPhones, ...cids.map((id) => notesByClient.get(id)?.["Billing Notes"]).filter(Boolean).map((n) => `Billing: ${n}`)].filter(Boolean).join("\n");
       const values = {
         companyId, kind: kindOf(c["Company Name"] ?? ""), firstName: blank(c["First Name"]), lastName: blank(c["Last Name"]), companyName: blank(c["Company Name"]),
-        email: emails(c.Email)[0] ?? null, billingEmail: emails(c["Billing Email"])[0] ?? null, phone: phones[0]?.[1] ?? null, altPhone: phones[1]?.[1] ?? null,
+        email: emails(c.Email)[0] ?? null, billingEmail: emails(c["Billing Email"])[0] ?? null, phone: cell, altPhone: others[0]?.[1] ?? null,
         billingStreet: blank(c["Billing Street"]), billingCity: blank(c["Billing City"]), billingState: blank(c["Billing State"]) ?? "OK", billingZip: blank(c["Billing Zip"]),
         delivery: c["Invoice Delivery (SA)"]?.toLowerCase().includes("email") && c["Invoice Delivery (SA)"]?.toLowerCase().includes("print") ? ["email", "paper"] : c["Invoice Delivery (SA)"]?.toLowerCase().includes("email") ? ["email"] : ["paper"],
         source: blank(c.Source), notes: blank(notes), status: c.Status, autopay: false,
