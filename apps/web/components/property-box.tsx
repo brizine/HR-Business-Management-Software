@@ -2,14 +2,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { MoveWorkTicks, type AssignCounts } from "@/components/assign-truck";
 import {
-  NOTICE_CHANNELS, NOTICE_CHANNEL_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, followPropertyTotal, formatCustomValue, propertyFieldValues,
+  NOTICE_CHANNELS, NOTICE_CHANNEL_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, followPropertyTotal, formatCustomValue, formatTaxRate, propertyFieldValues,
   type CustomFieldDef, type CustomValue, type CustomValues, type NotifyBefore, type PreferredPayment,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "./custom-fields";
-import { TagChips } from "./customers";
+import { TagChips, TagPicker, propertyBody, propertyFormValue } from "./customers";
 import { Icon } from "./icons";
 import { PropertyImage } from "./property-image";
 import { PropertyMap } from "./property-map";
@@ -19,8 +19,9 @@ import { CardExemptToggle } from "./waitlist";
 import { BoxTools } from "@/components/box-tools";
 
 /**
- * The Property box. Everything in it is one item in one grid, so the layout editor can move or hide
- * each: every custom field (Crewdesk's own, such as Map Code, Gate Code and the sizes, and the ones
+ * The Property box. Everything about the property is here (there is no other Edit for it): its address, label,
+ * tags and sales tax rate, and every custom field. Everything in it is one item in one grid, so the layout editor
+ * can move or hide each: every custom field (Crewdesk's own, such as Map Code, Gate Code and the sizes, and the ones
  * the company added), the Pin Location (its map), the Measurement (its saved Property Measure), the tags, the scheduling
  * choices and the card-on-file switch. Edit turns the fields into boxes to type in; Save writes them to the property.
  * Each is a cell of the same size, so they sit side by side: the map and the measurement open across the box from a
@@ -29,7 +30,8 @@ import { BoxTools } from "@/components/box-tools";
 
 type Tag = Parameters<typeof TagChips>[0]["tags"][number];
 type Property = {
-  id: string; street: string; status: string; tagIds: string[]; custom?: CustomValues | null;
+  id: string; street: string; city?: string | null; state?: string | null; zip?: string | null; name?: string | null; taxRate?: number | null;
+  status: string; tagIds: string[]; custom?: CustomValues | null;
   lat?: number | null; lng?: number | null;
   mapCode: string | null; mapCodeManual: boolean; frontSqFt: number | null; backSqFt: number | null; otherSqFt: number | null; lawnSqFt: number | null;
   gateCode: string | null; pets: string | null; accessNotes: string | null; notes: string | null;
@@ -77,6 +79,13 @@ function PanelCell({ lkey, label, noun, has, canAdd, children }: {
  * more than one line), and while they're being typed in.
  */
 const NOTE_CELL = 60;
+
+/** The property's own details edited beside its fields: the address, the label, the tags and the sales tax rate. */
+type Core = { street: string; city: string; state: string; zip: string; name: string; taxRate: string; tagIds: string[] };
+const coreOf = (p: Property): Core => ({
+  street: p.street ?? "", city: p.city ?? "", state: p.state ?? "OK", zip: p.zip ?? "", name: p.name ?? "",
+  taxRate: p.taxRate != null ? String(p.taxRate) : "", tagIds: p.tagIds ?? [],
+});
 const wide = (f: CustomFieldDef, v: CustomValue | undefined, editing: boolean) =>
   (f.builtin === "accessNotes" || f.builtin === "notes") && (editing || (typeof v === "string" && (v.trim().length > NOTE_CELL || v.trim().includes("\n"))));
 
@@ -89,6 +98,9 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
   const fields = list.data ?? [];
   const values = propertyFieldValues(fields, p);
   const [editing, setEditing] = useState<CustomValues | null>(null);
+  const [core, setCore] = useState<Core>(() => coreOf(p));
+  const setC = (patch: Partial<Core>) => setCore((c) => ({ ...c, ...patch }));
+  const startEdit = () => { setEditing({ ...values }); setCore(coreOf(p)); };
   const [adding, setAdding] = useState(false);
   const save = useAction();
   const act = useAction();
@@ -126,7 +138,7 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
       <div className="row box-head">
         <h2 style={{ fontSize: 16, margin: 0 }}>Property Info</h2>
         <div className="row">
-          {active && !editing && fields.length > 0 && <button type="button" className="btn" title="Change this property's details: Map Code, sizes, Gate Code and your own fields" onClick={() => setEditing({ ...values })}>Edit details</button>}
+          {active && !editing && <button type="button" className="btn" data-edit-property title="Change anything about this property: its address, label, tags, sales tax rate, Map Code, sizes, Gate Code, notes and your own fields" onClick={startEdit}>Edit details</button>}
           {admin && !editing && <button type="button" className="btn" title="Add your own field to every property" onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add custom field</button>}
         </div>
         <BoxTools name="Property Info" />
@@ -134,6 +146,25 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
       <div className="info-split">
       <div className="info-main">
       <div className="grid prop-items pinfo-items">
+        {/* The address: four boxes across the box while it's being changed. A new address gets a new map pin. */}
+        <div className={`prop-item${editing ? " wide" : ""}`} aria-label="Service address" data-lkey="service-address">
+          <div className="prop-label">Service Address</div>
+          {editing ? (
+            <div className="prop-address-edit">
+              <input aria-label="Street" value={core.street} required autoComplete="off" onChange={(e) => setC({ street: e.target.value })} data-core="street" />
+              <input aria-label="City" placeholder="City" value={core.city} onChange={(e) => setC({ city: e.target.value })} data-core="city" />
+              <input aria-label="State" placeholder="ST" maxLength={2} value={core.state} onChange={(e) => setC({ state: e.target.value.toUpperCase() })} data-core="state" />
+              <input aria-label="ZIP" placeholder="ZIP" inputMode="numeric" value={core.zip} onChange={(e) => setC({ zip: e.target.value })} data-core="zip" />
+            </div>
+          ) : (
+            <div className="prop-value">{p.street}<div className="muted" style={{ fontSize: 13 }}>{[p.city, [p.state, p.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</div></div>
+          )}
+        </div>
+        <div className="prop-item" aria-label="Label" data-lkey="label">
+          <label className="prop-label" htmlFor={editing ? "prop-name" : undefined} title="A name for the property, shown under its address: Rental A, Clubhouse…">Label</label>
+          {editing ? <input id="prop-name" value={core.name} maxLength={120} placeholder="Rental A, Clubhouse…" onChange={(e) => setC({ name: e.target.value })} data-core="name" />
+            : <div className="prop-value" data-label-value>{p.name || <span className="muted">—</span>}</div>}
+        </div>
         {fields.map((f) => {
           const v = editing ? editing[f.id] : values[f.id];
           return (
@@ -156,17 +187,32 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
             </div>
           );
         })}
+        {/* Tags and the sales tax rate: changed with the rest under Edit details. */}
+        <div className={`prop-item${editing ? " wide" : ""}`} aria-label="Tags">
+          {editing ? <TagPicker value={core.tagIds} onChange={(tagIds) => setC({ tagIds })} tags={tags} label="Tags" />
+            : <><div className="prop-label">Tags</div><div className="prop-value"><TagChips ids={p.tagIds} tags={tags} />{!p.tagIds.length && <span className="muted">—</span>}</div></>}
+        </div>
+        <div className="prop-item" aria-label="Sales tax rate" data-lkey="sales-tax-rate">
+          <label className="prop-label" htmlFor={editing ? "prop-tax" : undefined}>Sales Tax Rate</label>
+          {editing ? <input id="prop-tax" inputMode="decimal" value={core.taxRate} placeholder="Blank: the customer's, else the company's" onChange={(e) => setC({ taxRate: e.target.value })} data-core="taxRate" />
+            : <div className="prop-value">{p.taxRate != null ? formatTaxRate(p.taxRate) : <span className="muted">The customer&apos;s, else the company&apos;s</span>}</div>}
+        </div>
         {editing && (
           <div className="prop-item wide" aria-label="Save details">
             <ErrorBox error={save.error} />
             <div className="row">
-              <button type="button" className="btn primary" disabled={save.busy} onClick={() => save.run(async () => {
-                // Every field is sent, so one that was emptied is cleared.
+              <button type="button" className="btn primary" disabled={save.busy || !core.street.trim()} onClick={() => save.run(async () => {
+                // The fields first (every one is sent, so one that was emptied is cleared), then the address, label, tags
+                // and tax rate on top of the property as the fields left it, so nothing just typed is undone.
                 await api(`/custom-fields/values/property/${p.id}`, { method: "PUT", body: { values: Object.fromEntries(fields.map((f) => [f.id, editing[f.id] ?? ""])) } });
+                if (JSON.stringify(core) !== JSON.stringify(coreOf(p))) {
+                  const fresh = await api<any>(`/properties/${p.id}`);
+                  await api(`/properties/${p.id}`, { method: "PUT", body: propertyBody({ ...propertyFormValue(fresh), ...core }) });
+                }
                 setEditing(null); onSaved();
               })}>{save.busy ? "Saving…" : "Save details"}</button>
               <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
-              <span className="muted" style={{ fontSize: 13 }}>Total ft follows the front, back and other sizes until you type your own.</span>
+              <span className="muted" style={{ fontSize: 13 }}>Total ft follows the front, back and other sizes until you type your own. A new address gets a new map pin.</span>
             </div>
           </div>
         )}
@@ -177,10 +223,6 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
         <PanelCell key={`image-${p.id}`} lkey="property-image" label="Measurement" noun="Measurement" has={!!p.measurementId} canAdd={active}>
           {(close, adding) => <PropertyImage property={p} canEdit={active} onChanged={onSaved} startPicking={adding} onCancel={close} />}
         </PanelCell>
-        <div className="prop-item" aria-label="Tags">
-          <div className="prop-label">Tags</div>
-          <div className="prop-value"><TagChips ids={p.tagIds} tags={tags} />{!p.tagIds.length && <span className="muted">—</span>}</div>
-        </div>
         {/* data-lkey: it was called "Preferred crew"; the key keeps its place in layouts saved under that name. */}
         <div className="prop-item" aria-label="Assigned truck" data-lkey="Preferred crew">
           <label className="prop-label" htmlFor="prop-crew">Assigned truck</label>
