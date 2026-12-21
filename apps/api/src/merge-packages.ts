@@ -12,7 +12,7 @@
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, pool } from "./db";
-import { companies, estimateLines, estimateTemplates, importLinks, packageLines, packagePriceRuns, packages, propertyPackagePriceChanges, propertyPackageRounds, propertyPackages, visits } from "./db/schema";
+import { companies, estimateLines, estimateTemplates, importLinks, packageLines, packagePriceRuns, packages, propertyPackagePriceChanges, propertyPackageRounds, propertyPackages, techNotes, visits } from "./db/schema";
 
 const argv = process.argv.slice(2);
 const arg = (n: string) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : undefined; };
@@ -48,12 +48,13 @@ async function main() {
     propertyPackages: pps.length,
     rounds: ppIds.length ? await count(db.select({ n: sql<number>`count(*)::int` }).from(propertyPackageRounds).where(inArray(propertyPackageRounds.propertyPackageId, ppIds))) : 0,
     priceChanges: await count(db.select({ n: sql<number>`count(*)::int` }).from(propertyPackagePriceChanges).where(inArray(propertyPackagePriceChanges.roundId, fromLines.map((l) => l.id)))),
+    techNotes: await count(db.select({ n: sql<number>`count(*)::int` }).from(techNotes).where(and(eq(techNotes.companyId, company.id), sql`${techNotes.packageRoundIds} && ${sql.raw(`ARRAY[${fromLines.map((l) => `'${l.id}'`).join(",") || "NULL::uuid"}]::uuid[]`)}`))),
     visits: await count(db.select({ n: sql<number>`count(*)::int` }).from(visits).where(inArray(visits.packageRoundId, fromLines.map((l) => l.id)))),
     estimateLines: await count(db.select({ n: sql<number>`count(*)::int` }).from(estimateLines).where(eq(estimateLines.packageId, from.id))),
     estimateTemplates: await count(db.select({ n: sql<number>`count(*)::int` }).from(estimateTemplates).where(eq(estimateTemplates.packageId, from.id))),
     priceRuns: await count(db.select({ n: sql<number>`count(*)::int` }).from(packagePriceRuns).where(eq(packagePriceRuns.packageId, from.id))),
   };
-  console.log(`Property packages to move: ${pps.length} (${Object.entries(byStatus).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}); ${n.rounds} round rows, ${n.priceChanges} price changes, ${n.visits} work orders, ${n.estimateLines} estimate lines, ${n.estimateTemplates} estimate templates, ${n.priceRuns} price runs`);
+  console.log(`Property packages to move: ${pps.length} (${Object.entries(byStatus).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}); ${n.rounds} round rows, ${n.priceChanges} price changes, ${n.techNotes} round-specific tech notes, ${n.visits} work orders, ${n.estimateLines} estimate lines, ${n.estimateTemplates} estimate templates, ${n.priceRuns} price runs`);
   if (!CONFIRM) { console.log(`Dry run: nothing written. Add --confirm to move them onto "${to.name}" and delete "${from.name}".`); return; }
 
   await db.transaction(async (tx) => {
@@ -63,6 +64,7 @@ async function main() {
       await tx.update(visits).set({ packageRoundId: newId }).where(eq(visits.packageRoundId, oldId));
       await tx.update(estimateLines).set({ packageRoundId: newId }).where(eq(estimateLines.packageRoundId, oldId));
       await tx.update(importLinks).set({ localId: newId }).where(and(eq(importLinks.companyId, company.id), eq(importLinks.kind, "package_line"), eq(importLinks.localId, oldId)));
+      await tx.execute(sql`update tech_notes set package_round_ids = array_replace(package_round_ids, ${oldId}::uuid, ${newId}::uuid) where company_id = ${company.id} and ${oldId}::uuid = any(package_round_ids)`);
     }
     await tx.update(propertyPackages).set({ packageId: to.id, updatedAt: new Date() }).where(eq(propertyPackages.packageId, from.id));
     await tx.update(estimateLines).set({ packageId: to.id }).where(eq(estimateLines.packageId, from.id));

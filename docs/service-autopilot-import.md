@@ -64,6 +64,12 @@ credits, estimates, packages, work orders, notes and files, then properties no o
 then the customer. `--properties` names street prefixes of properties with no customer at all. Nothing is deleted
 without `--confirm`. Take a backup first.
 
+## Notes for the tech
+
+`package_notes.csv` holds SA's route sheet notes one by one. A master note becomes a note for the tech on the whole
+property package; a note SA filed under one round ("Early Spring", "Fall") becomes a note for that round only, with
+SA's start/end dates when it had them. Office notes on the package keep only the SA work order # reference.
+
 ## Folding an imported package into an existing one
 
 SA program names rarely match the packages already set up in Crewdesk ("Grub Control Program" vs "Grub Control"). To move
