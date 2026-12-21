@@ -1,0 +1,574 @@
+/**
+ * Service Autopilot → Crewdesk import.
+ *
+ *   pnpm --filter @crewdesk/api import:sa -- --company <id|name> --dir <folder of CSVs> [--dry-run] [--only customers,packages,ledger]
+ *                                           [--decisions review_decisions.csv] [--since 2020-01-01]
+ *
+ * The folder holds the CSVs the migration workbooks were built from: customers.csv, properties.csv,
+ * package_catalogue.csv, packages.csv, package_rounds.csv, invoice_details.csv, invoice_lines.csv, payments.csv,
+ * payment_allocations.csv, transactions.csv (credit memos) and client_notes.csv.
+ *
+ * Idempotent: every Service Autopilot id that becomes a Crewdesk row is remembered in import_links, so running
+ * the import again (after fixing the Review sheet, say) updates what exists and adds what's new.
+ *
+ * Optional review decisions (CSV with columns action,a,b):
+ *   merge,SA-0538,SA-0540          customer b's properties join customer a; b is not created
+ *   split,SA-0586,<SA ClientID>    that SA record becomes a customer of its own
+ */
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { PROPERTY_BUILTIN_FIELDS } from "@crewdesk/shared";
+import { db, pool } from "./db";
+import {
+  companies, crews, customerContacts, customFields, customerCredits, customers, importLinks, invoiceLines, invoicePayments, invoices,
+  packageLines, packages, properties, propertyPackageRounds, propertyPackages, serviceTypes,
+} from "./db/schema";
+import { applyCredit, nextCreditNumber } from "./lib/credits";
+import { assignCustomer, nextCustomerNumber, type Tx } from "./lib/crm";
+import { refreshInvoice } from "./lib/invoices";
+import { companyToday } from "./lib/payRates";
+
+const SOURCE = "service_autopilot";
+
+// ---------- arguments ----------
+const argv = process.argv.slice(2);
+const arg = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };
+const flag = (name: string) => argv.includes(`--${name}`);
+const DIR = arg("dir") ?? ".";
+const DRY = flag("dry-run");
+const ONLY = new Set((arg("only") ?? "customers,packages,ledger").split(",").map((s) => s.trim()));
+const SINCE = arg("since") ?? "";
+const companyArg = arg("company");
+if (!companyArg) { console.error("Give --company <id or name>"); process.exit(1); }
+
+// ---------- CSV ----------
+function parseCsv(text: string): Record<string, string>[] {
+  const rows: string[][] = []; let row: string[] = []; let cell = ""; let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+    if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const [head, ...body] = rows.filter((r) => r.length > 1 || (r.length === 1 && r[0] !== ""));
+  return body.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])));
+}
+const load = (name: string, required = true) => {
+  const p = resolve(DIR, name);
+  if (!existsSync(p)) { if (required) throw new Error(`Missing ${p}`); return [] as Record<string, string>[]; }
+  return parseCsv(readFileSync(p, "utf8"));
+};
+const num = (s: string | undefined) => { const n = Number(String(s ?? "").replace(/[$,]/g, "")); return s === "" || s == null || Number.isNaN(n) ? null : n; };
+const cents = (s: string | number | null | undefined) => { const n = typeof s === "number" ? s : num(s as string); return n == null ? 0 : Math.round(n * 100); };
+const bool = (s: string | undefined) => /^(true|yes|1)$/i.test(s ?? "");
+const blank = (s: string | undefined) => (s && s.trim() ? s.trim() : null);
+let today = new Date().toISOString().slice(0, 10); // replaced by the company's own date once it is known
+const noon = (d: string) => new Date(`${d}T18:00:00Z`); // midday in Oklahoma, so the date reads the same there
+
+// ---------- company ----------
+const [company] = /^[0-9a-f-]{36}$/i.test(companyArg) ? await db.select().from(companies).where(eq(companies.id, companyArg))
+  : await db.select().from(companies).where(sql`lower(${companies.name}) = ${companyArg.toLowerCase()}`);
+if (!company) { console.error(`No company "${companyArg}"`); process.exit(1); }
+const companyId = company.id;
+today = await companyToday(companyId);
+
+// ---------- links ----------
+const links = new Map<string, string>(); // `${kind}:${externalId}` -> localId
+for (const l of await db.select().from(importLinks).where(and(eq(importLinks.companyId, companyId), eq(importLinks.source, SOURCE)))) links.set(`${l.kind}:${l.externalId}`, l.localId);
+const linked = (kind: string, ext: string) => links.get(`${kind}:${ext}`);
+async function link(tx: Tx, kind: string, ext: string, localId: string) {
+  links.set(`${kind}:${ext}`, localId);
+  if (!DRY) await tx.insert(importLinks).values({ companyId, source: SOURCE, kind, externalId: ext, localId }).onConflictDoNothing();
+}
+
+const report: Record<string, number> = {};
+const bump = (k: string, n = 1) => { report[k] = (report[k] ?? 0) + n; };
+const warnings: string[] = [];
+const warn = (s: string) => { if (warnings.length < 500) warnings.push(s); bump("warnings"); };
+
+// ---------- review decisions ----------
+const mergeInto = new Map<string, string>(); // customer key -> surviving key
+const splitOut = new Map<string, string>();  // SA ClientID -> new customer key
+if (arg("decisions") && !existsSync(resolve(DIR, arg("decisions")!))) { console.error(`Decisions file not found: ${resolve(DIR, arg("decisions")!)}`); process.exit(1); }
+const decisionRows = load(arg("decisions") ?? "review_decisions.csv", false);
+for (const d of decisionRows) {
+  const action = (d.action ?? "").trim().toLowerCase();
+  if (action === "merge" && d.a && d.b) mergeInto.set(d.b.trim(), d.a.trim());
+  else if (action === "split" && d.a && d.b) splitOut.set(d.b.trim(), `${d.a.trim()}:${d.b.trim().slice(0, 8)}`);
+}
+if ((mergeInto.size || splitOut.size) && [...links.keys()].some((k) => k.startsWith("invoice:"))) {
+  console.error("Review decisions (merge/split) can only be applied before the ledger is imported: the invoices, payments and credits already in Crewdesk would not follow the customers. Start from a clean company, or drop the decisions file.");
+  process.exit(1);
+}
+const resolveKey = (key: string, clientId: string) => { if (splitOut.has(clientId)) return splitOut.get(clientId)!; let k = key; for (let i = 0; i < 10 && mergeInto.has(k); i++) k = mergeInto.get(k)!; return k; };
+
+// ---------- data ----------
+const custRows = load("customers.csv");
+const propRows = load("properties.csv");
+const catalogue = ONLY.has("packages") ? load("package_catalogue.csv") : [];
+const pkgRows = ONLY.has("packages") ? load("packages.csv") : [];
+const roundRows = ONLY.has("packages") ? load("package_rounds.csv") : [];
+const invRows = ONLY.has("ledger") ? load("invoice_details.csv") : [];
+const lineRows = ONLY.has("ledger") ? load("invoice_lines.csv") : [];
+const payRows = ONLY.has("ledger") ? load("payments.csv") : [];
+const allocRows = ONLY.has("ledger") ? load("payment_allocations.csv") : [];
+const txRows = ONLY.has("ledger") ? load("transactions.csv") : [];
+const noteRows = load("client_notes.csv", false);
+const aliasRows = load("aliases.csv", false);
+const keptFor = new Map(aliasRows.filter((a) => a["Kept SA ClientID"]).map((a) => [a["SA ClientID"], a["Kept SA ClientID"]]));
+
+// Which SA ClientIDs belong to which customer key, after review decisions.
+const keyOfClient = new Map<string, string>();
+for (const c of custRows) for (const cid of c["SA ClientIDs"].split(",").map((s) => s.trim()).filter(Boolean)) keyOfClient.set(cid, resolveKey(c["Customer Key"], cid));
+const custByKey = new Map(custRows.map((c) => [c["Customer Key"], c]));
+const clientsOfKey = new Map<string, string[]>();
+for (const [cid, k] of keyOfClient) clientsOfKey.set(k, [...(clientsOfKey.get(k) ?? []), cid]);
+const notesByClient = new Map(noteRows.map((n) => [n["SA ClientID"], n]));
+
+/** The Crewdesk property for an SA record: its own, the kept twin's for a duplicate-address record, or (for a record
+ *  with no service address, like a master account) the customer's property when there is exactly one. */
+function propertyFor(clientId: string): string | null {
+  const own = linked("property", clientId) ?? (keptFor.has(clientId) ? linked("property", keptFor.get(clientId)!) : undefined);
+  if (own) return own;
+  const key = keyOfClient.get(clientId);
+  const siblings = key ? (clientsOfKey.get(key) ?? []).map((c) => linked("property", c)).filter((x): x is string => !!x) : [];
+  return new Set(siblings).size === 1 ? siblings[0] : null;
+}
+
+/** "a@x.com, b@y.com" / "jane@@outlook.com" → clean list of addresses. */
+const emails = (v: string | undefined) => (v ?? "").split(/[,;\s]+/).map((e) => e.trim().replace(/@@+/g, "@").toLowerCase()).filter((e) => /^[^@]+@[^@]+\.[^@]+$/.test(e));
+
+const PAYMENT_PREF: Record<string, string> = { autopay: "autopay", "card on file": "card", check: "check", cash: "cash", other: "other" };
+/** Crewdesk's customer kind is who the customer is: a person, a business (named by its company), or an HOA. Whether the
+ *  grounds are residential or commercial is the property's own type, set below from SA's account type per record. */
+const kindOf = (companyName: string) => (/\bHOA\b|\bPOA\b|homeowner|association/i.test(companyName) ? "hoa" : companyName.trim() ? "commercial" : "residential");
+const propertyTypeOf = (saAccountType: string, customerKind: string) => (customerKind === "hoa" ? "HOA" : /commercial/i.test(saAccountType) ? "Commercial" : "Residential");
+
+console.log(`${DRY ? "[dry run] " : ""}Importing into ${company.name} from ${DIR}${decisionRows.length ? ` with ${mergeInto.size} merge and ${splitOut.size} split decisions` : ""}`);
+
+// ============ customers & properties ============
+let customFieldIds: Record<string, string> = {};
+if (ONLY.has("customers")) {
+  await db.transaction(async (tx) => {
+    // Custom fields: Turf Type (dropdown), Irrigation, Bareground Areas on properties; SA Bill Type on customers.
+    const turfTypes = [...new Set(propRows.map((p) => p["Turf Type"]).filter(Boolean))].sort();
+    const wanted: { appliesTo: string; name: string; type: string; options: string[] }[] = [
+      { appliesTo: "property", name: "Turf Type", type: "select", options: turfTypes },
+      { appliesTo: "property", name: "Irrigation", type: "text", options: [] },
+      { appliesTo: "property", name: "Bareground Areas", type: "text", options: [] },
+      { appliesTo: "customer", name: "SA Bill Type", type: "text", options: [] },
+    ];
+    const existing = await tx.select().from(customFields).where(eq(customFields.companyId, companyId));
+    for (const w of wanted) {
+      let f = existing.find((e) => e.appliesTo === w.appliesTo && e.name.toLowerCase() === w.name.toLowerCase());
+      if (!f) {
+        if (DRY) { customFieldIds[`${w.appliesTo}:${w.name}`] = randomUUID(); continue; }
+        [f] = await tx.insert(customFields).values({ companyId, appliesTo: w.appliesTo, name: w.name, type: w.type, options: w.options, sortOrder: 100 + existing.length }).returning();
+        bump("custom fields made");
+      } else if (w.type === "select" && !DRY) {
+        const opts = [...new Set([...f.options, ...w.options])];
+        if (opts.length !== f.options.length) await tx.update(customFields).set({ options: opts }).where(eq(customFields.id, f.id));
+      }
+      customFieldIds[`${w.appliesTo}:${w.name}`] = f.id;
+    }
+    // Built-in property fields exist so the sizes and map code show on the property page.
+    for (const b of PROPERTY_BUILTIN_FIELDS) {
+      if (!existing.some((e) => e.appliesTo === "property" && e.builtin === b.key) && !DRY)
+        await tx.insert(customFields).values({ companyId, appliesTo: "property", name: b.name, type: b.type, builtin: b.key, sortOrder: PROPERTY_BUILTIN_FIELDS.indexOf(b) }).onConflictDoNothing();
+    }
+
+    // Customers
+    const keys = [...new Set([...keyOfClient.values()])];
+    for (const key of keys) {
+      const srcKey = key.includes(":") ? key.split(":")[0] : key;
+      const c0 = custByKey.get(srcKey);
+      if (!c0) { warn(`No customer row for ${key}`); continue; }
+      const cids = clientsOfKey.get(key) ?? [];
+      let c = c0;
+      if (key.includes(":")) {
+        // A split-off record: its own name comes from the property row ("Last, First (address)"), contact details from the row it was merged with.
+        const pr = propRows.find((p) => p["SA ClientID"] === cids[0]); const saName = (pr?.["SA ClientName"] ?? "").replace(/\s*\(.*?\)\s*$/, "").trim();
+        const m = /^([^,]+),\s*(.+)$/.exec(saName);
+        const saStatus = ({ Client: "active", FormerClient: "cancelled", Lead: "lead", ClosedLead: "cancelled" } as Record<string, string>)[pr?.["SA Type"] ?? ""] ?? c0.Status;
+        c = { ...c0, "First Name": m ? m[2].trim() : "", "Last Name": m ? m[1].trim() : "", "Company Name": m ? "" : saName, Status: saStatus, "Office Notes": `Split from ${srcKey} on import` };
+      }
+      const phones = [["Cell", c["Cell Phone"]], ["Home", c["Home Phone"]], ["Work", c["Work Phone"]], ["Other", c["Other Phone"]]].filter(([, v]) => v);
+      const extraPhones = phones.length > 2 ? `Other numbers: ${phones.slice(2).map(([l, v]) => `${l} ${v}`).join(", ")}` : "";
+      const notes = [c["Office Notes"], extraPhones, ...cids.map((id) => notesByClient.get(id)?.["Billing Notes"]).filter(Boolean).map((n) => `Billing: ${n}`)].filter(Boolean).join("\n");
+      const values = {
+        companyId, kind: kindOf(c["Company Name"] ?? ""), firstName: blank(c["First Name"]), lastName: blank(c["Last Name"]), companyName: blank(c["Company Name"]),
+        email: emails(c.Email)[0] ?? null, billingEmail: emails(c["Billing Email"])[0] ?? null, phone: phones[0]?.[1] ?? null, altPhone: phones[1]?.[1] ?? null,
+        billingStreet: blank(c["Billing Street"]), billingCity: blank(c["Billing City"]), billingState: blank(c["Billing State"]) ?? "OK", billingZip: blank(c["Billing Zip"]),
+        delivery: c["Invoice Delivery (SA)"]?.toLowerCase().includes("email") && c["Invoice Delivery (SA)"]?.toLowerCase().includes("print") ? ["email", "paper"] : c["Invoice Delivery (SA)"]?.toLowerCase().includes("email") ? ["email"] : ["paper"],
+        source: blank(c.Source), notes: blank(notes), status: c.Status, autopay: c["Preferred Payment (Crewdesk)"] === "autopay",
+        preferredPayment: PAYMENT_PREF[c["Preferred Payment (Crewdesk)"]] ?? "other",
+        termsDays: /net\s*(\d+)/i.test(c["Billing Terms (SA)"] ?? "") ? Number(/net\s*(\d+)/i.exec(c["Billing Terms (SA)"])![1]) : null,
+        custom: { ...(c["Bill Type (SA)"] ? { [customFieldIds["customer:SA Bill Type"]]: c["Bill Type (SA)"] } : {}) } as Record<string, string>,
+        updatedAt: new Date(),
+      };
+      const had = linked("customer", key);
+      if (had) { if (!DRY) await tx.update(customers).set(values).where(eq(customers.id, had)); bump("customers updated"); }
+      else {
+        const number = DRY ? 0 : await nextCustomerNumber(tx, companyId);
+        const id = DRY ? randomUUID() : (await tx.insert(customers).values({ ...values, number }).returning({ id: customers.id }))[0].id;
+        await link(tx, "customer", key, id); bump("customers made");
+      }
+      for (const cid of cids) await link(tx, "client", cid, linked("customer", key)!);
+      const extraEmails = [...new Set([...emails(c.Email).slice(1), ...emails(c["Billing Email"]).slice(1)])].filter((e) => e !== (emails(c.Email)[0] ?? ""));
+      if (extraEmails.length && !DRY) {
+        const customerId = linked("customer", key)!;
+        const have = new Set((await tx.select({ email: customerContacts.email }).from(customerContacts).where(eq(customerContacts.customerId, customerId))).map((x) => (x.email ?? "").toLowerCase()));
+        for (const e of extraEmails) if (!have.has(e.toLowerCase())) { await tx.insert(customerContacts).values({ companyId, customerId, name: (c["Company Name"] || `${c["First Name"]} ${c["Last Name"]}`).trim() || e, email: e, getsInvoices: true }); bump("extra email addresses made contacts"); }
+      }
+    }
+
+    // Properties: one per SA record with a service address.
+    for (const p of propRows) {
+      const cid = p["SA ClientID"]; const key = keyOfClient.get(cid);
+      const customerId = key && linked("customer", key);
+      if (!customerId) { warn(`Property ${p.Street} (${cid}) has no customer`); continue; }
+      const custom: Record<string, string> = {};
+      if (p["Turf Type"]) custom[customFieldIds["property:Turf Type"]] = p["Turf Type"];
+      if (p.Irrigation) custom[customFieldIds["property:Irrigation"]] = p.Irrigation;
+      if (p["Bareground Areas"]) custom[customFieldIds["property:Bareground Areas"]] = p["Bareground Areas"];
+      const acct = notesByClient.get(cid)?.["Account Notes"];
+      const [owner] = DRY ? [] : await tx.select({ kind: customers.kind }).from(customers).where(eq(customers.id, customerId));
+      const values = {
+        companyId, propertyType: propertyTypeOf(p["SA Account Type"] ?? "", owner?.kind ?? "residential"), street: p.Street, city: blank(p.City), state: blank(p.State) ?? "OK", zip: blank(p.Zip), lat: num(p.Latitude), lng: num(p.Longitude),
+        mapCode: blank(p["Map Code"]), mapCodeManual: !!blank(p["Map Code"]),
+        frontSqFt: num(p["Front Sq Ft"]), backSqFt: num(p["Back Sq Ft"]), otherSqFt: num(p["Other Sq Ft"]), lawnSqFt: num(p["Total Sq Ft (SA)"]) ?? num(p["Front+Back+Other"]),
+        pets: blank(p.Pets), billingEmail: emails(p["Property Billing Email"])[0] ?? null, notes: blank(acct), status: p["Property Status"] === "cancelled" ? "cancelled" : "active",
+        notifyBefore: /call/i.test(p["Notify Before Service"] ?? "") ? "call" : /text/i.test(p["Notify Before Service"] ?? "") ? "text" : null,
+        custom, updatedAt: new Date(),
+      };
+      const had = linked("property", cid);
+      let propertyId = had;
+      if (had) { if (!DRY) await tx.update(properties).set(values).where(eq(properties.id, had)); bump("properties updated"); }
+      else {
+        propertyId = DRY ? randomUUID() : (await tx.insert(properties).values(values).returning({ id: properties.id }))[0].id;
+        await link(tx, "property", cid, propertyId); bump("properties made");
+      }
+      // The customer is billed for the property (and lives there, unless it's a business or a landlord's rental).
+      if (!DRY) await assignCustomer(tx, { companyId, propertyId: propertyId!, customerId, role: "bill_to", startDate: blank(p["Client Since"]) ?? today });
+    }
+  });
+  console.log("customers/properties:", JSON.stringify(report));
+}
+
+// ============ packages ============
+if (ONLY.has("packages")) {
+  await db.transaction(async (tx) => {
+    // Service types by round / line-item name.
+    // SA's own spellings, made consistent ("Spring Weedcontrol" and "Spring Weed Control" are one service).
+    const tidy = (n: string) => n.replace(/\s+/g, " ").trim().replace(/\bweedcontrol\b/i, "Weed Control").replace(/\bgound\b/i, "Ground");
+    const svcNames = new Set<string>([...catalogue.map((c) => c.Round), ...roundRows.map((r) => r.Round), ...lineRows.filter((l) => l["Item Type"] === "service").map((l) => l.Item)].map(tidy).filter(Boolean));
+    const existingSvc = await tx.select().from(serviceTypes).where(eq(serviceTypes.companyId, companyId));
+    const svcId = new Map(existingSvc.map((s) => [tidy(s.name).toLowerCase(), s.id]));
+    let order = existingSvc.length;
+    // Lawn and pest applications are chemical (they go on the application record); aeration, seeding, sod and odd jobs are not.
+    const chemical = (n: string) => !/aerat|seed|sod|mow|clean|haul|misc|cng|follow|labor|trip|consult|estimate|measure/i.test(n);
+    for (const n of [...svcNames].sort()) {
+      if (svcId.has(n.toLowerCase())) continue;
+      const id = DRY ? randomUUID() : (await tx.insert(serviceTypes).values({ companyId, name: n, kind: "service", pricing: "flat", chemical: chemical(n), sortOrder: order++ }).returning({ id: serviceTypes.id }))[0].id;
+      svcId.set(n.toLowerCase(), id); bump("service types made");
+    }
+    (globalThis as { __svcId?: Map<string, string> }).__svcId = svcId;
+
+    // Crews from assigned trucks.
+    const truckNames = [...new Set(pkgRows.map((p) => p["Assigned Truck"]).filter(Boolean))];
+    const existingCrews = await tx.select().from(crews).where(eq(crews.companyId, companyId));
+    const crewId = new Map(existingCrews.map((c) => [c.name.toLowerCase(), c.id]));
+    for (const n of truckNames) {
+      if (crewId.has(n.toLowerCase())) continue;
+      const id = DRY ? randomUUID() : (await tx.insert(crews).values({ companyId, name: n }).returning({ id: crews.id }))[0].id;
+      crewId.set(n.toLowerCase(), id); bump("crews made");
+    }
+
+    // Package catalogue → packages + package_lines (rounds).
+    const season = new Date().getFullYear();
+    const byPkg = new Map<string, Record<string, string>[]>();
+    for (const c of catalogue) byPkg.set(c.Package, [...(byPkg.get(c.Package) ?? []), c]);
+    const lineIdByPkgRound = new Map<string, string>(); // `${pkg}|${round#}|${round}` -> package_line id
+    for (const [name, rounds] of byPkg) {
+      let pkgId = linked("package", name);
+      const ends = rounds.map((r) => r["Window end (MM-DD)"]).filter(Boolean).sort();
+      const renewalDate = ends.length ? `${season}-${ends[ends.length - 1]}` : null;
+      if (!pkgId) {
+        pkgId = DRY ? randomUUID() : (await tx.insert(packages).values({ companyId, name, description: `Imported from Service Autopilot (${rounds[0]["Properties (active)"]} active properties)`, renewalDate }).returning({ id: packages.id }))[0].id;
+        await link(tx, "package", name, pkgId); bump("packages made");
+      } else if (!DRY) await tx.update(packages).set({ renewalDate }).where(eq(packages.id, pkgId));
+      for (const r of rounds) {
+        const ext = `${name}|${r["Round #"]}|${r.Round}`;
+        let lid = linked("package_line", ext);
+        const start = r["Window start (MM-DD)"] ? `${season}-${r["Window start (MM-DD)"]}` : null;
+        const end = r["Window end (MM-DD)"] ? `${season}-${r["Window end (MM-DD)"]}` : null;
+        const vals = { packageId: pkgId, serviceTypeId: svcId.get(tidy(r.Round).toLowerCase()) ?? null, description: tidy(r.Round), quantity: 1, startDate: start, endDate: end && start && end < start ? `${season + 1}-${r["Window end (MM-DD)"]}` : end, notes: blank(r["Round description"]), sortOrder: Number(r["Round #"]) };
+        if (lid) { if (!DRY) await tx.update(packageLines).set(vals).where(eq(packageLines.id, lid)); }
+        else { lid = DRY ? randomUUID() : (await tx.insert(packageLines).values(vals).returning({ id: packageLines.id }))[0].id; await link(tx, "package_line", ext, lid); bump("package rounds made"); }
+        lineIdByPkgRound.set(ext, lid);
+      }
+    }
+
+    // Property packages + per-round pricing.
+    const roundsByJob = new Map<string, Record<string, string>[]>();
+    for (const r of roundRows) roundsByJob.set(r["SA Job ID"], [...(roundsByJob.get(r["SA Job ID"]) ?? []), r]);
+    const STATUS: Record<string, string> = { active: "active", cancelled: "cancelled", expired: "ended", "call to renew": "active", completed: "ended" };
+    const callAheadProps = new Set<string>();
+    for (const p of pkgRows) {
+      if (/^bad package$/i.test(p.Package.trim())) { bump("packages skipped (SA placeholder 'Bad Package')"); continue; }
+      if (SINCE && p.Started && p.Started < SINCE && p["Status (Crewdesk)"] !== "active") { bump("packages skipped (before --since)"); continue; }
+      const propertyId = propertyFor(p["SA ClientID"]); const key = keyOfClient.get(p["SA ClientID"]); const customerId = key && linked("customer", key);
+      if (!propertyId || !customerId) { if (customerId) warn(`Package ${p.Package} for ${p.Customer} (${p.Property}) has no property to go on`); bump(customerId ? "packages skipped (customer has several properties, record has no address)" : "packages skipped (no customer)"); continue; }
+      const pkgId = linked("package", p.Package) ?? null;
+      const notes = [p["Route Sheet Notes"], p["Internal Note"] ? `Internal: ${p["Internal Note"]}` : "", p["PO Number"] ? `PO ${p["PO Number"]}` : "", p["Work Order #"] ? `SA work order #${p["Work Order #"]}` : ""].filter(Boolean).join("\n");
+      const status = STATUS[p["Status (Crewdesk)"]] ?? "ended";
+      const vals = {
+        companyId, propertyId, customerId, packageId: pkgId, packageName: p.Package, renewal: p["Do Not Auto Renew"] === "True" ? "none" : /call/i.test(p.Renewal) ? "call" : /auto/i.test(p.Renewal) ? "auto" : "none",
+        crewId: crewId.get((p["Assigned Truck"] ?? "").toLowerCase()) ?? null, status, callToRenew: p["Status (SA)"] === "Call to Renew", notes: blank(notes),
+        startedOn: p.Started || today, pausedAt: p.Paused === "True" ? new Date() : null,
+        cancelledAt: status === "cancelled" ? noon(p.Ended || p.Started || today) : null, endedAt: status === "ended" ? noon(p.Ended || today) : null, updatedAt: new Date(),
+      };
+      if (p["Call Ahead"] === "True" && status === "active") callAheadProps.add(propertyId);
+      let ppId = linked("property_package", p["SA Job ID"]);
+      if (ppId) { if (!DRY) await tx.update(propertyPackages).set(vals).where(eq(propertyPackages.id, ppId)); bump("property packages updated"); }
+      else { ppId = DRY ? randomUUID() : (await tx.insert(propertyPackages).values(vals).returning({ id: propertyPackages.id }))[0].id; await link(tx, "property_package", p["SA Job ID"], ppId); bump("property packages made"); }
+      if (!DRY) await tx.delete(propertyPackageRounds).where(eq(propertyPackageRounds.propertyPackageId, ppId));
+      const rounds = roundsByJob.get(p["SA Job ID"]) ?? [];
+      const roundVals = rounds.map((r) => {
+        const lid = lineIdByPkgRound.get(`${p.Package}|${r["Round #"]}|${r.Round}`) ?? [...lineIdByPkgRound.entries()].find(([k]) => k.startsWith(`${p.Package}|`) && k.endsWith(`|${r.Round}`))?.[1];
+        if (!lid) { warn(`No catalogue round for ${p.Package} / ${r.Round}`); return null; }
+        return { propertyPackageId: ppId!, roundId: lid, included: bool(r.Included), quantity: num(r.Qty) || 1, unitPriceCents: cents(r.Rate), seasonPriceCents: null, budgetedHours: num(r["Budgeted Hours"]) || null, startDate: blank(r.Start), endDate: blank(r.End) };
+      }).filter((x): x is NonNullable<typeof x> => !!x);
+      const seen = new Set<string>(); const unique = roundVals.filter((v) => (seen.has(v.roundId) ? false : (seen.add(v.roundId), true)));
+      if (unique.length && !DRY) await tx.insert(propertyPackageRounds).values(unique);
+      bump("property package rounds", unique.length);
+    }
+    // SA's "call ahead" on a running package → the property's own call-before-service setting.
+    if (callAheadProps.size && !DRY) await tx.update(properties).set({ notifyBefore: "call" }).where(and(inArray(properties.id, [...callAheadProps]), sql`${properties.notifyBefore} is null`));
+    bump("properties set to call ahead", callAheadProps.size);
+  });
+  console.log("packages:", JSON.stringify(report));
+}
+
+// ============ ledger ============
+if (ONLY.has("ledger")) {
+  const svcId: Map<string, string> = (globalThis as { __svcId?: Map<string, string> }).__svcId ?? new Map((await db.select().from(serviceTypes).where(eq(serviceTypes.companyId, companyId))).map((s) => [s.name.toLowerCase(), s.id]));
+  const linesByInv = new Map<string, Record<string, string>[]>();
+  for (const l of lineRows) linesByInv.set(l["SA Invoice ID"], [...(linesByInv.get(l["SA Invoice ID"]) ?? []), l]);
+  const METHOD: Record<string, string> = { card: "card", check: "check", cash: "cash", notset: "other" };
+  const touched = new Set<string>();
+
+  // Invoices in batches, each its own transaction so a re-run can pick up where it stopped.
+  const invBatch = invRows.filter((i) => !SINCE || i["Invoice Date"] >= SINCE);
+  bump("invoices skipped (before --since)", invRows.length - invBatch.length);
+  for (let i = 0; i < invBatch.length; i += 500) {
+    await db.transaction(async (tx) => {
+      for (const inv of invBatch.slice(i, i + 500)) {
+        const key = keyOfClient.get(inv["SA ClientID"]); const customerId = key && linked("customer", key); const propertyId = propertyFor(inv["SA ClientID"]);
+        if (!customerId) { bump("invoices skipped (no customer)"); continue; }
+        const lines = (linesByInv.get(inv["SA Invoice ID"]) ?? []).map((l, n) => {
+          const amount = cents(l["Line Total"]); const qty = num(l.Qty) || 1; const rate = cents(l.Rate);
+          const percent = /percent/i.test(l["Rate Type"] ?? "");
+          // Crewdesk keeps amount = quantity × unit price. A percent line (5% prepay discount, 1.5% finance charge) or any
+          // line whose rate × qty isn't its total is stored as one unit at its total, with the percent in the description.
+          const simple = !percent && Math.abs(rate * qty - amount) <= 1;
+          return {
+            serviceTypeId: l["Item Type"] === "service" ? svcId.get(l.Item.replace(/\s+/g, " ").trim().replace(/\bweedcontrol\b/i, "Weed Control").replace(/\bgound\b/i, "Ground").toLowerCase()) ?? null : null,
+            description: percent ? `${l.Item} (${num(l.Rate)}%)` : l.Item, quantity: simple ? qty : 1, unitPriceCents: simple ? rate : amount, amountCents: amount,
+            serviceDate: blank(l["Line Date"]), sortOrder: n, isLateFee: /fin(ance)? ch(ar)?g|late fee/i.test(l.Item),
+          };
+        });
+        const subtotal = lines.reduce((s, l) => s + l.amountCents, 0);
+        const total = cents(inv.Total);
+        if (lines.length && Math.abs(subtotal - (total - cents(inv["Sales Tax"]))) > 1) warn(`Invoice ${inv["Invoice #"]}: lines ${subtotal} ≠ total ${total} − tax ${cents(inv["Sales Tax"])}`);
+        const number = Number(inv["Invoice #"]) || null;
+        const vals = { companyId, number, customerId, propertyId, status: "sent", issueDate: inv["Invoice Date"], dueDate: inv["Due Date"] || inv["Invoice Date"], poNumber: blank(inv["PO Number"]), notes: blank(inv.Memo),
+          subtotalCents: total - cents(inv["Sales Tax"]), discountCents: 0, taxCents: cents(inv["Sales Tax"]), totalCents: total, updatedAt: new Date() };
+        let invId = linked("invoice", inv["SA Invoice ID"]);
+        if (invId) { if (!DRY) { const { number: _n, status: _s, ...rest } = vals; await tx.update(invoices).set(rest).where(eq(invoices.id, invId)); await tx.delete(invoiceLines).where(eq(invoiceLines.invoiceId, invId)); } bump("invoices updated"); }
+        else {
+          if (!DRY) {
+            const clash = number ? await tx.select({ id: invoices.id }).from(invoices).where(and(eq(invoices.companyId, companyId), eq(invoices.number, number))) : [];
+            if (clash.length) { warn(`Invoice number ${number} already exists in Crewdesk; imported without a number`); vals.number = null; }
+          }
+          invId = DRY ? randomUUID() : (await tx.insert(invoices).values(vals).returning({ id: invoices.id }))[0].id; await link(tx, "invoice", inv["SA Invoice ID"], invId); bump("invoices made");
+        }
+        if (lines.length && !DRY) await tx.insert(invoiceLines).values(lines.map((l) => ({ ...l, invoiceId: invId! })));
+        else if (!lines.length && !DRY) await tx.insert(invoiceLines).values({ invoiceId: invId, description: "Service (Service Autopilot invoice)", quantity: 1, unitPriceCents: total, amountCents: total, serviceDate: inv["Invoice Date"] });
+        bump("invoice lines", Math.max(1, lines.length)); touched.add(invId);
+      }
+    });
+    console.log(`invoices ${Math.min(i + 500, invBatch.length)}/${invBatch.length}`);
+  }
+
+  // Payments: one invoice_payments row per allocation, sharing a batch id per SA payment.
+  const allocByPay = new Map<string, Record<string, string>[]>();
+  for (const a of allocRows) allocByPay.set(a["SA Payment ID"], [...(allocByPay.get(a["SA Payment ID"]) ?? []), a]);
+  const payBatch = payRows.filter((p) => !SINCE || p.Date >= SINCE).sort((a, b) => a.Date.localeCompare(b.Date));
+  const shortfalls: { invId: string; customerId: string; left: number }[] = []; // over-applications to pay from the customer's unapplied credit once every payment is in
+  /** Open "unapplied payment" credits of a customer, oldest first: what SA drew on when a later payment was applied beyond its own amount. */
+  const openUnapplied = async (tx: Tx, customerId: string) => (await tx.select().from(customerCredits).where(and(eq(customerCredits.customerId, customerId), eq(customerCredits.status, "open"), eq(customerCredits.reason, "other"), sql`${customerCredits.description} like 'Unapplied payment%'`)).orderBy(customerCredits.issuedOn)).filter((c) => c.amountCents - c.appliedCents > 0);
+  for (let i = 0; i < payBatch.length; i += 500) {
+    await db.transaction(async (tx) => {
+      for (const p of payBatch.slice(i, i + 500)) {
+        const key = keyOfClient.get(p["SA ClientID"]); const customerId = key && linked("customer", key);
+        if (!customerId) { bump("payments skipped (no customer)"); continue; }
+        if (linked("payment", p["SA Payment ID"])) { bump("payments already imported"); continue; }
+        const allocs = allocByPay.get(p["SA Payment ID"]) ?? [];
+        const batchId = randomUUID();
+        const method = METHOD[(p.Method ?? "").toLowerCase()] ?? "other";
+        const voided = p.Voided === "True";
+        const paid = cents(p.Amount), applied = cents(p.Applied), unappliedNet = Math.max(0, cents(p.Unapplied));
+        // A refund comes out of the unapplied part first; only the rest reverses money that was on invoices.
+        const refund = p.Refunded === "True" ? cents(p["Refund Amount"]) : 0;
+        let refundLeft = Math.max(0, refund - Math.max(0, paid - applied));
+        let payLeft = paid; // SA can apply more than was paid (drawing on earlier unapplied money); Crewdesk pays that part from those credits
+        let excess = 0, n = 0;
+        for (const a of allocs) {
+          const invId = linked("invoice", a["SA Invoice ID"]);
+          if (!invId) { bump("allocations skipped (invoice not imported)"); continue; }
+          let amount = cents(a["Amount Applied"]);
+          if (amount <= 0) continue;
+          if (!voided) {
+            // SA lets a payment over-apply an invoice by a little; Crewdesk doesn't, so the extra stays on the account as credit.
+            const [inv] = await tx.select({ total: invoices.totalCents }).from(invoices).where(eq(invoices.id, invId));
+            const [{ already }] = await tx.select({ already: sql<number>`coalesce(sum(${invoicePayments.amountCents}), 0)::int` }).from(invoicePayments).where(and(eq(invoicePayments.invoiceId, invId), eq(invoicePayments.status, "completed")));
+            const room = Math.max(0, (inv?.total ?? 0) - already);
+            if (amount > room) { excess += amount - room; amount = room; bump("allocations capped at invoice total"); if (amount === 0) continue; }
+          }
+          const fromPayment = voided ? amount : Math.min(amount, payLeft); payLeft -= fromPayment;
+          const short = amount - fromPayment;
+          if (fromPayment > 0) {
+            const refunded = Math.min(fromPayment, refundLeft); refundLeft -= refunded;
+            if (!DRY) await tx.insert(invoicePayments).values({ companyId, invoiceId: invId, customerId, amountCents: fromPayment, method, receivedOn: p.Date, reference: blank(p["Reference #"]), note: blank(p.Memo),
+              methodDetail: blank(p.Detail), status: voided ? "void" : "completed", voidedAt: voided ? noon(p.Date) : null, refundedCents: refunded, batchId });
+            n++;
+          }
+          if (short > 0 && !voided) shortfalls.push({ invId, customerId, left: short });
+          touched.add(invId);
+        }
+        if (excess > 0) bump("over-applied cents moved to credit", excess);
+        // Money paid but never applied to an invoice stays on the customer's account in SA; here it becomes an open
+        // credit, so their balance and the office's choices (apply, refund, write off) are the same as before.
+        const unappliedTotal = (voided ? 0 : unappliedNet) + excess;
+        if (unappliedTotal > 0) {
+          const unapplied = unappliedTotal;
+          if (!DRY) { const [cr] = await tx.insert(customerCredits).values({ companyId, number: await nextCreditNumber(tx, companyId), customerId, amountCents: unapplied, reason: "other",
+            description: `Unapplied payment${blank(p.Detail) ? ` (${p.Detail})` : ""} of ${p.Date}`, note: `Service Autopilot: ${(paid / 100).toFixed(2)} received ${p.Date}, ${(applied / 100).toFixed(2)} applied to invoices${refund ? `, ${(refund / 100).toFixed(2)} refunded` : ""}${blank(p.Memo) ? `. ${p.Memo}` : ""}`,
+            issuedOn: p.Date, status: "open" }).returning({ id: customerCredits.id }); await link(tx, "unapplied", p["SA Payment ID"], cr.id); }
+          bump("unapplied payments made credits"); bump("unapplied payment cents", unapplied);
+        }
+        await link(tx, "payment", p["SA Payment ID"], batchId); bump("payments made"); bump("payment allocations", n);
+      }
+    });
+    console.log(`payments ${Math.min(i + 500, payBatch.length)}/${payBatch.length}`);
+  }
+
+  // Where SA applied more than a payment's own amount, it drew on money the customer had left unapplied (sometimes from
+  // a payment dated later). Pay those invoices from the customer's unapplied-payment credits now that all of them exist.
+  if (!DRY && shortfalls.length) {
+    let paid = 0, unmet = 0;
+    const byCust = new Map<string, typeof shortfalls>();
+    for (const x of shortfalls) byCust.set(x.customerId, [...(byCust.get(x.customerId) ?? []), x]);
+    for (const [customerId, list] of byCust) await db.transaction(async (tx) => {
+      for (const x of list) {
+        let left = x.left;
+        for (const cr of await openUnapplied(tx, customerId)) { if (left <= 0) break; const use = Math.min(cr.amountCents - cr.appliedCents, left); await applyCredit(tx, companyId, cr.id, x.invId, use, null); left -= use; paid += use; }
+        unmet += left;
+      }
+    });
+    report["over-applications paid from unapplied credit ($)"] = paid / 100; if (unmet) report["over-applications with no credit to draw on ($, settled below)"] = unmet / 100;
+  }
+
+  // Credit memos (from the ledger list; SA has no detail call for them).
+  const creditRows = txRows.filter((t) => t.Type === "Credit Memo" && (!SINCE || t.Date >= SINCE));
+  const creditCustomers = new Set<string>();
+  await db.transaction(async (tx) => {
+    for (const c of creditRows) {
+      const key = keyOfClient.get(c["SA ClientID"]); const customerId = key && linked("customer", key);
+      if (!customerId) { bump("credits skipped (no customer)"); continue; }
+      if (linked("credit", c["SA Transaction ID"])) { bump("credits already imported"); creditCustomers.add(customerId); continue; }
+      const amount = Math.abs(cents(c.Amount));
+      const ref = c["Number / Ref"] || "";
+      const id = DRY ? randomUUID() : (await tx.insert(customerCredits).values({ companyId, number: await nextCreditNumber(tx, companyId), customerId, propertyId: null, amountCents: amount, reason: /bad debt|write/i.test(ref) ? "refund_writeoff" : "other", description: "Account credit", note: `Service Autopilot credit memo${ref ? ` ${ref}` : ""} of ${c.Date}`, issuedOn: c.Date, status: "open" }).returning({ id: customerCredits.id }))[0].id;
+      await link(tx, "credit", c["SA Transaction ID"], id); bump("credits made"); creditCustomers.add(customerId);
+    }
+  });
+
+  // Recompute every touched invoice, then settle each one the way Service Autopilot did: where SA shows a smaller
+  // balance than payments alone explain, the difference was a credit memo or leftover prepayment applied there.
+  // Imported credit memos are applied first (same customer, oldest first); whatever is still unexplained becomes a
+  // "balance adjustment" credit on that invoice, so the two ledgers end on the same balances.
+  if (!DRY) {
+    let n = 0;
+    for (const invId of touched) { await db.transaction(async (tx) => { await refreshInvoice(tx, invId); }); if (++n % 5000 === 0) console.log(`refreshed ${n}/${touched.size}`); }
+    const saBalance = new Map<string, number>();
+    for (const t of txRows) if (t.Type === "Invoice") { const id = linked("invoice", t["SA Transaction ID"]); if (id) saBalance.set(id, Math.max(0, cents(t["Invoice Balance"]))); }
+    const ids = [...touched];
+    const toSettle: { id: string; customerId: string; number: number | null; diff: number }[] = [];
+    let open = 0, saOpen = 0, under = 0;
+    for (let i = 0; i < ids.length; i += 1000) {
+      const rows = await db.select({ id: invoices.id, customerId: invoices.customerId, total: invoices.totalCents, paid: invoices.paidCents, credited: invoices.creditedCents, number: invoices.number }).from(invoices).where(inArray(invoices.id, ids.slice(i, i + 1000)));
+      for (const r of rows) {
+        const bal = Math.max(0, r.total - r.paid - r.credited); const sa = saBalance.get(r.id);
+        if (sa == null) { open += bal; continue; }
+        saOpen += sa;
+        if (bal - sa > 1) toSettle.push({ id: r.id, customerId: r.customerId, number: r.number, diff: bal - sa });
+        else if (sa - bal > 1) { under++; open += bal; if (under <= 30) warn(`Invoice ${r.number}: Crewdesk balance ${(bal / 100).toFixed(2)} is below SA's ${(sa / 100).toFixed(2)} (a payment SA later moved or refunded); left as is`); }
+        else open += bal;
+      }
+    }
+    toSettle.sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
+    for (const t of toSettle) { const sa = saBalance.get(t.id) ?? 0; open += sa; } // what SA still shows open on them
+    // SA's own figure for credit memos applied to each invoice, and its card-refund write-offs, by Crewdesk customer.
+    const saCreditApplied = new Map<string, number>();
+    const refundOffsets = new Map<string, { amount: number; date: string }[]>();
+    for (const t of txRows) {
+      if (t.Type === "Invoice") { const id = linked("invoice", t["SA Transaction ID"]); if (id) saCreditApplied.set(id, cents(t["Credit Applied"])); }
+      if (t.Type === "Refund (offset)") { const key = keyOfClient.get(t["SA ClientID"]); const cid = key && linked("customer", key); if (cid) refundOffsets.set(cid, [...(refundOffsets.get(cid) ?? []), { amount: Math.abs(cents(t.Amount)), date: t.Date }]); }
+    }
+    const memoIds = new Set([...links.entries()].filter(([k]) => k.startsWith("credit:")).map(([, v]) => v));
+    const byCustomer = new Map<string, typeof toSettle>();
+    for (const s of toSettle) byCustomer.set(s.customerId, [...(byCustomer.get(s.customerId) ?? []), s]);
+    let adjustmentCents = 0, fromMemos = 0, refundCents = 0;
+    for (const [customerId, list] of byCustomer) {
+      await db.transaction(async (tx) => {
+        const memos = (await tx.select().from(customerCredits).where(and(eq(customerCredits.customerId, customerId), eq(customerCredits.status, "open"))).orderBy(customerCredits.issuedOn)).filter((m) => memoIds.has(m.id));
+        for (const s of list) {
+          let left = s.diff;
+          let memoRoom = Math.min(left, saCreditApplied.get(s.id) ?? 0);
+          for (const m of memos) {
+            const room = m.amountCents - m.appliedCents; if (room <= 0 || memoRoom <= 0) continue;
+            const use = Math.min(room, memoRoom);
+            await applyCredit(tx, companyId, m.id, s.id, use, null); m.appliedCents += use; left -= use; memoRoom -= use; fromMemos += use;
+          }
+          if (left > 0) {
+            // A card refund SA booked against this invoice? Its "Refund (offset)" row is the write-off.
+            const offs = refundOffsets.get(customerId) ?? []; const hit = offs.findIndex((o) => Math.abs(o.amount - left) <= 1);
+            const isRefund = hit >= 0; if (isRefund) offs.splice(hit, 1);
+            const [adj] = await tx.insert(customerCredits).values({ companyId, number: await nextCreditNumber(tx, companyId), customerId, amountCents: left,
+              reason: isRefund ? "refund_writeoff" : "billing_correction", description: isRefund ? "Card refund" : "Balance adjustment",
+              note: isRefund ? `Refunded to the card in Service Autopilot; this closes invoice ${s.number ?? ""}`.trim() : `Service Autopilot showed invoice ${s.number ?? ""} settled by a credit or prepayment its export does not itemise`.trim(), issuedOn: today, status: "open" }).returning();
+            await applyCredit(tx, companyId, adj.id, s.id, left, null);
+            if (isRefund) { refundCents += left; bump("card refund write-offs made"); } else { adjustmentCents += left; bump("balance adjustment credits made"); }
+          }
+        }
+      });
+    }
+    report["open balance after import ($)"] = Math.round(open) / 100; report["open balance in SA ($)"] = saOpen / 100; report["settled by imported credit memos ($)"] = fromMemos / 100;
+    report["settled by balance adjustments ($)"] = adjustmentCents / 100; report["settled as card refunds ($)"] = refundCents / 100; report["invoices below SA balance"] = under;
+    const [{ openCredit }] = await db.select({ openCredit: sql<number>`coalesce(sum(${customerCredits.amountCents} - ${customerCredits.appliedCents}), 0)::int` }).from(customerCredits).where(and(eq(customerCredits.companyId, companyId), eq(customerCredits.status, "open")));
+    report["open customer credit after import ($)"] = openCredit / 100;
+  }
+  console.log("ledger:", JSON.stringify(report));
+}
+
+console.log("\nDone.", DRY ? "(dry run: nothing written)" : "");
+console.log(JSON.stringify(report, null, 1));
+if (warnings.length) { console.log(`\n${report.warnings} warnings (first ${warnings.length}):`); for (const w of warnings.slice(0, 50)) console.log(" -", w); }
+await pool.end();

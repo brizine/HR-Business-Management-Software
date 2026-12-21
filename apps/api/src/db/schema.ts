@@ -2549,6 +2549,28 @@ export const invoicePayments = pgTable(
   ],
 );
 
+/**
+ * Which Crewdesk row a record from another system became (the Service Autopilot migration: customers, properties,
+ * packages, invoices, payments, credits). `source` names the system, `kind` the sort of record, `externalId` its id
+ * there. An import that runs again finds its earlier work here instead of making it twice.
+ */
+export const importLinks = pgTable(
+  "import_links",
+  {
+    id: id(),
+    companyId: companyId(),
+    source: text("source").notNull(),
+    kind: text("kind").notNull(),
+    externalId: text("external_id").notNull(),
+    localId: uuid("local_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("import_links_external_idx").on(t.companyId, t.source, t.kind, t.externalId),
+    index("import_links_local_idx").on(t.localId),
+  ],
+);
+
 /** Which Bigcapital record a Crewdesk thing became, where the thing has no column of its own (e.g. price-list items). */
 export const bigcapitalLinks = pgTable(
   "bigcapital_links",
