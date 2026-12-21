@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import {
   CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, customerName, statusWord, PROPERTY_ROLE_LABELS,
   cancelEffectsText, formatAddress, formatCustomValue, formatPhone, formatPhoneTyping, type CancelEffects, type ContactMethod, type CustomerKind, type DeliveryMethod, type NotifyBefore, type PropertyRole,
@@ -16,7 +16,7 @@ import { Icon } from "@/components/icons";
 import { CustomerBilling } from "@/components/invoices";
 import { CreditForm } from "@/components/credits";
 import { CustomerLevelBilling } from "@/components/level-billing";
-import { CancelEffectsList, CancelForm, ReactivateForm, CustomerFields, NEW_CONTACT, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
+import { CancelEffectsList, CancelForm, ReactivateForm, NEW_CONTACT, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "@/components/custom-fields";
 import { CopyPhones, CustomerEmails, EmailComposer } from "@/components/customer-messages";
 import { NewEmailCard } from "@/components/email-replies";
@@ -51,7 +51,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   useAutopayChanged(id, () => customer.reload());
   // Made inactive or reactivated: their work orders, packages, autopay and tags changed with it, so those boxes are read again.
   const [endedVersion, setEndedVersion] = useState(0);
-  const [editing, setEditing] = useState(false);
+  // Bumped to open Customer Info's Edit details from elsewhere on the page (Invoice Settings' Change).
+  const [editAsk, setEditAsk] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   // Reactivate found cancelled work to offer: the Bring back list shows before anything is changed.
   const [reactivating, setReactivating] = useState(false);
@@ -125,7 +126,6 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
           onText={() => { if (texting.data?.connected) { setTab("communication"); setTextFocus((n) => n + 1); } else setPanel("text"); }}
           onEmail={() => setPanel("email")} />
         <button type="button" className="btn head-icon no-print" disabled={action.busy} aria-label="View as customer" title="View as customer: their customer portal as they see it (new window)" onClick={viewAs}><Icon name="eye" size={17} /></button>
-        {c.status !== "cancelled" && <button className="btn no-print" onClick={() => { setEditing(!editing); setTab("details"); }}>Edit</button>}
         <Popover label={<>Create ▾</>} open={open === "create"} setOpen={toggle("create")} align="right" buttonClass="btn primary no-print">
           <div className="cl-menu">
             <Link href={`/visits/new?customerId=${id}`}>Work order</Link>
@@ -208,11 +208,11 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
       {tab === "files" && (
         <div className="card"><VisitFiles base={`/customers/${id}`} canAdd canManage /></div>
       )}
-      {tab === "details" && (editing ? <EditCustomer customer={c} tags={tags} onDone={() => { setEditing(false); reload(); }} /> : (
+      {tab === "details" && (
         // Two columns of boxes; in the layout editor each box moves up or down its column, or to the other one.
         <>
         {/* Customer Info across the top, with their account at its right; then two columns of boxes. */}
-        <CustomerInfoBox customer={c} tags={tags} more={more} setMore={setMore} onSaved={reload}
+        <CustomerInfoBox customer={c} tags={tags} more={more} setMore={setMore} onSaved={reload} editAsk={editAsk}
           aside={<AccountPanel key={`acct-${creditVersion}-${version}`} customerId={id} onChanged={(m) => { setNotice(m); setCreditVersion((v) => v + 1); }}
             onAddCredit={() => { setCrediting(true); window.scrollTo({ top: 0, behavior: "smooth" }); }} />} />
         <div className="cp-grid" data-lcolumns="" data-lkey="detail columns">
@@ -256,7 +256,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
             <Timeline customerId={id} version={version} />
             <PaymentMethodsCard key={`pm-${endedVersion}`} customerId={id} customerName={c.name} onNotice={setNotice}
               needsCard={(c.properties ?? []).filter((p: any) => p.needsCard).map((p: any) => ({ street: p.street, why: p.needsCard }))} />
-            <InvoiceDefaultsBox customer={c} onEdit={() => setEditing(true)} onSaved={reload} />
+            <InvoiceDefaultsBox customer={c} onEdit={() => setEditAsk((n) => n + 1)} onSaved={reload} />
             <PortalBox customer={c} busy={action.busy} onViewAs={viewAs} />
             <CustomerLevelBilling customerId={id} />
             {c.cancellations.length > 0 && (
@@ -277,7 +277,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
           </div>
         </div>
         </>
-      ))}
+      )}
     </>
   );
 }
@@ -313,7 +313,11 @@ function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any
 /** An email that, in a narrow cell, wraps after the @ rather than in the middle of a word (nothing extra is copied). */
 const wrapEmail = (email: string) => { const at = email.indexOf("@"); return at < 0 ? email : <>{email.slice(0, at + 1)}<wbr />{email.slice(at + 1)}</>; };
 
-function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: { customer: any; tags: any[]; more: boolean; setMore: (v: boolean) => void; onSaved: () => void; /** Their account, at the box's right. */ aside?: React.ReactNode }) {
+/**
+ * Customer Info: everything about the customer, and the one place to change it (there's no other Edit for a
+ * customer). `editAsk`: bumped elsewhere on the page (Invoice Settings' Change) to open Edit details here.
+ */
+function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside, editAsk = 0 }: { customer: any; tags: any[]; more: boolean; setMore: (v: boolean) => void; onSaved: () => void; /** Their account, at the box's right. */ aside?: React.ReactNode; editAsk?: number }) {
   const sources = useMenus().leadSources;
   const { can } = useAuth();
   const admin = can("admin");
@@ -328,6 +332,13 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
   const [exempting, setExempting] = useState(false);
   const person = [c.title, c.firstName, c.lastName].filter(Boolean).join(" ");
   const active = c.status !== "cancelled";
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!editAsk || !active) return;
+    setEditing(customerFormValue(c));
+    boxRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [editAsk]); // eslint-disable-line react-hooks/exhaustive-deps
+  const kind = editing ? editing.kind : c.kind;
   const set = (patch: Partial<ReturnType<typeof customerFormValue>>) => setEditing((v) => (v ? { ...v, ...patch } : v));
   const item = (label: string, view: React.ReactNode, edit?: React.ReactNode, o: { wide?: boolean; key?: string } = {}) => (
     <div key={o.key ?? label} className={`prop-item${o.wide ? " wide" : ""}`} aria-label={label}>
@@ -370,11 +381,11 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
   });
   return (
     // data-lkey: it was called Main Info; the key keeps its place in layouts saved under that name.
-    <div className="card stack" data-lkey="Main Info">
+    <div className="card stack" data-lkey="Main Info" ref={boxRef}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2 className="cp-h">Customer Info</h2>
         <div className="row">
-          {active && !editing && <button type="button" className="btn no-print" title="Change their name, phone numbers, email, billing address, tags, custom fields and the rest here" onClick={() => setEditing(customerFormValue(c))}>Edit details</button>}
+          {active && !editing && <button type="button" className="btn no-print" data-edit-customer title="Change anything about them: name, phone numbers, email, billing address, tags, invoice defaults, custom fields and the rest" onClick={() => setEditing(customerFormValue(c))}>Edit details</button>}
           {admin && !editing && <button type="button" className="btn no-print" title="Add your own field to every customer" onClick={() => setAddingField(true)}><Icon name="plus" size={14} /> Add custom field</button>}
         </div>
       </div>
@@ -386,7 +397,16 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
             {CUSTOMER_KINDS.map((k) => <option key={k} value={k}>{CUSTOMER_KIND_LABELS[k]}</option>)}
           </select>
         ))}
-        {(c.kind !== "residential" || (editing && editing.kind !== "residential")) && item(editing?.kind === "hoa" || c.kind === "hoa" ? "HOA name" : "Company name", c.companyName, editing && input("companyName", "Company name", { required: true }))}
+        {kind !== "residential"
+          ? item(kind === "hoa" ? "HOA name" : "Company name", c.companyName, editing && input("companyName", "Company name", { required: true }))
+          : (c.companyName || editing) && item("Company", c.companyName, editing && input("companyName", "Company (optional)", { placeholder: "Optional" }))}
+        {/* A lead becomes a customer here (or when they accept an estimate). */}
+        {c.status === "lead" && item("Status", "Lead (hasn't bought yet)", editing && (
+          <select aria-label="Status" value={editing.status} onChange={(e) => set({ status: e.target.value })} data-customer-status>
+            <option value="lead">Lead (hasn&apos;t bought yet)</option>
+            <option value="active">Active customer</option>
+          </select>
+        ))}
         {item(c.kind !== "residential" ? "Contact" : "Name", person, editing && (
           <div className="row nowrap" style={{ gap: 6 }}>
             {input("title", "Title", { placeholder: "Title", maxLength: 20, style: { maxWidth: 70 } })}
@@ -522,6 +542,17 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
               </div>
             ))}
             {item("Discount", c.discountPercent ? `${c.discountPercent}%` : "None", editing && input("discountPercent", "Discount %", { inputMode: "decimal", placeholder: "0" }))}
+            {/* Their own rate, when they aren't exempt (blank: the property's, else the company's). */}
+            {!(editing ? editing.taxExempt : c.taxExempt) && item("Sales tax rate", c.taxRate != null ? `${c.taxRate}%` : <span className="muted">The usual rate</span>,
+              editing && input("taxRate", "Their own tax rate (%)", { inputMode: "decimal", placeholder: "Blank: the property's, else the company's" }))}
+            {item("Days to pay", c.termsDays != null ? `${c.termsDays} days` : <span className="muted">Your usual terms</span>,
+              editing && input("termsDays", "Days to pay", { inputMode: "numeric", placeholder: "Blank: your usual terms" }))}
+            {item("PO number", c.poRequired ? "Needed on every invoice" : "Not needed", editing && (
+              <label className="check"><input type="checkbox" checked={editing.poRequired} onChange={(e) => set({ poRequired: e.target.checked })} /> Needs a PO number on invoices</label>
+            ))}
+            {item("Notes on invoices", c.invoiceNotes ? <span style={{ whiteSpace: "pre-wrap" }}>{c.invoiceNotes}</span> : null, editing && (
+              <textarea aria-label="Notes on invoices" rows={2} maxLength={2000} value={editing.invoiceNotes} placeholder="e.g. Gate code 1234. Bill to the HOA office." onChange={(e) => set({ invoiceNotes: e.target.value })} />
+            ), { wide: !!editing || (c.invoiceNotes ?? "").length > 60 })}
           </>
         )}
         {editing && (
@@ -546,18 +577,6 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside }: {
       </div>
       {addingField && <NewFieldModal appliesTo="customer" onClose={() => setAddingField(false)} onSaved={() => { setAddingField(false); fieldsChanged(); }} />}
     </div>
-  );
-}
-
-function EditCustomer({ customer, tags, onDone }: { customer: any; tags: any[]; onDone: () => void }) {
-  const [value, setValue] = useState(customerFormValue(customer));
-  const { busy, error, run } = useAction();
-  return (
-    <form className="card stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await api(`/customers/${customer.id}`, { method: "PUT", body: customerBody(value) }); onDone(); }); }}>
-      <CustomerFields value={value} onChange={setValue} tags={tags} showStatus={customer.status === "lead"} />
-      <ErrorBox error={error} />
-      <div className="row"><button className="btn primary" disabled={busy}>Save</button><button type="button" className="btn" onClick={onDone}>Cancel</button></div>
-    </form>
   );
 }
 

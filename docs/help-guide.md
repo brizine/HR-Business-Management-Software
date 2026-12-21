@@ -990,13 +990,17 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       account* below), and a contact with a cell phone has a **Text** button that opens their conversation (kept with
       the customer's texts). **Show more** adds
       customer #, county, how they heard about us (suggested from your list under Settings → Lists & Fields →
-      Drop-down Lists, or type another), customer since, tax exempt and discount (Show more or
+      Drop-down Lists, or type another), customer since, tax exempt, discount, their own **sales tax rate** (when
+      they aren't exempt; blank: the property's, else the company's), **days to pay**, whether invoices need a **PO
+      number**, and **notes on their invoices** (Show more or
       Show less stays as you last left it, on every customer's page, on that browser). Like the Property Info box,
       **Edit details** turns these into boxes to type in right there, custom fields and other contacts included (**Add a
       contact**, **Remove**, tick **Copy on invoices**); **Save details** saves
       them together (or **Cancel**). Preferred payment, invoice delivery, the pre-visit notice and the card switch save
-      as soon as they're changed. Owners and admins get **Add custom field** beside Edit details. The page's **Edit**
-      button still opens the full form (invoice defaults, other contacts and the rest). In the layout editor each
+      as soon as they're changed. Owners and admins get **Add custom field** beside Edit details. This box is the one
+      place to change anything about the customer: there's no separate Edit at the top of the page. A residential
+      customer can have an optional **Company**, and a lead has a **Status** (Lead or Active customer) to make them a
+      customer by hand. **Change** in the Invoice Settings box opens Edit details here. In the layout editor each
       detail can be moved or hidden.
   - **Left column:**
     - **Customer notes:** office-only notes you can save right there.
@@ -1128,7 +1132,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
 - **The Property Info box:** everything about the property in one box, each piece its own item, and the one place
   to change any of it (there's no separate Edit at the top of the page). It starts with the **Service Address** and
   the **Label** (an optional name, such as "Rental A" or "Clubhouse", shown under the address at the top of the
-  page), and has the **Tags** and the **Sales Tax Rate** (blank: the customer's, else the company's). Every item is
+  page), then the **Type** (Residential, Commercial or HOA: the bill-to customer's, with a link to change it on
+  their page; it also shows under the address), and has the **Tags** and the **Sales Tax Rate** (blank: the
+  customer's, else the company's). Every item is
   a cell of the same size with its title above its value, so they sit side by side across the box; only long
   **Access Notes** or **Notes** (more than about 60 letters, or more than one line), an open **Pin Location** or
   **Measurement**, and the **card on file** warning take a whole row. On a phone the box shows two cells a row.
