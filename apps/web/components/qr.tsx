@@ -25,17 +25,23 @@ export function QrCode({ value, size = 160 }: { value: string; size?: number }) 
   return <div className="qr" style={{ width: size, height: size }} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
+/** Label sizes: large (4″ × 2″) and small (2.6″ × 1″) sheets, or a 2″ × 1.18″ thermal label printer's roll. */
+export type LabelSize = "large" | "small" | "thermal";
+const QR_PX: Record<LabelSize, number> = { large: 130, small: 84, thermal: 102 };
+
 /** A printable label: QR, asset name and its code (for typing in if the QR is damaged). */
-export function AssetLabel({ asset, company, size = "large" }: { asset: { name: string; qrCode: string; licensePlate?: string | null; serialNumber?: string | null }; company: string; size?: "small" | "large" }) {
+export function AssetLabel({ asset, company, size = "large" }: { asset: { name: string; qrCode: string; licensePlate?: string | null; serialNumber?: string | null }; company: string; size?: LabelSize }) {
   const id = asset.licensePlate || asset.serialNumber;
   return (
-    <div className={`label label-${size}`}>
-      <QrCode value={assetQrUrl(asset.qrCode)} size={size === "large" ? 130 : 84} />
+    <div className={`label label-${size}`} data-label={asset.qrCode}>
+      <QrCode value={assetQrUrl(asset.qrCode)} size={QR_PX[size]} />
       <div className="label-text">
         <div className="label-name">{asset.name}</div>
         {id && <div className="label-sub">{id}</div>}
         <div className="label-sub">Scan to inspect or report an issue</div>
-        <div className="label-code">{company} · {asset.qrCode}</div>
+        {size === "thermal"
+          ? <><div className="label-sub label-co">{company}</div><div className="label-code">{asset.qrCode}</div></>
+          : <div className="label-code">{company} · {asset.qrCode}</div>}
       </div>
     </div>
   );

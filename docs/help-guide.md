@@ -5857,7 +5857,13 @@ new tab (until Bigcapital is connected, the link opens Settings → Integrations
   e.g. 60, 30, 7), how often to repeat once expired (blank = once), and **Who gets them** (tick
   people, e.g. the office manager; none ticked = everyone who manages the fleet).
 - **Print QR labels:** scanning a label with any phone camera opens a page to inspect, log a
-  reading or report an issue.
+  reading or report an issue. Tick the equipment, pick a size and click **Print**:
+  - **Large (4″ × 2″)** and **Small (2.6″ × 1″)** fill a sheet, for plain paper or adhesive label sheets.
+  - **Thermal printer (2″ × 1.18″)** prints each label as a page of its own, edge to edge, in black only (a thermal
+    printer has no grey). In the print box choose the label printer, set its paper size to the 2″ × 1.18″ label
+    (under **More settings**), **Margins: None** and **Scale: 100**.
+  - The size you pick is remembered on that computer, so the one by the label printer opens on Thermal.
+  - **Print label** on an asset's page opens the same screen with only that asset ticked.
 
 ## Repair Orders
 

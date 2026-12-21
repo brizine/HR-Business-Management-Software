@@ -263,6 +263,14 @@ tr.openrow td { background: var(--bg); }
 .label-small .label-sub { font-size: 8px; }
 .label-code { font-family: ui-monospace, monospace; font-size: 11px; color: #444; margin-top: 4px; letter-spacing: .04em; }
 .label-small .label-code { font-size: 8px; margin-top: 1px; }
+/* Thermal: a 2″ × 1.18″ label, QR on the left at nearly the full height. Black only (a thermal printer has no grey). */
+.labelsheet-thermal { grid-template-columns: repeat(auto-fill, 2in); }
+.label-thermal { width: 2in; height: 1.18in; padding: 0.03in 0.05in 0.03in 0.02in; gap: 0.04in; border-radius: 3px; color: #000; }
+.label-thermal .qr { flex: none; }
+.label-thermal .label-name { font-size: 10.5px; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.label-thermal .label-sub { font-size: 7.5px; line-height: 1.2; color: #000; overflow-wrap: anywhere; }
+.label-thermal .label-co { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 1px; }
+.label-thermal .label-code { font-size: 8.5px; color: #000; margin-top: 1px; letter-spacing: .02em; }
 .printonly { display: none; }
 @media print {
   .sidebar, .topbar, .rail, .noprint { display: none !important; }
@@ -272,6 +280,10 @@ tr.openrow td { background: var(--bg); }
   .main { padding: 0; }
   body { background: #fff; }
   .label { border-color: #c8c8c8; }
+  /* One label per page, edge to edge, with no outline for the printer to print. */
+  .labelsheet-thermal { display: block; }
+  .labelsheet-thermal .label { border: 0; border-radius: 0; break-after: page; page-break-after: always; }
+  .labelsheet-thermal .label:last-child { break-after: auto; page-break-after: auto; }
 }
 
 /* Scan landing page (phone-first) */
