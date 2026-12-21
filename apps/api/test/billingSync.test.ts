@@ -19,7 +19,9 @@ let taxFeatureOff = true;
 const taxRates: { id: number; name: string; code: string; rate: number }[] = [];
 let nextId = 500;
 const items: { id: number; name: string }[] = [{ id: 99, name: "Core aeration" }];
-const ACCOUNTS = [["1020", 1002], ["1030", 1034], ["4000", 1026], ["4100", 1047], ["4200", 1048], ["4950", 1028]].map(([code, id]) => ({ id, code, name: `Acct ${code}`, account_type: "income", active: true }));
+const ACCOUNTS: { id: number; code: string; name: string; account_type: string; active: boolean }[] = [["1020", 1002], ["1030", 1034], ["4000", 1026], ["4100", 1047], ["4200", 1048], ["4950", 1028], ["20006", 1090]]
+  .map(([code, id]) => ({ id: id as number, code: code as string, name: `Acct ${code}`, account_type: "income", active: true }));
+const applied: { id: number; creditNoteId: number; invoiceId: number; amount: number }[] = [];
 let server: Server;
 let baseUrl = "";
 
@@ -34,6 +36,14 @@ function fake() {
       const send = (status: number, data: unknown) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
       if (req.headers.authorization !== "Bearer bc_test_key") return send(401, { message: "Unauthorized" });
       if (req.method === "GET" && path.startsWith("/accounts")) return send(200, { accounts: ACCOUNTS });
+      if (req.method === "POST" && path === "/accounts") { const id = nextId++; ACCOUNTS.push({ id, code: body.code, name: body.name, account_type: body.accountType, active: true }); return send(200, { id }); }
+      if (path.startsWith("/credit-notes")) {
+        const seg = path.split("?")[0].split("/");
+        if (req.method === "POST" && seg.length === 2) return send(201, { id: nextId++ });
+        if (req.method === "POST" && seg[3] === "apply-invoices") { for (const e of body.entries) applied.push({ id: nextId++, creditNoteId: Number(seg[2]), invoiceId: e.invoiceId, amount: e.amount }); return send(200, {}); }
+        if (req.method === "GET" && seg[3] === "applied-invoices") return send(200, applied.filter((a) => a.creditNoteId === Number(seg[2])).map((a) => ({ id: a.id, invoice_id: a.invoiceId, amount: a.amount })));
+        return send(200, {});
+      }
       if (req.method === "GET" && path.startsWith("/items")) return send(200, { items });
       if (req.method === "POST" && path === "/items") {
         if (items.some((i) => i.name.toLowerCase() === body.name.toLowerCase())) return send(400, { errors: [{ type: "ITEM_NAME_EXISTS", code: 100 }] });
@@ -190,12 +200,40 @@ describe("Bigcapital billing sync", () => {
     ID.retried = id;
   });
 
-  it("voiding a sent invoice deletes the Bigcapital copy", async () => {
-    const bcId = (await call("GET", `/invoices/${ID.retried}`, "owner")).body.bigcapitalInvoiceId;
-    await call("POST", `/invoices/${ID.retried}/void`, "owner", { reason: "Duplicate" });
+  it("voiding an invoice in the month of its date deletes the Bigcapital copy", async () => {
+    const today = (await call("GET", "/my-day", "owner")).body.today as string;
+    const id = await sentInvoice(ID.rita, [{ description: "Spring cleanup", quantity: 1, unitPriceCents: 20000, incomeAccountCode: "4200" }], { issueDate: today, dueDate: today });
+    const bcId = (await call("GET", `/invoices/${id}`, "owner")).body.bigcapitalInvoiceId;
+    expect(bcId).toBeTruthy();
+    await call("POST", `/invoices/${id}/void`, "owner", { reason: "Duplicate" });
     await flushBillingSync();
     expect(last("DELETE", "/sale-invoices")!.path).toBe(`/sale-invoices/${bcId}`);
-    expect((await call("GET", `/invoices/${ID.retried}`, "owner")).body.bigcapitalInvoiceId).toBeNull();
+    expect((await call("GET", `/invoices/${id}`, "owner")).body.bigcapitalInvoiceId).toBeNull();
+  });
+
+  it("voiding an invoice in a later month keeps it in its own month and cancels it with a credit note on the day it was voided", async () => {
+    const today = (await call("GET", "/my-day", "owner")).body.today as string;
+    const detail = (await call("GET", `/invoices/${ID.retried}`, "owner")).body;
+    expect(detail.issueDate.slice(0, 7) < today.slice(0, 7)).toBe(true);
+    const bcId = detail.bigcapitalInvoiceId;
+    const n = calls.length;
+    await call("POST", `/invoices/${ID.retried}/void`, "owner", { reason: "Customer moved" });
+    await flushBillingSync();
+    const steps = () => calls.slice(n).filter((c) => c.method !== "GET");
+    expect(steps().map((c) => `${c.method} ${c.path.replace(/\d+/g, "#")}`)).toEqual(["POST /credit-notes", "POST /credit-notes/#/apply-invoices"]);
+    const note = steps()[0].body;
+    expect(note).toMatchObject({ creditNoteDate: today, creditNoteNumber: `VOID-${detail.number}`, referenceNo: `Invoice ${detail.number}`, open: true });
+    expect(note.note).toMatch(new RegExp(`cancelled on ${today} \\(Customer moved\\); it stays in ${detail.issueDate.slice(0, 7)} as reported`));
+    // The same income account as the invoice's line (4200), for the whole invoice.
+    expect(note.entries).toEqual([expect.objectContaining({ rate: 200, quantity: 1, sellAccountId: 1048 })]);
+    expect(steps()[1].body.entries).toEqual([{ invoiceId: Number(bcId), amount: 200 }]);
+    const after = (await call("GET", `/invoices/${ID.retried}`, "owner")).body;
+    expect(after.bigcapitalInvoiceId).toBe(bcId);
+    expect(after.sync.invoice).toMatchObject({ status: "posted" });
+    // Done once: the button (or the scheduled retry) makes nothing new.
+    const m = calls.length;
+    expect((await call("POST", `/invoices/${ID.retried}/sync`, "owner")).status).toBe(200);
+    expect(calls.slice(m).filter((c) => c.method !== "GET")).toEqual([]);
   });
 
   it("card payments go to Card Processor Clearing; a refund replaces the payment with what's left; clearing and failed bank payments stay out", async () => {
@@ -396,5 +434,22 @@ describe("Bigcapital billing sync", () => {
     await sentInvoice(ID.rita, [{ description: "Mulch", quantity: 1, unitPriceCents: 650, incomeAccountCode: "4950", taxRate: 8.625 }]);
     expect(calls.slice(n).filter((c) => c.path.startsWith("/tax-rates"))).toEqual([]);
     expect(last("POST", "/sale-invoices")!.body).not.toHaveProperty("adjustment");
+
+    // Voided in a later month: the credit note takes back the income ($97.20 after the discount, split 1,300 : 9,500
+    // between the lines' accounts); credit notes carry no tax, so the $1.01 tax is closed through 1045 Crewdesk
+    // Clearing (made the first time it's needed) with a journal out of Tax Payable.
+    const v = calls.length;
+    await call("POST", `/invoices/${id}/void`, "owner", { reason: "Wrong customer" });
+    await flushBillingSync();
+    const steps = calls.slice(v).filter((c) => c.method !== "GET");
+    expect(steps.map((c) => `${c.method} ${c.path.replace(/\d+/g, "#")}`)).toEqual([
+      "POST /credit-notes", "POST /credit-notes/#/apply-invoices", "POST /accounts", "POST /payments-received", "POST /manual-journals",
+    ]);
+    expect(steps[0].body.entries).toEqual([expect.objectContaining({ rate: 11.7, sellAccountId: 1028 }), expect.objectContaining({ rate: 85.5, sellAccountId: 1048 })]);
+    expect(steps[1].body.entries[0].amount).toBe(97.2);
+    const clearing = ACCOUNTS.find((a) => a.code === "1045")!.id;
+    expect(steps[3].body).toMatchObject({ depositAccountId: clearing, amount: 1.01 });
+    expect(steps[4].body.entries).toEqual([expect.objectContaining({ accountId: 1090, debit: 1.01 }), expect.objectContaining({ accountId: clearing, credit: 1.01 })]);
+    expect((await db.select().from(invoices).where(eq(invoices.id, id)))[0].bigcapitalVoid).toEqual({ noteId: expect.any(String), applicationId: expect.any(String), paymentId: expect.any(String), journalId: expect.any(String) });
   });
 });

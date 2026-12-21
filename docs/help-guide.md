@@ -1846,7 +1846,12 @@ billing; admins change prices).
   happens: the customer the first time one of their invoices is sent (and any later changes to their name, email, phone
   or address); each sent invoice with the same number, each line in its service's income account; edits to an unpaid
   invoice; and each payment (cash, checks and other payments to 1020 Undeposited Funds; card and bank payments to 1030
-  Card Processor Clearing). Voiding an invoice or a payment removes it from Bigcapital. Drafts never go to the books.
+  Card Processor Clearing). Voiding a payment removes it from Bigcapital. **Voiding an invoice:** in the month of its
+  date, it's removed from Bigcapital; in a **later month**, it stays in Bigcapital in its own month (so that month stays
+  as it was reported) and is cancelled on the day you void it with a credit note **VOID-** and its number, on the
+  invoice's own income accounts, applied to it (any sales tax on it is taken back through 1045 Crewdesk Clearing, since
+  Bigcapital's credit notes carry no tax). Bad debts (invoices still owed that won't be paid) are left for your
+  accountant to write off at year end. Drafts never go to the books.
   The invoice page shows **Bigcapital: in the books**, or why it isn't yet; anything that didn't get through (for
   example while Bigcapital was restarting) is retried every few minutes, or click **Send to Bigcapital now**. Settings →
   Integrations lists anything still waiting. Sample customers are only sent from the test company, never to the real
@@ -1895,15 +1900,20 @@ billing; admins change prices).
     it too.
   - **Void** a pay link nobody used, or a cash or check prepayment entered by mistake (only before it has paid an
     invoice).
-  - **Bigcapital (income when received):** prepayments count as income the day they're received. The money goes
-    from Undeposited Funds (cash and checks) or Card Processor Clearing (card and bank) to each covered service's
-    income account (price-list services use their own account; for an entered amount, choose the account, 4000 Lawn
-    Treatment Programs by default). Each invoice it pays is closed in Bigcapital with a credit note on the same income
-    account, applied to the invoice, so the income isn't counted twice. The prepay discount goes to 4900 as a credit
-    note. Each refund is its own journal, on the day it was refunded (the day you paid it back for cash and
-    checks; the day Stripe made it for card and bank), taking the amount back out of income and out of the account
-    the money came into. A Stripe refund that fails or is cancelled comes out again; one whose amount Stripe
-    changes is posted again. Refunds made before this was added keep the one entry they already had.
+  - **Bigcapital (held until the work is done):** a prepayment is a liability until the work it pays for is done, as
+    your accountant asked. The day it's received, the money goes from Undeposited Funds (cash and checks) or Card
+    Processor Clearing (card and bank) into **2400 Customer Prepayments**, not income. The income is each invoice it
+    pays, in that invoice's month (so money taken in 2026 for the 2027 season is 2027 income). Each invoice it pays is
+    closed in Bigcapital with a payment into **1045 Crewdesk Clearing** (Crewdesk adds this account the first time
+    it's needed) and a journal on the same day moving that amount out of 2400 into 1045, so 1045 always nets to zero
+    and 2400 shows what's still held for customers. The prepay discount goes to 4900 as a credit note. Each refund is
+    its own journal, on the day it was refunded (the day you paid it back for cash and checks; the day Stripe made it
+    for card and bank), taking the amount out of 2400 and out of the account the money came into. A Stripe refund that
+    fails or is cancelled comes out again; one whose amount Stripe changes is posted again. Unused prepayments stay in
+    2400 until the work is done or the rest is refunded.
+  - **Booked before December 21, 2026:** prepayments were counted as income the day they came in. Each one (and each
+    invoice it paid, and its refunds) is taken out and booked again the new way by itself (a batch every few minutes), on
+    the same days, so the months it came in show the money held rather than earned.
 - **Settings → Company Defaults → Billing** (admins): the **next invoice number** (at switch-over, set it to follow Service
   Autopilot's last number), your usual **payment terms** (due on receipt, net 7/10/15/30/45/60), and whether a customer's credit is
   **used automatically** on their invoices when they're sent (on by default). A change to the terms reaches invoices sent from
@@ -3861,8 +3871,9 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
       invoice's page and it's tried again by itself.
     - Refunds made before this was added get their entries the next time the books are checked (within a few
       minutes).
-    - **Prepayment refunds** are their own entries on the day they were refunded too (see **Bigcapital (income when
-      received)** under Prepayments). A prepayment's own day isn't touched: it already counted all that came in.
+    - **Prepayment refunds** are their own entries on the day they were refunded too, out of 2400 (see **Bigcapital
+      (held until the work is done)** under Prepayments). A prepayment's own day isn't touched: it already counted all
+      that came in.
 - **View as customer:** the **eye** button at the top of a customer's page opens the portal exactly as they see it, in a new tab, for an
   hour. It's read-only: paying and changing details are turned off.
 - **Fees:** Stripe charges about 2.9% + 30¢ per card payment and 0.8% (up to $5) per bank payment; the fee shows on

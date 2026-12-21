@@ -79,7 +79,7 @@ const routes: FastifyPluginAsync = async (app) => {
       if (!link) throw new HttpError(400, "That property isn't one of this customer's");
     }
     const t = prepayTotals(body.coversCents, body.discountKind, body.discountValue);
-    // Where it counts as income when received: each price-list service's own account, otherwise the one chosen.
+    // Which income accounts it's for (kept with it): each price-list service's own account, otherwise the one chosen.
     const serviceIds = [...new Set(body.lines.map((l) => l.serviceTypeId).filter((x): x is string => !!x))];
     const accountOf = new Map((serviceIds.length ? await db.select({ id: serviceTypes.id, code: serviceTypes.incomeAccountCode }).from(serviceTypes)
       .where(and(eq(serviceTypes.companyId, companyId), inArray(serviceTypes.id, serviceIds))) : []).map((x) => [x.id, x.code]));
