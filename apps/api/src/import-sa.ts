@@ -228,6 +228,9 @@ if (ONLY.has("customers")) {
     }
 
     // Properties: one per SA record with a service address.
+    const addrKey = (street: string | null | undefined, zip: string | null | undefined) => `${(street ?? "").toLowerCase().replace(/\b(drive|dr)\b/g, "dr").replace(/\b(street|st)\b/g, "st").replace(/\b(avenue|ave)\b/g, "ave").replace(/\b(court|ct)\b/g, "ct").replace(/\b(lane|ln)\b/g, "ln").replace(/\b(road|rd)\b/g, "rd").replace(/\b(circle|cir)\b/g, "cir").replace(/\b(place|pl)\b/g, "pl").replace(/[^a-z0-9]/g, "")}|${(zip ?? "").slice(0, 5)}`;
+    const importedIds = new Set([...links.entries()].filter(([k]) => k.startsWith("property:")).map(([, v]) => v));
+    const existingProps = (await tx.select({ id: properties.id, street: properties.street, zip: properties.zip }).from(properties).where(eq(properties.companyId, companyId))).filter((e) => !importedIds.has(e.id));
     for (const p of propRows) {
       const cid = p["SA ClientID"]; const key = keyOfClient.get(cid);
       const customerId = key && linked("customer", key);
@@ -248,6 +251,10 @@ if (ONLY.has("customers")) {
       };
       const had = linked("property", cid);
       let propertyId = had;
+      if (!had) {
+        const clash = existingProps.find((e) => addrKey(e.street, e.zip) === addrKey(p.Street, p.Zip));
+        if (clash) { warn(`Property ${p.Street}, ${p.Zip} (${p.Customer}) already exists in Crewdesk as #${clash.id.slice(0, 8)} with another customer; not imported. Decide: delete the Crewdesk one and re-run, or link them.`); bump("properties skipped (address already in Crewdesk)"); continue; }
+      }
       if (had) { if (!DRY) await tx.update(properties).set(values).where(eq(properties.id, had)); bump("properties updated"); }
       else {
         propertyId = DRY ? randomUUID() : (await tx.insert(properties).values(values).returning({ id: properties.id }))[0].id;
@@ -294,8 +301,14 @@ if (ONLY.has("packages")) {
     const byPkg = new Map<string, Record<string, string>[]>();
     for (const c of catalogue) byPkg.set(c.Package, [...(byPkg.get(c.Package) ?? []), c]);
     const lineIdByPkgRound = new Map<string, string>(); // `${pkg}|${round#}|${round}` -> package_line id
+    const existingPkgs = await tx.select().from(packages).where(eq(packages.companyId, companyId));
+    const existingLines = existingPkgs.length ? await tx.select().from(packageLines).where(inArray(packageLines.packageId, existingPkgs.map((p) => p.id))) : [];
     for (const [name, rounds] of byPkg) {
       let pkgId = linked("package", name);
+      if (!pkgId) {
+        const same = existingPkgs.find((p) => tidy(p.name).toLowerCase() === tidy(name).toLowerCase());
+        if (same) { pkgId = same.id; await link(tx, "package", name, pkgId); bump("packages matched to existing by name"); }
+      }
       const ends = rounds.map((r) => r["Window end (MM-DD)"]).filter(Boolean).sort();
       const renewalDate = ends.length ? `${season}-${ends[ends.length - 1]}` : null;
       if (!pkgId) {
@@ -305,6 +318,10 @@ if (ONLY.has("packages")) {
       for (const r of rounds) {
         const ext = `${name}|${r["Round #"]}|${r.Round}`;
         let lid = linked("package_line", ext);
+        if (!lid) {
+          const sameLine = existingLines.find((l) => l.packageId === pkgId && tidy(l.description ?? "").toLowerCase() === tidy(r.Round).toLowerCase());
+          if (sameLine) { lid = sameLine.id; await link(tx, "package_line", ext, lid); bump("package rounds matched to existing"); }
+        }
         const start = r["Window start (MM-DD)"] ? `${season}-${r["Window start (MM-DD)"]}` : null;
         const end = r["Window end (MM-DD)"] ? `${season}-${r["Window end (MM-DD)"]}` : null;
         const vals = { packageId: pkgId, serviceTypeId: svcId.get(tidy(r.Round).toLowerCase()) ?? null, description: tidy(r.Round), quantity: 1, startDate: start, endDate: end && start && end < start ? `${season + 1}-${r["Window end (MM-DD)"]}` : end, notes: blank(r["Round description"]), sortOrder: Number(r["Round #"]) };
