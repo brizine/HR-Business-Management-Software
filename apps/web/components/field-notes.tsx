@@ -9,23 +9,24 @@ import { Empty, ErrorBox } from "./ui";
 import { PhotoFacts, type PhotoLocation } from "./visit-files";
 import { BoxTools } from "@/components/box-tools";
 
-/** One note from the field, with what the office can do about it. */
-function NoteCard({ n, onChanged }: { n: FieldNoteView; onChanged: () => void }) {
+/** One note from the field, with what the office can do about it. `here`: on its property's own page (a row in that box, no link back to the page). */
+function NoteCard({ n, onChanged, here = false }: { n: FieldNoteView; onChanged: () => void; here?: boolean }) {
   const act = useAction();
   const [sharing, setSharing] = useState(false);
   const [text, setText] = useState(n.body);
   const review = (reviewed: boolean) => act.run(async () => { await api(`/field-notes/${n.id}/review`, { method: "POST", body: { reviewed } }); onChanged(); });
   const share = () => act.run(async () => { await api(`/field-notes/${n.id}/share`, { method: "POST", body: { text: text.trim() } }); setSharing(false); onChanged(); });
   return (
-    <div className="card field-note" data-field-note>
+    <div className={here ? "field-note here" : "card field-note"} data-field-note>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
         <div style={{ minWidth: 0 }}>
           <span className={`badge ${n.scope === "property" ? "warn" : ""}`}>{FIELD_NOTE_SCOPE_LABELS[n.scope]}</span>{" "}
           <span className="muted">{[n.by ?? "Someone who has since left", fmtDateTime(n.at)].join(" · ")}</span>
           <p style={{ margin: "6px 0", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{n.body}</p>
           <div className="muted" style={{ fontSize: 13 }}>
-            {n.visit && <><Link href={`/visits/${n.visit.id}`}>{visitNumber(n.visit.number)} {n.visit.title}</Link>{n.visit.date ? ` (${fmtDate(n.visit.date)})` : ""}</>}
-            {n.property && <>{n.visit ? " · " : ""}<Link href={`/properties/${n.property.id}`}>{n.property.address}</Link></>}
+            {/* Where it came from: the stop's work order, a click away. */}
+            {n.visit ? <>From <Link href={`/visits/${n.visit.id}`} data-note-source>{visitNumber(n.visit.number)} {n.visit.title}{n.visit.date ? ` (${fmtDate(n.visit.date)})` : ""}</Link></> : "The work order it came from has been deleted"}
+            {n.property && !here && <>{n.visit ? " · " : ""}<Link href={`/properties/${n.property.id}`}>{n.property.address}</Link></>}
             {n.customer && <>{" · "}<Link href={`/customers/${n.customer.id}`}>{n.customer.name}</Link></>}
           </div>
           {n.sharedAt && <div className="muted" style={{ fontSize: 13, marginTop: 4 }} data-shared>Put in the property&rsquo;s notes {fmtDateTime(n.sharedAt)}: techs see it on every stop there.</div>}
@@ -66,6 +67,32 @@ export function FieldNotesList() {
       {!notes.length && !list.loading && <Empty>{tab === "new" ? "Nothing waiting. Notes techs send from a stop in the phone app show here." : "Nothing marked read yet."}</Empty>}
       <div className="stack">{notes.map((n) => <NoteCard key={n.id} n={n} onChanged={list.reload} />)}</div>
     </>
+  );
+}
+
+/**
+ * On a property's page: every note techs sent the office from stops there, newest first, read or not, with the same
+ * Mark read and Add to the property's notes… as Schedule → Notes from the Field. `onShared`: the property's own notes
+ * changed (a note was added to them), so the page reads the property again.
+ */
+export function PropertyFieldNotes({ propertyId, onShared }: { propertyId: string; onShared?: () => void }) {
+  const list = useApi<{ waiting: number; notes: FieldNoteView[] }>(`/field-notes?propertyId=${propertyId}`);
+  const notes = list.data?.notes ?? [];
+  const waiting = list.data?.waiting ?? 0;
+  const changed = () => { list.reload(); onShared?.(); };
+  return (
+    <div className="card stack" id="field-notes" data-lkey="property-field-notes" data-lheight-default="medium" data-property-field-notes>
+      <div className="row box-head">
+        <h2 style={{ margin: 0, fontSize: 16 }}>Notes from the Field</h2>
+        {notes.length > 0 && <span className="box-count"> · {notes.length}{waiting > 0 && <> <span className="badge warn" data-to-read>{waiting} to read</span></>}</span>}
+        <Link className="btn no-print" href="/field-notes">All notes from the field</Link>
+        <BoxTools name="Notes from the Field" />
+      </div>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>What techs sent the office from stops at this property, newest first. For the office only: customers never see these.</p>
+      <ErrorBox error={list.error} />
+      {list.data && !notes.length && <p className="muted" style={{ margin: 0 }} data-none>No notes from the field here yet. When a tech taps <strong>Note for the office</strong> on a stop at this property, it shows here.</p>}
+      {notes.length > 0 && <div data-notes-list>{notes.map((n) => <NoteCard key={n.id} n={n} here onChanged={changed} />)}</div>}
+    </div>
   );
 }
 

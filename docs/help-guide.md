@@ -4036,13 +4036,17 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   notes typed at **Completed** are different: a customer's service summary can include those, if you chose that.)
   - A note is about **This visit** ("customer asked about grubs, might want a quote") or **Every visit here**
     ("big dog, knock first"). The people who run the schedule get a notification when one arrives.
-  - **To read** lists the ones nobody has dealt with, newest first, with who wrote it, when, the work order, the
-    property and the customer. **Mark read** moves it to **Read** (**Not read yet** moves it back).
+  - **To read** lists the ones nobody has dealt with, newest first, with who wrote it, when, the work order it came
+    from (**From WO-…**, a link), the property and the customer. **Mark read** moves it to **Read** (**Not read yet** moves it back).
   - **Add to the property's notes…** is how a note reaches later techs. A box opens with the tech's words for
     you to reword for the next tech; saving puts it on the end of the property's **Access notes**, which show
     on every stop there in the phone app and on dispatch, and marks the note read. Nothing a tech writes shows
     to other techs until you do this, so a note about the customer stays with the office. A note can be added
     once; after that, edit the property's notes on its page.
+  - **On the property's page:** a **Notes from the Field** box lists every note techs sent from stops at that
+    property, newest first, read or not, with how many are still to read. Each starts with **From WO-… (date)**, a
+    link to the work order it came from, and has the same **Mark read**, **Not read yet** and **Add to the property's
+    notes…** buttons as the list. Office only (managers in Customers & billing), like the list.
   - **Where else they show:** a work order with notes has a **Notes from the Field** box (with **Mark read**).
     On New Dispatch a stop with an unread note has a yellow ✎ beside its name (hover to read it), and its Work
     View shows the note under **From the Field** until it's read. The tech who wrote one sees it under the stop
