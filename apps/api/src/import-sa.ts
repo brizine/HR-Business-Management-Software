@@ -144,7 +144,10 @@ function propertyFor(clientId: string): string | null {
 const emails = (v: string | undefined) => (v ?? "").split(/[,;\s]+/).map((e) => e.trim().replace(/@@+/g, "@").toLowerCase()).filter((e) => /^[^@]+@[^@]+\.[^@]+$/.test(e));
 
 const PAYMENT_PREF: Record<string, string> = { autopay: "autopay", "card on file": "card", check: "check", cash: "cash", other: "other" };
-const kindOf = (kind: string, companyName: string) => (/\bHOA\b|\bPOA\b|homeowner|association/i.test(companyName) ? "hoa" : kind === "commercial" ? "commercial" : "residential");
+/** Crewdesk's customer kind is who the customer is: a person, a business (named by its company), or an HOA. Whether the
+ *  grounds are residential or commercial is the property's own type, set below from SA's account type per record. */
+const kindOf = (companyName: string) => (/\bHOA\b|\bPOA\b|homeowner|association/i.test(companyName) ? "hoa" : companyName.trim() ? "commercial" : "residential");
+const propertyTypeOf = (saAccountType: string, customerKind: string) => (customerKind === "hoa" ? "HOA" : /commercial/i.test(saAccountType) ? "Commercial" : "Residential");
 
 console.log(`${DRY ? "[dry run] " : ""}Importing into ${company.name} from ${DIR}${decisionRows.length ? ` with ${mergeInto.size} merge and ${splitOut.size} split decisions` : ""}`);
 
@@ -198,7 +201,7 @@ if (ONLY.has("customers")) {
       const extraPhones = phones.length > 2 ? `Other numbers: ${phones.slice(2).map(([l, v]) => `${l} ${v}`).join(", ")}` : "";
       const notes = [c["Office Notes"], extraPhones, ...cids.map((id) => notesByClient.get(id)?.["Billing Notes"]).filter(Boolean).map((n) => `Billing: ${n}`)].filter(Boolean).join("\n");
       const values = {
-        companyId, kind: kindOf(c.Kind, c["Company Name"] ?? ""), firstName: blank(c["First Name"]), lastName: blank(c["Last Name"]), companyName: blank(c["Company Name"]),
+        companyId, kind: kindOf(c["Company Name"] ?? ""), firstName: blank(c["First Name"]), lastName: blank(c["Last Name"]), companyName: blank(c["Company Name"]),
         email: emails(c.Email)[0] ?? null, billingEmail: emails(c["Billing Email"])[0] ?? null, phone: phones[0]?.[1] ?? null, altPhone: phones[1]?.[1] ?? null,
         billingStreet: blank(c["Billing Street"]), billingCity: blank(c["Billing City"]), billingState: blank(c["Billing State"]) ?? "OK", billingZip: blank(c["Billing Zip"]),
         delivery: c["Invoice Delivery (SA)"]?.toLowerCase().includes("email") && c["Invoice Delivery (SA)"]?.toLowerCase().includes("print") ? ["email", "paper"] : c["Invoice Delivery (SA)"]?.toLowerCase().includes("email") ? ["email"] : ["paper"],
@@ -234,8 +237,9 @@ if (ONLY.has("customers")) {
       if (p.Irrigation) custom[customFieldIds["property:Irrigation"]] = p.Irrigation;
       if (p["Bareground Areas"]) custom[customFieldIds["property:Bareground Areas"]] = p["Bareground Areas"];
       const acct = notesByClient.get(cid)?.["Account Notes"];
+      const [owner] = DRY ? [] : await tx.select({ kind: customers.kind }).from(customers).where(eq(customers.id, customerId));
       const values = {
-        companyId, street: p.Street, city: blank(p.City), state: blank(p.State) ?? "OK", zip: blank(p.Zip), lat: num(p.Latitude), lng: num(p.Longitude),
+        companyId, propertyType: propertyTypeOf(p["SA Account Type"] ?? "", owner?.kind ?? "residential"), street: p.Street, city: blank(p.City), state: blank(p.State) ?? "OK", zip: blank(p.Zip), lat: num(p.Latitude), lng: num(p.Longitude),
         mapCode: blank(p["Map Code"]), mapCodeManual: !!blank(p["Map Code"]),
         frontSqFt: num(p["Front Sq Ft"]), backSqFt: num(p["Back Sq Ft"]), otherSqFt: num(p["Other Sq Ft"]), lawnSqFt: num(p["Total Sq Ft (SA)"]) ?? num(p["Front+Back+Other"]),
         pets: blank(p.Pets), billingEmail: emails(p["Property Billing Email"])[0] ?? null, notes: blank(acct), status: p["Property Status"] === "cancelled" ? "cancelled" : "active",

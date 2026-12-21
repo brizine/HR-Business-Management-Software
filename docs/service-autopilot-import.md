@@ -11,6 +11,7 @@ What it makes, in order:
 | --- | --- |
 | One record per property, same person repeated | One **customer** (merged by the migration prep) with a **property** per service address, each with a `bill_to` assignment |
 | Map Code, front/back/other/total turf sq ft, pets | The property's own columns (built-in property fields are created if missing) |
+| Residential / Commercial account type | The property's **Property Type**; the customer's kind is who they are: Person, Business (named by a company) or HOA |
 | Turf Type, Irrigation, Bareground Areas, Bill Type, Account # | Custom fields (`Turf Type` is a dropdown of the values found) |
 | Account / billing notes | Property notes / customer notes |
 | Package programs and their rounds | `packages` + `package_lines`; round names become **service types** |
