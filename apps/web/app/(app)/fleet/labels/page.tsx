@@ -72,6 +72,7 @@ function Labels() {
               <li><strong>More settings → Paper size:</strong> the 50 × 30 mm label. If it isn&apos;t listed, add it in the printer&apos;s <strong>Printing Preferences</strong> in Windows, then close and reopen Chrome.</li>
               <li><strong>Layout: Portrait</strong>, <strong>Margins: None</strong>, <strong>Scale: Default</strong>.</li>
               <li>If a label comes out sideways or across two labels, switch <strong>Layout</strong> to <strong>Landscape</strong>. Chrome remembers these for the printer.</li>
+              <li>If each print feeds extra blank labels, the paper size is longer than one label: check step 2 shows 50 × 30 mm, and set the same size as the default in the printer&apos;s Printing Preferences. Still blank ones after that? Press the printer&apos;s feed button once with the roll in, so it finds the gap between labels.</li>
             </ol>
           </div>
         ) : <p className="muted">Tip: use weatherproof vinyl labels for vehicles and outdoor equipment.</p>}
