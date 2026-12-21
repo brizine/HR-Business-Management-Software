@@ -69,9 +69,10 @@ function Labels() {
             <strong>Thermal printer:</strong> each label prints as a page of its own, 50 × 30 mm (2″ × 1.18″). In the print box:
             <ol style={{ margin: "6px 0 0", paddingLeft: 20 }}>
               <li><strong>Destination:</strong> the label printer (for example the PM220).</li>
-              <li><strong>More settings → Paper size:</strong> the 50 × 30 mm label. If it isn&apos;t listed, add it in the printer&apos;s <strong>Printing Preferences</strong> in Windows, then close and reopen Chrome.</li>
+              <li><strong>More settings → Paper size:</strong> the 50 × 30 mm label. If it isn&apos;t listed, add it in the printer&apos;s <strong>Printing Preferences</strong> in Windows with <strong>Width 50 mm</strong> (across the roll) and <strong>Height 30 mm</strong> (along the roll), not the other way round, then close and reopen Chrome.</li>
               <li><strong>Layout: Portrait</strong>, <strong>Margins: None</strong>, <strong>Scale: Default</strong>.</li>
               <li>If a label comes out sideways or across two labels, switch <strong>Layout</strong> to <strong>Landscape</strong>. Chrome remembers these for the printer.</li>
+              <li>If the label prints small and off to one side, and feeds a blank label after it, the paper size is the wrong way round (30 mm across, 50 mm long): in Printing Preferences make it Width 50 mm, Height 30 mm, set it as the default, and reopen Chrome.</li>
               <li>If each print feeds extra blank labels, the paper size is longer than one label: check step 2 shows 50 × 30 mm, and set the same size as the default in the printer&apos;s Printing Preferences. Still blank ones after that? Press the printer&apos;s feed button once with the roll in, so it finds the gap between labels.</li>
             </ol>
           </div>

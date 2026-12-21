@@ -5896,9 +5896,12 @@ new tab (until Bigcapital is connected, the link opens Settings → Integrations
   - **Thermal printer (50 × 30 mm)** prints each label (2″ × 1.18″) as a page of its own, edge to edge, in black only
     (a thermal printer has no grey). In the print box: **Destination** the label printer (such as the Nelko PM220);
     **More settings → Paper size** the 50 × 30 mm label (if it isn't listed, add it in the printer's **Printing
-    Preferences** in Windows, then close and reopen Chrome); **Layout: Portrait**, **Margins: None**, **Scale:
+    Preferences** in Windows with **Width 50 mm** across the roll and **Height 30 mm** along it, then close and reopen
+    Chrome); **Layout: Portrait**, **Margins: None**, **Scale:
     Default**. If a label comes out sideways or split across two labels, switch **Layout** to **Landscape**. Chrome
-    remembers these for that printer. If each print feeds extra blank labels, the paper size is longer than one label:
+    remembers these for that printer. If the label prints small and off to one side with a blank label after it, the
+    paper size is the wrong way round (30 mm across, 50 mm long): make it Width 50 mm, Height 30 mm in Printing
+    Preferences, set it as the default and reopen Chrome. If each print feeds extra blank labels, the paper size is longer than one label:
     make sure it's 50 × 30 mm in the print box and set the same size as the default in the printer's Printing
     Preferences; if blanks still come out, press the printer's feed button once with the roll in so it finds the gap
     between labels. The QR and words print centred on the label, 1.5 mm in from each side and 29 mm tall in all, so a
