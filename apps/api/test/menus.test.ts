@@ -64,6 +64,33 @@ describe("drop-down menus", () => {
     expect((await call("GET", `/customers/${cust.body.id}`, "owner")).body.source).toBe("Yard signs");
   });
 
+  it("property type belongs to the property: it starts from the customer, is changed or cleared on the property, and renaming a type renames it on the properties", async () => {
+    expect((await call("GET", "/employees/menus", "lead")).body.propertyTypes).toEqual(["Residential", "Commercial", "HOA"]);
+    // A business's first property starts as Commercial; a person's as Residential.
+    const biz = await call("POST", "/customers", "owner", { kind: "commercial", companyName: "Oak Plaza LLC", firstName: "Ann", lastName: "Oak", delivery: ["paper"], billingStreet: "9 Oak St", billingCity: "Norman", billingState: "OK", billingZip: "73069", property: { street: "9 Oak St", city: "Norman", zip: "73069" } });
+    expect(biz.status, JSON.stringify(biz.body)).toBe(200);
+    const bizProp = (await call("GET", `/customers/${biz.body.id}`, "owner")).body.properties[0];
+    expect(bizProp.propertyType).toBe("Commercial");
+    const added = await call("POST", "/properties", "owner", { street: "10 Oak St", city: "Norman", zip: "73069", billToCustomerId: biz.body.id, propertyType: "HOA" });
+    expect(added.body.propertyType).toBe("HOA");
+    const person = await call("POST", "/properties", "owner", { street: "11 Oak St", city: "Norman", zip: "73069" });
+    expect(person.body.propertyType).toBe("Residential");
+    // Changed on the property itself, then cleared.
+    const { id, assignments, measurement, cancellations, companyId, createdAt, updatedAt, createdById, sample, status, mapCodeManual, ...rest } = (await call("GET", `/properties/${bizProp.id}`, "owner")).body;
+    const base = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== null));
+    const rental = await call("PUT", `/properties/${bizProp.id}`, "owner", { ...base, propertyType: "Rental" });
+    expect(rental.status, JSON.stringify(rental.body)).toBe(200);
+    expect(rental.body.propertyType).toBe("Rental");
+    // Renaming the list entry renames it on the properties that have it.
+    await call("PUT", "/employees/menus/lists/propertyTypes", "owner", { values: ["Residential", "Commercial", "HOA", "Rental"] });
+    expect((await call("GET", "/employees/menus", "owner")).body.usage.propertyTypes).toMatchObject({ Rental: 1, HOA: 1 });
+    const renamed = await call("POST", "/employees/menus/lists/propertyTypes/rename", "owner", { from: "Rental", to: "Rent house" });
+    expect(renamed.body.propertyTypes).toEqual(["Residential", "Commercial", "HOA", "Rent house"]);
+    expect((await call("GET", `/properties/${bizProp.id}`, "owner")).body.propertyType).toBe("Rent house");
+    const cleared = await call("PUT", `/properties/${bizProp.id}`, "owner", { ...base, propertyType: "" });
+    expect(cleared.body.propertyType).toBeNull();
+  });
+
   it("rewords fixed choices without changing them", async () => {
     expect((await call("PUT", "/employees/menus/labels/employeeStatus", "lead", { labels: { terminated: "Separated" } })).status).toBe(403);
     const saved = await call("PUT", "/employees/menus/labels/employeeStatus", "owner", { labels: { terminated: "Separated", active: "", bogus: "x", inactive: "inactive" } });

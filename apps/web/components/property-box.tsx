@@ -1,16 +1,15 @@
 "use client";
-import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { MoveWorkTicks, type AssignCounts } from "@/components/assign-truck";
 import {
-  CUSTOMER_KIND_LABELS, NOTICE_CHANNELS, NOTICE_CHANNEL_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, followPropertyTotal, formatCustomValue, formatTaxRate, propertyFieldValues,
+  NOTICE_CHANNELS, NOTICE_CHANNEL_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, followPropertyTotal, formatCustomValue, formatTaxRate, propertyFieldValues,
   type CustomFieldDef, type CustomValue, type CustomValues, type NotifyBefore, type PreferredPayment,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "./custom-fields";
-import { TagChips, TagPicker, propertyBody, propertyFormValue } from "./customers";
+import { PropertyTypeSelect, TagChips, TagPicker, propertyBody, propertyFormValue } from "./customers";
 import { Icon } from "./icons";
 import { PropertyImage } from "./property-image";
 import { PropertyMap } from "./property-map";
@@ -31,7 +30,7 @@ import { BoxTools } from "@/components/box-tools";
 
 type Tag = Parameters<typeof TagChips>[0]["tags"][number];
 type Property = {
-  id: string; street: string; city?: string | null; state?: string | null; zip?: string | null; name?: string | null; taxRate?: number | null;
+  id: string; street: string; city?: string | null; state?: string | null; zip?: string | null; name?: string | null; propertyType?: string | null; taxRate?: number | null;
   status: string; tagIds: string[]; custom?: CustomValues | null;
   lat?: number | null; lng?: number | null;
   mapCode: string | null; mapCodeManual: boolean; frontSqFt: number | null; backSqFt: number | null; otherSqFt: number | null; lawnSqFt: number | null;
@@ -82,9 +81,9 @@ function PanelCell({ lkey, label, noun, has, canAdd, children }: {
 const NOTE_CELL = 60;
 
 /** The property's own details edited beside its fields: the address, the label, the tags and the sales tax rate. */
-type Core = { street: string; city: string; state: string; zip: string; name: string; taxRate: string; tagIds: string[] };
+type Core = { street: string; city: string; state: string; zip: string; name: string; propertyType: string; taxRate: string; tagIds: string[] };
 const coreOf = (p: Property): Core => ({
-  street: p.street ?? "", city: p.city ?? "", state: p.state ?? "OK", zip: p.zip ?? "", name: p.name ?? "",
+  street: p.street ?? "", city: p.city ?? "", state: p.state ?? "OK", zip: p.zip ?? "", name: p.name ?? "", propertyType: p.propertyType ?? "",
   taxRate: p.taxRate != null ? String(p.taxRate) : "", tagIds: p.tagIds ?? [],
 });
 const wide = (f: CustomFieldDef, v: CustomValue | undefined, editing: boolean) =>
@@ -166,14 +165,11 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
           {editing ? <input id="prop-name" value={core.name} maxLength={120} placeholder="Rental A, Clubhouse…" onChange={(e) => setC({ name: e.target.value })} data-core="name" />
             : <div className="prop-value" data-label-value>{p.name || <span className="muted">—</span>}</div>}
         </div>
-        {/* Residential, Commercial or HOA: the bill-to customer's Type, changed on their page (Customer Info). */}
-        <div className="prop-item" aria-label="Type" data-lkey="customer-type">
-          <div className="prop-label" title="Residential, Commercial or HOA. It belongs to the bill-to customer: change it in their Customer Info.">Type</div>
-          <div className="prop-value" data-prop-type>
-            {billTo?.kind ? <>{CUSTOMER_KIND_LABELS[billTo.kind as keyof typeof CUSTOMER_KIND_LABELS] ?? billTo.kind}
-              <div className="muted" style={{ fontSize: 12.5 }}>Set on <Link href={`/customers/${billTo.customerId}`}>{billTo.name ?? "the bill-to"}</Link>&apos;s page</div></>
-              : <span className="muted">— (no bill-to)</span>}
-          </div>
+        {/* Residential, Commercial, HOA, Rental…: the property's own type, from the company's Property Types list. */}
+        <div className="prop-item" aria-label="Property type" data-lkey="property-type">
+          <label className="prop-label" htmlFor={editing ? "prop-type" : undefined}>Property Type</label>
+          {editing ? <PropertyTypeSelect id="prop-type" label={null} value={core.propertyType} onChange={(propertyType) => setC({ propertyType })} />
+            : <div className="prop-value" data-prop-type>{p.propertyType || <span className="muted">—</span>}</div>}
         </div>
         {fields.map((f) => {
           const v = editing ? editing[f.id] : values[f.id];

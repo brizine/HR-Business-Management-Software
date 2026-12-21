@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { aliasedTable, and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
-import { NOTICE_CHANNELS, NO_CARD_REASONS, assignmentSchema, bringBackResultText, bringBackSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, toE164, type CustomValues } from "@crewdesk/shared";
+import { propertyTypeForKind, NOTICE_CHANNELS, NO_CARD_REASONS, assignmentSchema, bringBackResultText, bringBackSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, toE164, type CustomValues } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, propertyColumnChanges, updatedCustom } from "../lib/customFields";
@@ -96,7 +96,7 @@ async function ownColumns(companyId: string, raw: unknown, cleaned: CustomValues
  * size can come from a saved Property Measure.
  */
 /** The property's own words that can be emptied: the label, city, ZIP and the notes for the crew. */
-const CLEARABLE = ["name", "city", "zip", "gateCode", "pets", "accessNotes", "notes"] as const;
+const CLEARABLE = ["name", "propertyType", "city", "zip", "gateCode", "pets", "accessNotes", "notes"] as const;
 
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
@@ -137,7 +137,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { companyId, sub } = req.user;
     const today = await companyToday(companyId);
     // The bill-to customer's same-named fields can transfer onto the property.
-    const [payer] = billToCustomerId ? await db.select({ custom: customers.custom }).from(customers).where(and(eq(customers.id, billToCustomerId), eq(customers.companyId, companyId))) : [];
+    const [payer] = billToCustomerId ? await db.select({ custom: customers.custom, kind: customers.kind }).from(customers).where(and(eq(customers.id, billToCustomerId), eq(customers.companyId, companyId))) : [];
     const sentCustom = (req.body as { custom?: unknown })?.custom;
     const own = await ownColumns(companyId, sentCustom, await newRecordCustom(companyId, "property", sentCustom, [{ target: "customer", values: payer?.custom }]));
     const made = await db.transaction(async (tx) => {
@@ -148,7 +148,9 @@ const routes: FastifyPluginAsync = async (app) => {
       const values = { ...body, ...own.columns, ...(sizes && !typed ? { frontSqFt: sizes.frontSqFt, backSqFt: sizes.backSqFt, otherSqFt: sizes.otherSqFt, lawnSqFt: sizes.lawnSqFt } : {}) };
       if (sizes && values.lat == null) Object.assign(values, { lat: sizes.lat, lng: sizes.lng });
       // A code typed while adding it is a code set by hand.
-      const [p] = await tx.insert(properties).values({ ...values, mapCodeManual: !!values.mapCode, custom: own.custom, lawnSqFt: lawnTotal(values), tagIds, companyId, createdById: sub }).returning();
+      // No type picked: a business's or an HOA's property starts as theirs (Commercial, HOA), anyone else's Residential.
+      const propertyType = values.propertyType ?? propertyTypeForKind(payer?.kind);
+      const [p] = await tx.insert(properties).values({ ...values, propertyType, mapCodeManual: !!values.mapCode, custom: own.custom, lawnSqFt: lawnTotal(values), tagIds, companyId, createdById: sub }).returning();
       await recordTagChanges(tx, { companyId, before: [], after: tagIds, propertyId: p.id, source: "hand", byId: sub });
       if (billToCustomerId) {
         await customerInCompany(tx, companyId, billToCustomerId);

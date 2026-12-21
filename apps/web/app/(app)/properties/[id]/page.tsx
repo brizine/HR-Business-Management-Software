@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
-import { CUSTOMER_KIND_LABELS, PROPERTY_ROLE_LABELS, cancelEffectsText, formatAddress, formatPhone, statusWord, type CancelEffects, type CustomerKind, type PropertyRole } from "@crewdesk/shared";
+import { PROPERTY_ROLE_LABELS, cancelEffectsText, formatAddress, formatPhone, statusWord, type CancelEffects, type PropertyRole } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -79,7 +79,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   return (
     <>
       <PageHead title={p.street} back="/properties" titleLink={{ href: mapsLink, tip: "Open this address in Google Maps (new window)" }}
-        sub={<>{[p.name, [p.city, p.state, p.zip].filter(Boolean).join(" "), billTo ? CUSTOMER_KIND_LABELS[billTo.kind as CustomerKind] : null].filter(Boolean).join(" · ")} · <Badge value={p.status} text={statusWord(p.status)} />{p.sample && <> · <span className="tag tag-gray">Sample</span></>}
+        sub={<>{[p.name, [p.city, p.state, p.zip].filter(Boolean).join(" "), p.propertyType].filter(Boolean).join(" · ")} · <Badge value={p.status} text={statusWord(p.status)} />{p.sample && <> · <span className="tag tag-gray">Sample</span></>}
           {p.needsCard && <> · <span className="badge warn" data-tip={`${p.needsCard}. Its work can't be scheduled until one is added, or the requirement is turned off for it (Property Info).`}>Needs card on file</span></>}</>}>
         {/* Call, text and email the bill-to (the customer who gets this property's invoices), on any number or address on their file. */}
         <ReachButtons name={billTo?.name ?? ""} phone={billTo?.phone || billTo?.altPhone} email={billTo?.email || billTo?.billingEmail || billTo?.contactEmail} missing={billTo ? undefined : "No bill-to yet: add one under People"}

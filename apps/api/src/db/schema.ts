@@ -1593,6 +1593,8 @@ export const properties = pgTable(
     id: id(),
     companyId: companyId(),
     name: text("name"),
+    /** Residential, Commercial, HOA… (the company's Property Types list). Filled from the bill-to's kind when it was added. */
+    propertyType: text("property_type").default("Residential"),
     street: text("street").notNull(),
     city: text("city"),
     state: text("state").notNull().default("OK"),

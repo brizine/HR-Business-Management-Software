@@ -228,8 +228,8 @@ describe("operations reports", () => {
       "Yard sign": { newCustomers: 1, leads: 0, cancelled: 0, cameBack: 0, net: 1 },
     });
     expect(rowsBy(await report("customers", "type"))).toEqual({
-      Residential: { newCustomers: 2, leads: 1, cancelled: 1, cameBack: 0, net: 1 },
-      Commercial: { newCustomers: 1, leads: 0, cancelled: 0, cameBack: 0, net: 1 },
+      Person: { newCustomers: 2, leads: 1, cancelled: 1, cameBack: 0, net: 1 },
+      Business: { newCustomers: 1, leads: 0, cancelled: 0, cameBack: 0, net: 1 },
     });
   });
 
