@@ -23,8 +23,7 @@ import { PROPERTY_BUILTIN_FIELDS } from "@crewdesk/shared";
 import { db, pool } from "./db";
 import {
   companies, crews, customerContacts, customFields, customerCredits, customers, importLinks, invoiceLines, invoicePayments, invoices,
-  packageLines, packages, properties, propertyPackageRounds, propertyPackages, serviceTypes,
-} from "./db/schema";
+  packageLines, packages, properties, propertyPackageRounds, propertyPackages, serviceTypes, techNotes } from "./db/schema";
 import { applyCredit, nextCreditNumber } from "./lib/credits";
 import { assignCustomer, nextCustomerNumber, type Tx } from "./lib/crm";
 import { refreshInvoice } from "./lib/invoices";
@@ -357,7 +356,8 @@ if (ONLY.has("packages")) {
       const propertyId = propertyFor(p["SA ClientID"]); const key = keyOfClient.get(p["SA ClientID"]); const customerId = key && linked("customer", key);
       if (!propertyId || !customerId) { if (customerId) warn(`Package ${p.Package} for ${p.Customer} (${p.Property}) has no property to go on`); bump(customerId ? "packages skipped (customer has several properties, record has no address)" : "packages skipped (no customer)"); continue; }
       const pkgId = linked("package", p.Package) ?? null;
-      const notes = [p["Route Sheet Notes"], p["Internal Note"] ? `Internal: ${p["Internal Note"]}` : "", p["PO Number"] ? `PO ${p["PO Number"]}` : "", p["Work Order #"] ? `SA work order #${p["Work Order #"]}` : ""].filter(Boolean).join("\n");
+      // SA's route sheet notes are for the crew: they become a note for the tech on the package (below), not office notes.
+      const notes = [p["Internal Note"] ? `Internal: ${p["Internal Note"]}` : "", p["PO Number"] ? `PO ${p["PO Number"]}` : "", p["Work Order #"] ? `SA work order #${p["Work Order #"]}` : ""].filter(Boolean).join("\n");
       const status = STATUS[p["Status (Crewdesk)"]] ?? "ended";
       const vals = {
         companyId, propertyId, customerId, packageId: pkgId, packageName: p.Package, renewal: p["Do Not Auto Renew"] === "True" ? "none" : /call/i.test(p.Renewal) ? "call" : /auto/i.test(p.Renewal) ? "auto" : "none",
@@ -369,6 +369,15 @@ if (ONLY.has("packages")) {
       let ppId = linked("property_package", p["SA Job ID"]);
       if (ppId) { if (!DRY) await tx.update(propertyPackages).set(vals).where(eq(propertyPackages.id, ppId)); bump("property packages updated"); }
       else { ppId = DRY ? randomUUID() : (await tx.insert(propertyPackages).values(vals).returning({ id: propertyPackages.id }))[0].id; await link(tx, "property_package", p["SA Job ID"], ppId); bump("property packages made"); }
+      const routeNote = (p["Route Sheet Notes"] ?? "").replace(/\r\n?/g, "\n").trim();
+      if (routeNote) {
+        const noteId = linked("tech_note", p["SA Job ID"]);
+        if (noteId) { if (!DRY) await tx.update(techNotes).set({ body: routeNote, propertyId, propertyPackageId: ppId, updatedAt: new Date() }).where(eq(techNotes.id, noteId)); bump("tech notes updated"); }
+        else {
+          const id = DRY ? randomUUID() : (await tx.insert(techNotes).values({ companyId, propertyId, propertyPackageId: ppId, scope: "package", body: routeNote }).returning({ id: techNotes.id }))[0].id;
+          await link(tx, "tech_note", p["SA Job ID"], id); bump("tech notes made (route sheet notes)");
+        }
+      }
       if (!DRY) await tx.delete(propertyPackageRounds).where(eq(propertyPackageRounds.propertyPackageId, ppId));
       const rounds = roundsByJob.get(p["SA Job ID"]) ?? [];
       const roundVals = rounds.map((r) => {
