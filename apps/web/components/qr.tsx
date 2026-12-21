@@ -32,10 +32,8 @@ const QR_PX: Record<LabelSize, number> = { large: 130, small: 84, thermal: 98 };
 /** A printable label: QR, asset name and its code (for typing in if the QR is damaged). */
 export function AssetLabel({ asset, company, size = "large" }: { asset: { name: string; qrCode: string; licensePlate?: string | null; serialNumber?: string | null }; company: string; size?: LabelSize }) {
   const id = asset.licensePlate || asset.serialNumber;
-  // On a thermal label the QR and words sit in one block, so the whole block can be moved (and shrunk to fit) as one
-  // when the office nudges the print into the middle of its labels.
-  const inner = (
-    <>
+  return (
+    <div className={`label label-${size}`} data-label={asset.qrCode}>
       <QrCode value={assetQrUrl(asset.qrCode)} size={QR_PX[size]} />
       <div className="label-text">
         <div className="label-name">{asset.name}</div>
@@ -45,11 +43,6 @@ export function AssetLabel({ asset, company, size = "large" }: { asset: { name: 
           ? <><div className="label-sub label-co">{company}</div><div className="label-code">{asset.qrCode}</div></>
           : <div className="label-code">{company} · {asset.qrCode}</div>}
       </div>
-    </>
-  );
-  return (
-    <div className={`label label-${size}`} data-label={asset.qrCode}>
-      {size === "thermal" ? <div className="label-body">{inner}</div> : inner}
     </div>
   );
 }

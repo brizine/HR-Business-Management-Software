@@ -49,7 +49,9 @@ Also: SA's placeholder "Bad Package" jobs are skipped; HOAs get the `hoa` custom
 addresses become customer contacts who get invoices; a running package's "call ahead" sets the property's
 call-before-service; extra phone numbers go in the customer's notes.
 
-Not carried over: card tokens (customers add a card again, or Stripe's importer moves them) and map-code outlines
+Not carried over: card tokens (customers add a card again, or Stripe's importer moves them) — so every imported
+customer has **autopay off** and no card on file; SA's autopay customers arrive as card payers with `SA Bill Type = AUTOPAY`,
+which is the list to re-enrol once they add a card and map-code outlines
 (codes are set on properties; draw the areas in Settings → Map Codes). Re-runs overwrite the imported fields, so run it
 before the office starts editing in Crewdesk.
 

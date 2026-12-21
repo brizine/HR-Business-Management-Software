@@ -155,7 +155,10 @@ function propertyFor(clientId: string): string | null {
 /** "a@x.com, b@y.com" / "jane@@outlook.com" → clean list of addresses. */
 const emails = (v: string | undefined) => (v ?? "").split(/[,;\s]+/).map((e) => e.trim().replace(/@@+/g, "@").toLowerCase()).filter((e) => /^[^@]+@[^@]+\.[^@]+$/.test(e));
 
-const PAYMENT_PREF: Record<string, string> = { autopay: "autopay", "card on file": "card", check: "check", cash: "cash", other: "other" };
+// Card tokens can't leave Service Autopilot, so nobody arrives with a card on file: SA's autopay customers come in as
+// card payers with autopay OFF (their SA bill type "AUTOPAY" stays in the custom field for re-enrolling them once they
+// add a card in Crewdesk). Turning autopay on for a customer with no card would only start failed-payment handling.
+const PAYMENT_PREF: Record<string, string> = { autopay: "card", "card on file": "card", check: "check", cash: "cash", other: "other" };
 /** Crewdesk's customer kind is who the customer is: a person, a business (named by its company), or an HOA. Whether the
  *  grounds are residential or commercial is the property's own type, set below from SA's account type per record. */
 const kindOf = (companyName: string) => (/\bHOA\b|\bPOA\b|homeowner|association/i.test(companyName) ? "hoa" : companyName.trim() ? "commercial" : "residential");
@@ -217,7 +220,7 @@ if (ONLY.has("customers")) {
         email: emails(c.Email)[0] ?? null, billingEmail: emails(c["Billing Email"])[0] ?? null, phone: phones[0]?.[1] ?? null, altPhone: phones[1]?.[1] ?? null,
         billingStreet: blank(c["Billing Street"]), billingCity: blank(c["Billing City"]), billingState: blank(c["Billing State"]) ?? "OK", billingZip: blank(c["Billing Zip"]),
         delivery: c["Invoice Delivery (SA)"]?.toLowerCase().includes("email") && c["Invoice Delivery (SA)"]?.toLowerCase().includes("print") ? ["email", "paper"] : c["Invoice Delivery (SA)"]?.toLowerCase().includes("email") ? ["email"] : ["paper"],
-        source: blank(c.Source), notes: blank(notes), status: c.Status, autopay: c["Preferred Payment (Crewdesk)"] === "autopay",
+        source: blank(c.Source), notes: blank(notes), status: c.Status, autopay: false,
         preferredPayment: PAYMENT_PREF[c["Preferred Payment (Crewdesk)"]] ?? "other",
         termsDays: /net\s*(\d+)/i.test(c["Billing Terms (SA)"] ?? "") ? Number(/net\s*(\d+)/i.exec(c["Billing Terms (SA)"])![1]) : null,
         custom: { ...(c["Bill Type (SA)"] ? { [customFieldIds["customer:SA Bill Type"]]: c["Bill Type (SA)"] } : {}) } as Record<string, string>,
