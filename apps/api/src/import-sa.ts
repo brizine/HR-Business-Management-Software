@@ -16,7 +16,7 @@
  *   split,SA-0586,<SA ClientID>    that SA record becomes a customer of its own
  */
 import { readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { PROPERTY_BUILTIN_FIELDS } from "@crewdesk/shared";
@@ -59,7 +59,7 @@ function parseCsv(text: string): Record<string, string>[] {
   return body.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])));
 }
 const load = (name: string, required = true) => {
-  const p = join(DIR, name);
+  const p = resolve(DIR, name);
   if (!existsSync(p)) { if (required) throw new Error(`Missing ${p}`); return [] as Record<string, string>[]; }
   return parseCsv(readFileSync(p, "utf8"));
 };
@@ -94,7 +94,9 @@ const warn = (s: string) => { if (warnings.length < 500) warnings.push(s); bump(
 // ---------- review decisions ----------
 const mergeInto = new Map<string, string>(); // customer key -> surviving key
 const splitOut = new Map<string, string>();  // SA ClientID -> new customer key
-for (const d of load(arg("decisions") ?? "review_decisions.csv", false)) {
+if (arg("decisions") && !existsSync(resolve(DIR, arg("decisions")!))) { console.error(`Decisions file not found: ${resolve(DIR, arg("decisions")!)}`); process.exit(1); }
+const decisionRows = load(arg("decisions") ?? "review_decisions.csv", false);
+for (const d of decisionRows) {
   const action = (d.action ?? "").trim().toLowerCase();
   if (action === "merge" && d.a && d.b) mergeInto.set(d.b.trim(), d.a.trim());
   else if (action === "split" && d.a && d.b) splitOut.set(d.b.trim(), `${d.a.trim()}:${d.b.trim().slice(0, 8)}`);
@@ -144,7 +146,7 @@ const emails = (v: string | undefined) => (v ?? "").split(/[,;\s]+/).map((e) => 
 const PAYMENT_PREF: Record<string, string> = { autopay: "autopay", "card on file": "card", check: "check", cash: "cash", other: "other" };
 const kindOf = (kind: string, companyName: string) => (/\bHOA\b|\bPOA\b|homeowner|association/i.test(companyName) ? "hoa" : kind === "commercial" ? "commercial" : "residential");
 
-console.log(`${DRY ? "[dry run] " : ""}Importing into ${company.name} from ${DIR}`);
+console.log(`${DRY ? "[dry run] " : ""}Importing into ${company.name} from ${DIR}${decisionRows.length ? ` with ${mergeInto.size} merge and ${splitOut.size} split decisions` : ""}`);
 
 // ============ customers & properties ============
 let customFieldIds: Record<string, string> = {};
@@ -189,7 +191,8 @@ if (ONLY.has("customers")) {
         // A split-off record: its own name comes from the property row ("Last, First (address)"), contact details from the row it was merged with.
         const pr = propRows.find((p) => p["SA ClientID"] === cids[0]); const saName = (pr?.["SA ClientName"] ?? "").replace(/\s*\(.*?\)\s*$/, "").trim();
         const m = /^([^,]+),\s*(.+)$/.exec(saName);
-        c = { ...c0, "First Name": m ? m[2].trim() : "", "Last Name": m ? m[1].trim() : "", "Company Name": m ? "" : saName, "Office Notes": `Split from ${srcKey} on import` };
+        const saStatus = ({ Client: "active", FormerClient: "cancelled", Lead: "lead", ClosedLead: "cancelled" } as Record<string, string>)[pr?.["SA Type"] ?? ""] ?? c0.Status;
+        c = { ...c0, "First Name": m ? m[2].trim() : "", "Last Name": m ? m[1].trim() : "", "Company Name": m ? "" : saName, Status: saStatus, "Office Notes": `Split from ${srcKey} on import` };
       }
       const phones = [["Cell", c["Cell Phone"]], ["Home", c["Home Phone"]], ["Work", c["Work Phone"]], ["Other", c["Other Phone"]]].filter(([, v]) => v);
       const extraPhones = phones.length > 2 ? `Other numbers: ${phones.slice(2).map(([l, v]) => `${l} ${v}`).join(", ")}` : "";
