@@ -1,0 +1,1 @@
+ALTER TABLE "payment_refunds" ADD COLUMN "bigcapital_to_receivable" boolean DEFAULT false NOT NULL;

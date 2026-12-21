@@ -3856,21 +3856,24 @@ form and go straight to Stripe; Crewdesk never sees or keeps them.
   - **Refunds in Bigcapital: each refund is its own entry, dated the day it was refunded.** Cash and checks: the
     day you paid it back. Card and bank: the day Stripe made the refund (from Crewdesk or Stripe's dashboard; one
     still on its way counts). It's a journal that takes the amount out of the account the payment went into
-    (**1020 Undeposited Funds** for cash and checks, **1030 Card Processor Clearing** for card and bank) and out of
-    the invoice's income accounts (in proportion to its lines), with the customer on it. Its description says how
+    (**1020 Undeposited Funds** for cash and checks, **1030 Card Processor Clearing** for card and bank) and puts it
+    back on **1200 Accounts Receivable** for the customer: the invoice is owed again, just as Crewdesk shows it.
+    Income isn't touched by a refund (the invoice was the income, in its own month), so the books are right on an
+    accrual basis; the income changes only if you then **Void** the invoice or **Add credit** to it. Its description says how
     it went back: the check number you entered, or the card or bank account and whether it was made in Stripe's
     dashboard. That's the entry to match your refund check, or the refund on your Stripe payout, to.
     - **The payment's own day still shows all that came in.** So the invoice keeps the right amount due, the
       payment in Bigcapital is replaced by one for what was kept, and a second journal on that same day carries
-      the part later refunded. The two together are the full amount received, so a deposit or payout you've
-      already matched doesn't change.
+      the part later refunded, off Accounts Receivable. The two together are the full amount received, so a deposit
+      or payout you've already matched doesn't change.
     - **A card or bank refund that fails** (or is cancelled) comes out of the books again, and the payment goes
       back to the full amount. One whose amount Stripe changes is posted again for the new amount.
     - A **write-off** still goes on as a credit note on the invoice, as before.
     - If Bigcapital can't take the entries, nothing there is changed: the payment shows **failed** on the
       invoice's page and it's tried again by itself.
     - Refunds made before this was added get their entries the next time the books are checked (within a few
-      minutes).
+      minutes). Refunds posted before December 21, 2026 went through the invoice's income accounts; the books check
+      takes those entries out and posts them again through Accounts Receivable, on the same days, by itself.
     - **Prepayment refunds** are their own entries on the day they were refunded too, out of 2400 (see **Bigcapital
       (held until the work is done)** under Prepayments). A prepayment's own day isn't touched: it already counted all
       that came in.

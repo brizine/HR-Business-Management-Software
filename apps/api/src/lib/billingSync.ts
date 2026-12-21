@@ -18,7 +18,8 @@ import { bigcapital, BigcapitalError, type BigcapitalInvoice } from "./bigcapita
  * - A payment becomes a payment received against that invoice: cash, checks and other payments go to
  *   1020 Undeposited Funds, card and bank payments to 1030 Card Processor Clearing. Voiding deletes it.
  * - Each refund is its own journal on the day it was refunded, card and bank (through Stripe) or cash and checks
- *   (paid back by the office); the payment is replaced by one for what was kept (see syncRefundEntries).
+ *   (paid back by the office), back onto what the customer owes; the payment is replaced by one for what was kept
+ *   (see syncRefundEntries).
  * - A prepayment is held in 2400 Customer Prepayments (a liability) until the work it pays for is invoiced; each
  *   invoice it pays is the income, in the invoice's month (see syncPrepayment and syncPrepaidUse).
  * Accounts are found by code, so the same setup works with the real books and the test books.
@@ -84,9 +85,11 @@ async function connection(companyId: string) {
   const cfg = await accountingConfig(companyId);
   if (!cfg.settings.enabled || !cfg.settings.baseUrl || !cfg.key) return null;
   const bc = bigcapital(cfg.settings.baseUrl, cfg.key);
+  let all: Awaited<ReturnType<typeof bc.accounts>> | null = null;
+  const list = async () => (all ??= await bc.accounts());
   let byCode: Map<string, number> | null = null;
   const account = async (code: string) => {
-    if (!byCode) byCode = new Map((await bc.accounts()).filter((a) => a.code).map((a) => [a.code!, a.id]));
+    if (!byCode) byCode = new Map((await list()).filter((a) => a.code).map((a) => [a.code!, a.id]));
     let id = byCode.get(code);
     // Crewdesk's own working accounts are made the first time they're needed.
     if (!id && MADE_BY_CREWDESK[code]) {
@@ -96,7 +99,14 @@ async function connection(companyId: string) {
     if (!id) throw new BigcapitalError(`Bigcapital has no account with code ${code}. Add it there (or run Set up test books in the test company).`);
     return id;
   };
-  return { bc, account };
+  /** The receivables account Bigcapital's own invoices use (its Accounts Receivable; 1200 in these books). */
+  const receivable = async () => {
+    const ar = (await list()).filter((a) => a.type === "accounts-receivable" && a.active).sort((a, b) => a.id - b.id);
+    const id = (ar.find((a) => a.code === "1200") ?? ar[0])?.id;
+    if (!id) throw new BigcapitalError("Bigcapital has no Accounts Receivable account");
+    return id;
+  };
+  return { bc, account, receivable };
 }
 type Conn = NonNullable<Awaited<ReturnType<typeof connection>>>;
 
@@ -407,10 +417,12 @@ async function syncPaymentNow(companyId: string, paymentId: string, by: string |
 /**
  * Each refund of a payment is its own entry in the books, on the day it was refunded: the money out of the account
  * the payment went into (1020 Undeposited Funds for cash and checks, 1030 Card Processor Clearing for card and bank
- * payments) and out of the invoice's income. The payment itself is then replaced by one for what was kept, so the
- * invoice still shows the right amount due; a second entry on the payment's own day carries the part that was later
- * refunded, so that day still shows all that came in. Both are ordinary journals (they count on a cash basis and an
- * accrual basis alike), the same kind a prepayment's refund uses.
+ * payments) and back onto Accounts Receivable for that customer, as Crewdesk has it: a refunded payment no longer
+ * counts toward the invoice, so the invoice is owed again until it's paid, credited or voided (which is when its
+ * income changes). The payment itself is then replaced by one for what was kept, so the invoice in Bigcapital shows
+ * the same amount due; a second entry on the payment's own day carries the part that was later refunded, off
+ * Accounts Receivable, so that day still shows all that came in and all the customer paid. Income is never touched
+ * by a refund, so the books are right on an accrual basis (the invoice was the income, in its own month).
  *
  * Cash and checks: paid back by the office, on the day it says. Card and bank: through Stripe (from Crewdesk or
  * Stripe's dashboard), on the day Stripe made it; one still on its way counts. One that fails or is cancelled
@@ -425,9 +437,11 @@ async function syncRefundEntries(conn: Conn, companyId: string, p: typeof invoic
   const counts = (r: typeof rows[number]) => p.status === "completed" && REFUNDING.includes(r.status);
   const postedFor = (r: typeof rows[number]) => r.bigcapitalJournalCents ?? r.amountCents;
   const posted = (r: typeof rows[number]) => !!(r.bigcapitalJournalId || r.bigcapitalInJournalId);
-  const stale = rows.filter((r) => posted(r) && (!counts(r) || postedFor(r) !== r.amountCents));
-  const todo = rows.filter((r) => counts(r) && (!r.bigcapitalJournalId || !r.bigcapitalInJournalId || postedFor(r) !== r.amountCents));
-  if (!stale.length && !todo.length) return;
+  // Out and in again: one that failed or was cancelled, one posted for another amount, and one posted through income
+  // (before refunds went through Accounts Receivable).
+  const stale = rows.filter((r) => posted(r) && (!counts(r) || postedFor(r) !== r.amountCents || !r.bigcapitalToReceivable));
+  const missing = (r: typeof rows[number]) => counts(r) && (!r.bigcapitalJournalId || !r.bigcapitalInJournalId);
+  if (!stale.length && !rows.some(missing)) return;
   const [cust] = await db.select({ sample: customers.sample }).from(customers).where(eq(customers.id, p.customerId));
   // Sample customers stay out of the real books.
   if (cust?.sample && !(await isTestCompany(companyId))) return;
@@ -440,21 +454,20 @@ async function syncRefundEntries(conn: Conn, companyId: string, p: typeof invoic
       await db.update(paymentRefunds).set({ [key]: null }).where(eq(paymentRefunds.id, r.id));
       r[key] = null;
     }
-    await db.update(paymentRefunds).set({ bigcapitalJournalCents: null }).where(eq(paymentRefunds.id, r.id));
-    r.bigcapitalJournalCents = null;
+    await db.update(paymentRefunds).set({ bigcapitalJournalCents: null, bigcapitalToReceivable: false }).where(eq(paymentRefunds.id, r.id));
+    r.bigcapitalJournalCents = null; r.bigcapitalToReceivable = false;
   }
+  const todo = rows.filter(missing);
   if (!todo.length) return;
   const [inv] = await db.select({ number: invoices.number }).from(invoices).where(eq(invoices.id, p.invoiceId));
-  const lines = await db.select({ code: invoiceLines.incomeAccountCode, cents: invoiceLines.amountCents }).from(invoiceLines).where(eq(invoiceLines.invoiceId, p.invoiceId));
   const customerBcId = await ensureCustomer(conn, companyId, p.customerId);
+  const receivable = await conn.receivable();
   const deposit = await conn.account(DEPOSIT_CODES[p.method] ?? "1020");
   const online = p.method === "card" || p.method === "ach";
   const how = online ? (p.methodDetail ?? (p.method === "ach" ? "bank" : "card"))
     : p.method === "check" ? `check${p.reference ? ` ${p.reference}` : ""}` : p.method === "cash" ? "cash" : "payment";
   const paid = `the ${dollarsText(p.amountCents)} ${how} payment on invoice ${inv?.number ?? ""}`.replace(/\s+$/, "");
   for (const r of todo) {
-    // The same income accounts as the invoice's lines, in proportion.
-    const parts = await Promise.all(splitIncome(r.amountCents, lines.map((l) => [l.code, l.cents] as [string, number])).map(async (x) => ({ accountId: await conn.account(x.code), cents: x.cents })));
     const what = !r.stripeRefundId ? "Refund paid back to the customer"
       : `Refund to ${p.methodDetail ?? (p.method === "ach" ? "their bank account" : "their card")} through Stripe${r.createdById ? "" : " (made in Stripe's dashboard)"}`;
     if (!r.bigcapitalJournalId) {
@@ -462,12 +475,12 @@ async function syncRefundEntries(conn: Conn, companyId: string, p: typeof invoic
         date: r.refundedOn, reference: `Invoice ${inv?.number ?? ""} refund`.replace("  ", " "),
         description: `${what}: ${dollarsText(r.amountCents)} of ${paid}${r.note ? ` · ${r.note}` : ""}`,
         lines: [
-          ...parts.map((x, i) => ({ accountId: x.accountId, debitCents: x.cents, ...(i === 0 ? { contactId: customerBcId } : {}), note: "Refunded" })),
+          { accountId: receivable, debitCents: r.amountCents, contactId: customerBcId, note: `Refunded: owed again on invoice ${inv?.number ?? ""}`.trim() },
           { accountId: deposit, creditCents: r.amountCents, note: r.stripeRefundId ? "Refunded through Stripe" : "Paid back by the office" },
         ],
       });
       if (!id) throw new BigcapitalError("Bigcapital didn't return the refund journal's id");
-      await db.update(paymentRefunds).set({ bigcapitalJournalId: id, bigcapitalJournalCents: r.amountCents }).where(eq(paymentRefunds.id, r.id));
+      await db.update(paymentRefunds).set({ bigcapitalJournalId: id, bigcapitalJournalCents: r.amountCents, bigcapitalToReceivable: true }).where(eq(paymentRefunds.id, r.id));
     }
     if (!r.bigcapitalInJournalId) {
       const id = await conn.bc.createJournal({
@@ -475,11 +488,11 @@ async function syncRefundEntries(conn: Conn, companyId: string, p: typeof invoic
         description: `${dollarsText(r.amountCents)} of ${paid}, refunded on ${r.refundedOn}. The payment here is for what was kept; with this, the day still shows all that came in.`,
         lines: [
           { accountId: deposit, debitCents: r.amountCents, note: "Received, later refunded" },
-          ...parts.map((x, i) => ({ accountId: x.accountId, creditCents: x.cents, ...(i === 0 ? { contactId: customerBcId } : {}), note: "Received, later refunded" })),
+          { accountId: receivable, creditCents: r.amountCents, contactId: customerBcId, note: "Received, later refunded" },
         ],
       });
       if (!id) throw new BigcapitalError("Bigcapital didn't return the journal's id");
-      await db.update(paymentRefunds).set({ bigcapitalInJournalId: id, bigcapitalJournalCents: r.amountCents }).where(eq(paymentRefunds.id, r.id));
+      await db.update(paymentRefunds).set({ bigcapitalInJournalId: id, bigcapitalJournalCents: r.amountCents, bigcapitalToReceivable: true }).where(eq(paymentRefunds.id, r.id));
     }
   }
 }
@@ -785,13 +798,13 @@ export async function retryBillingSyncs(limit = 25) {
     .where(and(isNotNull(prepayments.bigcapitalReceiptId), eq(prepayments.bigcapitalIn2400, false))).limit(limit);
   const oldUses = await db.select({ companyId: invoicePayments.companyId, id: invoicePayments.id }).from(invoicePayments)
     .where(and(eq(invoicePayments.method, "prepaid"), isNotNull(invoicePayments.bigcapitalCreditNoteId))).limit(limit);
-  // Refunds made before each had its own entries in the books (or whose entries didn't go), and ones posted that
-  // failed or changed since: put right now.
+  // Refunds made before each had its own entries in the books (or whose entries didn't go), ones posted through
+  // income (before refunds went through Accounts Receivable), and ones posted that failed or changed since: put right now.
   const counting = and(inArray(paymentRefunds.status, REFUNDING), eq(invoicePayments.status, "completed"));
   const refundsToPost = await db.selectDistinct({ companyId: paymentRefunds.companyId, id: paymentRefunds.paymentId }).from(paymentRefunds)
     .innerJoin(invoicePayments, eq(invoicePayments.id, paymentRefunds.paymentId)).innerJoin(customers, eq(customers.id, invoicePayments.customerId))
     .where(and(eq(customers.sample, false), lt(paymentRefunds.createdAt, stale), or(
-      and(counting, or(isNull(paymentRefunds.bigcapitalJournalId), isNull(paymentRefunds.bigcapitalInJournalId),
+      and(counting, or(isNull(paymentRefunds.bigcapitalJournalId), isNull(paymentRefunds.bigcapitalInJournalId), eq(paymentRefunds.bigcapitalToReceivable, false),
         sql`${paymentRefunds.bigcapitalJournalCents} is not null and ${paymentRefunds.bigcapitalJournalCents} <> ${paymentRefunds.amountCents}`)),
       and(sql`not (${counting})`, or(isNotNull(paymentRefunds.bigcapitalJournalId), isNotNull(paymentRefunds.bigcapitalInJournalId))),
     ))).limit(limit);

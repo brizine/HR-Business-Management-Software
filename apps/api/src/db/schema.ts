@@ -2782,6 +2782,8 @@ export const paymentRefunds = pgTable(
     bigcapitalInJournalId: text("bigcapital_in_journal_id"),
     /** The amount those two entries were made for (empty: its amount, for ones made before this was kept). */
     bigcapitalJournalCents: integer("bigcapital_journal_cents"),
+    /** Its entries go through Accounts Receivable (anything posted before Dec 21, 2026 went through income and is redone). */
+    bigcapitalToReceivable: boolean("bigcapital_to_receivable").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [index("payment_refunds_payment_idx").on(t.paymentId), uniqueIndex("payment_refunds_stripe_idx").on(t.stripeRefundId, t.paymentId)],
