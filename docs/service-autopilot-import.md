@@ -63,3 +63,18 @@ Lists the customers (by customer number) and the properties that would go: each 
 credits, estimates, packages, work orders, notes and files, then properties no other customer was ever assigned to,
 then the customer. `--properties` names street prefixes of properties with no customer at all. Nothing is deleted
 without `--confirm`. Take a backup first.
+
+## Folding an imported package into an existing one
+
+SA program names rarely match the packages already set up in Crewdesk ("Grub Control Program" vs "Grub Control"). To move
+every property, with its history and round prices, onto the Crewdesk one and delete the imported duplicate:
+
+    npm run merge:packages -- --company "Pro Spray Lawn & Pest" --from "Grub Control Program" --to "Grub Control"            # preview
+    npm run merge:packages -- --company "Pro Spray Lawn & Pest" --from "Grub Control Program" --to "Grub Control" --confirm  # do it
+
+Rounds pair up by position, so both packages need the same number of rounds; the preview prints the pairing. The import
+links follow too, so a later `import:sa` run lands on the kept package rather than recreating the old one.
+
+Imported packages nobody is on any more are best made **inactive** (Products & Services → package → Edit), not deleted:
+deleting a package also deletes its rounds, which blanks the package name and rounds on the cancelled property packages
+that make up those customers' history. Crewdesk refuses the delete while any property is still on it.
