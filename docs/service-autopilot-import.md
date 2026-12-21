@@ -52,3 +52,12 @@ call-before-service; extra phone numbers go in the customer's notes.
 Not carried over: card tokens (customers add a card again, or Stripe's importer moves them) and map-code outlines
 (codes are set on properties; draw the areas in Settings → Map Codes). Re-runs overwrite the imported fields, so run it
 before the office starts editing in Crewdesk.
+
+## Removing test entries first
+
+`pnpm --filter @crewdesk/api purge:customers -- --company "<name>" --numbers 1001,1002 [--properties "7615 Landsaw"] [--confirm]`
+
+Lists the customers (by customer number) and the properties that would go: each customer's invoices, payments,
+credits, estimates, packages, work orders, notes and files, then properties no other customer was ever assigned to,
+then the customer. `--properties` names street prefixes of properties with no customer at all. Nothing is deleted
+without `--confirm`. Take a backup first.
