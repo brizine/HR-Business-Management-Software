@@ -33,7 +33,7 @@ import { CustomerForms } from "@/components/visit-forms";
 import { BringBackPicker } from "@/components/bring-back";
 import { AccountPanel, CallNotes, PowerButton, ReachButtons, CustomerNotesBox, InvoiceDefaultsBox, PaymentsAndCredits, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
 import { TextPerson, TextsAgreed } from "@/components/contact-texting";
-import { BoxTools } from "@/components/box-tools";
+import { BoxTools, useBoxTab } from "@/components/box-tools";
 
 /**
  * A customer's page, laid out like Homeworks': Send, Create and More menus; tabs for details,
@@ -64,6 +64,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   // Whether Map Codes come from the outlines on the map (Settings → Map Codes): then a property without one is flagged.
   const autoCodes = !!useApi<{ auto: boolean }>("/map-codes").data?.auto;
   const [showPast, setShowPast] = useState(false);
+  // The Properties box shows all their properties, or only the active or inactive ones (remembered for each person).
+  const [propTab, setPropTab] = useBoxTab<PropTab>("customer-properties", "all", PROP_TABS);
   const [creditVersion, setCreditVersion] = useState(0);
   // A payment refunded, voided or taken back in the Payments box: the invoices above it are read again.
   const [payVersion, setPayVersion] = useState(0);
@@ -94,6 +96,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   // On a property as both its bill-to and its resident: one row, saying both (the bill-to's comes first).
   const current = c.properties.filter((p: any) => !p.endDate).reduce((list: any[], p: any) => { const had = list.find((x) => x.id === p.id); if (had) had.both = had.role !== p.role; else list.push({ ...p }); return list; }, []);
   const past = c.properties.filter((p: any) => p.endDate);
+  const propCounts: Record<PropTab, any[]> = { all: current, active: current.filter((p: any) => p.status !== "cancelled"), inactive: current.filter((p: any) => p.status === "cancelled") };
+  const shownProps = propCounts[propTab] ?? current;
   const toggle = (k: string) => (o: boolean) => setOpen(o ? k : null);
   const reload = () => { customer.reload(); setVersion((v) => v + 1); };
   const reloadAll = () => { reload(); reloadTags(); setEndedVersion((v) => v + 1); };
@@ -237,7 +241,15 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
                   : null);
               }} />}
               {propNote && <p className="notice warn" role="status">{propNote}</p>}
-              {current.length ? <PropertyTable rows={current} tags={tags} autoCodes={autoCodes} /> : <Empty>Not on any property yet.</Empty>}
+              {current.length > 0 && (
+                <div className="cl-stats" role="tablist" aria-label="Properties" style={{ marginTop: 8 }} data-properties-filter>
+                  {PROP_TABS.map((k) => (
+                    <button key={k} type="button" role="tab" aria-selected={propTab === k} className={propTab === k ? "on" : ""} onClick={() => setPropTab(k)}>{PROP_TAB_LABELS[k]} <b>{propCounts[k].length}</b></button>
+                  ))}
+                </div>
+              )}
+              {shownProps.length ? <PropertyTable rows={shownProps} tags={tags} autoCodes={autoCodes} />
+                : <Empty>{!current.length ? "Not on any property yet." : propTab === "active" ? "No active properties." : "No inactive properties."}</Empty>}
               {past.length > 0 && (
                 <>
                   <button className="btn" onClick={() => setShowPast(!showPast)}>{showPast ? "Hide" : "Show"} past properties ({past.length})</button>
@@ -282,6 +294,11 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
     </>
   );
 }
+
+/** The Properties box's filter: every property they're on now, or only the active (or inactive) ones. */
+const PROP_TABS = ["all", "active", "inactive"] as const;
+type PropTab = (typeof PROP_TABS)[number];
+const PROP_TAB_LABELS: Record<PropTab, string> = { all: "All", active: "Active", inactive: "Inactive" };
 
 function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any[]; past?: boolean; /** Map Codes come from the outlines: a property without one is flagged. */ autoCodes?: boolean }) {
   return (

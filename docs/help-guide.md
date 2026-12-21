@@ -1029,7 +1029,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       - **Coming up:** a work order a prepayment will pay for says **Prepaid (PP-3)** (a prepayment with money left,
         for its property or any, and for a service on it or any); one on level billing says **Level billing LB-2**.
       - The tab you were on is remembered for you, on every customer's page.
-    - **Properties**, with when each was last serviced and next scheduled.
+    - **Properties**, with when each was last serviced and next scheduled. **All**, **Active** and **Inactive** at
+      the top (with how many of each) show every property they're on, or only the active or inactive ones; Crewdesk
+      remembers the choice for you. Properties they're no longer on are under **Show past properties**.
     - **Estimates**.
     - **Invoices:** tabs for **All**, **Open** (still owed), **Paid**, **Drafts** and **Not invoiced yet**, each
       with how many it holds; the heading says how many invoices they have and how many are open. Each invoice
