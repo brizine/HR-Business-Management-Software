@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { DEFAULT_RENEWAL_REMIND_DAYS, DEFAULT_RENEWAL_REPEAT_DAYS, isInactive, renewalStatus } from "@crewdesk/shared";
+import { DEFAULT_RENEWAL_REMIND_DAYS, DEFAULT_RENEWAL_REPEAT_DAYS, DUE_SOON_FRACTION, isInactive, renewalStatus } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
@@ -11,6 +11,36 @@ type FleetSettings = Lead & { repeatOverdueDays: number | null };
 
 const num = (v: string) => (v.trim() === "" ? null : Number(v));
 const str = (v: number | null | undefined) => (v == null ? "" : String(v));
+
+type Intervals = { intervalMiles?: number | null; intervalHours?: number | null; intervalDays?: number | null };
+const UNITS = [
+  { key: "remindMilesBefore", interval: "intervalMiles", fmt: (n: number) => `${Math.round(n).toLocaleString()} mi` },
+  { key: "remindHoursBefore", interval: "intervalHours", fmt: (n: number) => `${Math.round(n * 10) / 10} hrs` },
+  { key: "remindDaysBefore", interval: "intervalDays", fmt: (n: number) => `${Math.max(1, Math.round(n))} days` },
+] as const;
+
+/**
+ * The reminder timing a schedule uses, unit by unit: its own, else the company's (Assets → Reminder settings), else 10%
+ * of its interval. `own` is false when any of it comes from a default.
+ */
+export function leadInUse(s: Partial<Lead> & Intervals, company?: Partial<Lead> | null) {
+  const parts: string[] = [];
+  let own = true;
+  for (const u of UNITS) {
+    const mine = s[u.key], interval = s[u.interval];
+    if (mine != null) parts.push(u.fmt(mine));
+    else if (interval) { own = false; parts.push(u.fmt(company?.[u.key] ?? interval * DUE_SOON_FRACTION)); }
+  }
+  return { text: parts.join(" / "), own };
+}
+
+/** What a blank reminder box uses, for its placeholder: "500 (company default)", or 10% of the interval. */
+export function leadPlaceholder(unit: "miles" | "hours" | "days", company?: Partial<Lead> | null, interval?: number | null) {
+  const u = UNITS[unit === "miles" ? 0 : unit === "hours" ? 1 : 2];
+  const co = company?.[u.key];
+  if (co != null) return `${co.toLocaleString()} (company default)`;
+  return interval ? `${u.fmt(interval * DUE_SOON_FRACTION).replace(/ \w+$/, "")} (10% of the interval)` : "10% of the interval";
+}
 
 /** "1,000 mi / 14 days" for the lead times that are set. */
 export function describeLead(l: Partial<Lead>) {
@@ -63,7 +93,7 @@ export function MaintenanceReminderDefaults({ onClose }: { onClose: () => void }
 }
 
 /** Asset page: one schedule's own reminder timing (blank = the company default). */
-export function ScheduleReminderEditor({ schedule, onSaved, onClose }: { schedule: Lead & { id: string; name: string }; onSaved: () => void; onClose: () => void }) {
+export function ScheduleReminderEditor({ schedule, company, onSaved, onClose }: { schedule: Lead & Intervals & { id: string; name: string }; company?: Partial<Lead> | null; onSaved: () => void; onClose: () => void }) {
   const [v, setV] = useState({ miles: str(schedule.remindMilesBefore), hours: str(schedule.remindHoursBefore), days: str(schedule.remindDaysBefore) });
   const { busy, error, run } = useAction();
   const save = (body: Lead) => run(async () => { await api(`/assets/schedules/${schedule.id}`, { method: "PATCH", body }); onSaved(); });
@@ -71,9 +101,9 @@ export function ScheduleReminderEditor({ schedule, onSaved, onClose }: { schedul
     <div className="stack" style={{ gap: 8 }}>
       <strong>When to remind about {schedule.name}</strong>
       <div className="row" style={{ gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
-        <label style={{ width: 150 }}>Miles before<input type="number" min="1" value={v.miles} onChange={(e) => setV({ ...v, miles: e.target.value })} placeholder="Default" /></label>
-        <label style={{ width: 150 }}>Engine hours before<input type="number" min="1" step="0.5" value={v.hours} onChange={(e) => setV({ ...v, hours: e.target.value })} placeholder="Default" /></label>
-        <label style={{ width: 150 }}>Days before<input type="number" min="1" value={v.days} onChange={(e) => setV({ ...v, days: e.target.value })} placeholder="Default" /></label>
+        <label style={{ width: 210 }}>Miles before<input type="number" min="1" value={v.miles} onChange={(e) => setV({ ...v, miles: e.target.value })} placeholder={leadPlaceholder("miles", company, schedule.intervalMiles)} /></label>
+        <label style={{ width: 210 }}>Engine hours before<input type="number" min="1" step="0.5" value={v.hours} onChange={(e) => setV({ ...v, hours: e.target.value })} placeholder={leadPlaceholder("hours", company, schedule.intervalHours)} /></label>
+        <label style={{ width: 210 }}>Days before<input type="number" min="1" value={v.days} onChange={(e) => setV({ ...v, days: e.target.value })} placeholder={leadPlaceholder("days", company, schedule.intervalDays)} /></label>
         <button type="button" className="btn primary sm" disabled={busy} onClick={() => save({ remindMilesBefore: num(v.miles), remindHoursBefore: num(v.hours), remindDaysBefore: num(v.days) })}>Save</button>
         <button type="button" className="btn sm" disabled={busy} onClick={() => save({ remindMilesBefore: null, remindHoursBefore: null, remindDaysBefore: null })}>Use company default</button>
         <button type="button" className="btn sm" onClick={onClose}>Cancel</button>

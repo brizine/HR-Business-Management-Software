@@ -11,6 +11,7 @@ import { useMenus } from "@/components/menu-select";
 import { useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
+import { termsWords, usualTax, usualTaxWords, useUsualBilling, type UsualBilling } from "@/lib/inherited";
 import { CustomFieldInputs, FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "./custom-fields";
 
 export interface Tag { id: string; name: string; color: string; description?: string | null; archived: boolean; customers?: number; properties?: number }
@@ -123,8 +124,12 @@ export function customerFormValue(c?: any): CustomerFormValue {
 /** Name, contact details, billing address, delivery, source, tags and extra contacts. */
 export function CustomerFields({ value, onChange, tags, showStatus }: { value: CustomerFormValue; onChange: (v: CustomerFormValue) => void; tags: Tag[]; showStatus?: boolean }) {
   const sources = useMenus().leadSources;
+  const { can } = useAuth();
   // How new customers get invoices (Settings → Company Defaults), picked for them until someone chooses.
-  const prefer = useApi<{ newCustomerDelivery?: NewCustomerDelivery }>(value.deliveryAuto ? "/invoices/settings" : null).data?.newCustomerDelivery;
+  const company = useApi<{ newCustomerDelivery?: NewCustomerDelivery } & UsualBilling>(value.deliveryAuto || can("manager", "customers") ? "/invoices/settings" : null).data;
+  const prefer = company?.newCustomerDelivery;
+  // What a box left blank uses, named in it: their email, your usual terms and tax rate.
+  const usual = company && typeof company.termsDays === "number" ? company : null;
   const set = (patch: Partial<CustomerFormValue>) => {
     const next = { ...value, ...patch };
     onChange(next.deliveryAuto && !patch.delivery ? { ...next, delivery: defaultDelivery(next, prefer) } : next);
@@ -160,7 +165,7 @@ export function CustomerFields({ value, onChange, tags, showStatus }: { value: C
       </div>
       <div className="formgrid">
         {text("email", "Email", { type: "email", autoComplete: "off" })}
-        {text("billingEmail", "Bill to email", { type: "email", autoComplete: "off", placeholder: "Same as email", title: "Invoices, receipts and billing notices go here. Leave blank to use their email." })}
+        {text("billingEmail", "Bill to email", { type: "email", autoComplete: "off", placeholder: value.email.trim() ? `${value.email.trim()} (same as email)` : "Same as email", title: "Invoices, receipts and billing notices go here. Leave blank to use their email." })}
         {phone("phone", "Cell phone")}
         {phone("altPhone", "Other phone")}
         <label>How they heard about us
@@ -203,14 +208,14 @@ export function CustomerFields({ value, onChange, tags, showStatus }: { value: C
         <div className="formgrid">
           {value.taxExempt
             ? <label>Exemption certificate number<input maxLength={60} value={value.taxExemptNumber} onChange={(e) => set({ taxExemptNumber: e.target.value })} placeholder="Optional" /></label>
-            : <label>Their own tax rate (%)<input inputMode="decimal" value={value.taxRate} onChange={(e) => set({ taxRate: e.target.value })} placeholder="Blank: the property's, else the company's" /></label>}
+            : <label>Their own tax rate (%)<input inputMode="decimal" value={value.taxRate} onChange={(e) => set({ taxRate: e.target.value })} placeholder={usual ? usualTaxWords(usual) : "Blank: your usual rate"} /></label>}
         </div>
       </fieldset>
       <fieldset className="contacts">
         <legend>Their invoices and estimates <span className="muted">(defaults for new ones)</span></legend>
         <div className="formgrid">
           <label>Discount %<input inputMode="decimal" value={value.discountPercent} onChange={(e) => set({ discountPercent: e.target.value })} placeholder="0" /></label>
-          <label>Days to pay<input inputMode="numeric" value={value.termsDays} onChange={(e) => set({ termsDays: e.target.value })} placeholder="Blank: your usual terms" /></label>
+          <label>Days to pay<input inputMode="numeric" value={value.termsDays} onChange={(e) => set({ termsDays: e.target.value })} placeholder={usual ? `${termsWords(usual.termsDays)} (your usual terms)` : "Blank: your usual terms"} /></label>
         </div>
         <label>Notes on their invoices<textarea rows={2} maxLength={2000} value={value.invoiceNotes} onChange={(e) => set({ invoiceNotes: e.target.value })} placeholder="e.g. Gate code 1234. Bill to the HOA office." /></label>
       </fieldset>
@@ -351,6 +356,7 @@ export function PropertyTypeSelect({ value, onChange, newRecord, id, label = "Pr
 /** Address, the property's image (a saved Property Measure, which fills in the sizes), its details and tags. */
 export function PropertyFields({ value, onChange, tags }: { value: PropertyFormValue; onChange: (v: PropertyFormValue) => void; tags: Tag[] }) {
   const set = (patch: Partial<PropertyFormValue>) => onChange({ ...value, ...patch });
+  const usual = useUsualBilling();
   const text = (key: keyof PropertyFormValue, label: string, props: Record<string, unknown> = {}) => (
     <label>{label}<input value={value[key] as string} onChange={(e) => set({ [key]: e.target.value } as Partial<PropertyFormValue>)} {...props} /></label>
   );
@@ -364,7 +370,7 @@ export function PropertyFields({ value, onChange, tags }: { value: PropertyFormV
         {text("zip", "ZIP", { inputMode: "numeric" })}
         {text("name", "Label (optional)", { placeholder: "Rental A, Clubhouse…" })}
         <PropertyTypeSelect value={value.propertyType} onChange={(propertyType) => set({ propertyType })} newRecord={value.newRecord} />
-        {text("taxRate", "Sales tax rate here (%)", { inputMode: "decimal", placeholder: "Blank: the customer's, else the company's" })}
+        {text("taxRate", "Sales tax rate here (%)", { inputMode: "decimal", placeholder: usual ? `The customer's rate, else ${usualTax(usual).value}` : "Blank: the customer's, else the company's" })}
       </div>
       <MeasurementPicker value={value} onPick={(m) => {
         if (!m) return set({ measurementId: null, measurementName: "" });

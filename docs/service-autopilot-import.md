@@ -49,15 +49,32 @@ Also: SA's placeholder "Bad Package" jobs are skipped; HOAs get the `hoa` custom
 addresses become customer contacts who get invoices; a running package's "call ahead" sets the property's
 call-before-service; extra phone numbers go in the customer's notes.
 
-Not carried over: card tokens (customers add a card again, or Stripe's importer moves them) and map-code outlines
+Not carried over: card tokens (customers add a card again, or Stripe's importer moves them) — so every imported
+customer has **autopay off** and no card on file; SA's autopay customers arrive as card payers with `SA Bill Type = AUTOPAY`,
+which is the list to re-enrol once they add a card and map-code outlines
 (codes are set on properties; draw the areas in Settings → Map Codes). Re-runs overwrite the imported fields, so run it
 before the office starts editing in Crewdesk.
 
 ## Removing test entries first
 
-`pnpm --filter @crewdesk/api purge:customers -- --company "<name>" --numbers 1001,1002 [--properties "7615 Landsaw"] [--confirm]`
+`npm run purge:customers -- --company "<name>" --numbers 1001,1002 [--properties "7615 Landsaw"] [--confirm]`
 
 Lists the customers (by customer number) and the properties that would go: each customer's invoices, payments,
 credits, estimates, packages, work orders, notes and files, then properties no other customer was ever assigned to,
 then the customer. `--properties` names street prefixes of properties with no customer at all. Nothing is deleted
 without `--confirm`. Take a backup first.
+
+## Folding an imported package into an existing one
+
+SA program names rarely match the packages already set up in Crewdesk ("Grub Control Program" vs "Grub Control"). To move
+every property, with its history and round prices, onto the Crewdesk one and delete the imported duplicate:
+
+    npm run merge:packages -- --company "Pro Spray Lawn & Pest" --from "Grub Control Program" --to "Grub Control"            # preview
+    npm run merge:packages -- --company "Pro Spray Lawn & Pest" --from "Grub Control Program" --to "Grub Control" --confirm  # do it
+
+Rounds pair up by position, so both packages need the same number of rounds; the preview prints the pairing. The import
+links follow too, so a later `import:sa` run lands on the kept package rather than recreating the old one.
+
+Imported packages nobody is on any more are best made **inactive** (Products & Services → package → Edit), not deleted:
+deleting a package also deletes its rounds, which blanks the package name and rounds on the cancelled property packages
+that make up those customers' history. Crewdesk refuses the delete while any property is still on it.

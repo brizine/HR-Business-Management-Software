@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { formatMoney, formatPhone, isInactive } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
+import { Inherited, termsWords, usualTax } from "@/lib/inherited";
 import { Empty, ErrorBox } from "@/components/ui";
 import { customerBody, customerFormValue } from "@/components/customers";
 import { CustomerBillingRules, describeCustomerRules } from "@/components/billing-rules";
@@ -314,11 +315,11 @@ export function InvoiceDefaultsBox({ customer, onEdit, onSaved }: { customer: an
         <BoxTools name="Invoice Settings" />
       </div>
       <dl className="facts cp-facts">
-        <dt>Days to pay</dt><dd>{customer.termsDays != null ? `${customer.termsDays} days` : `Your usual terms${settings ? ` (${settings.termsDays} days)` : ""}`}</dd>
+        <dt>Days to pay</dt><dd>{customer.termsDays != null ? termsWords(customer.termsDays) : settings ? <Inherited value={termsWords(settings.termsDays)} from="your usual terms" /> : "Your usual terms"}</dd>
         <dt>Discount</dt><dd>{customer.discountPercent ? `${customer.discountPercent}% on new invoices and estimates` : "None"}</dd>
         <dt>Notes on invoices</dt><dd style={{ whiteSpace: "pre-wrap" }}>{customer.invoiceNotes || "—"}</dd>
         <dt>PO number</dt><dd>{customer.poRequired ? "Needed on every invoice" : "Not needed"}</dd>
-        <dt>Sales tax</dt><dd>{customer.taxExempt ? `Exempt${customer.taxExemptNumber ? ` (${customer.taxExemptNumber})` : ""}` : customer.taxRate != null ? `${customer.taxRate}%` : "The usual rate"}</dd>
+        <dt>Sales tax</dt><dd>{customer.taxExempt ? `Exempt${customer.taxExemptNumber ? ` (${customer.taxExemptNumber})` : ""}` : customer.taxRate != null ? `${customer.taxRate}%` : settings ? <Inherited {...usualTax(settings)} /> : "The usual rate"}</dd>
         <dt>Autopay</dt><dd>{customer.autopay ? "On (see Cards & bank accounts)" : "Off"}</dd>
         {settings?.autoApplyCredits !== undefined && <><dt>Credit</dt><dd>{settings.autoApplyCredits ? "Used on new invoices automatically" : "Applied by hand"}</dd></>}
         <dt>Late fees</dt><dd>{rules.lateFees}</dd>

@@ -19,8 +19,11 @@
     "backup:decrypt": "node apps/api/dist/backup-cli.js decrypt",
     "backup:list": "node --env-file-if-exists=apps/api/.env apps/api/dist/backup-cli.js list",
     "backup:restore": "node --env-file-if-exists=apps/api/.env apps/api/dist/backup-cli.js restore",
+    "import:sa": "node --env-file-if-exists=apps/api/.env apps/api/dist/import-sa.js",
+    "purge:customers": "node --env-file-if-exists=apps/api/.env apps/api/dist/purge-customers.js",
+    "merge:packages": "node --env-file-if-exists=apps/api/.env apps/api/dist/merge-packages.js",
     "email:test": "node apps/api/dist/email-test.js",
-    "demo": "node scripts/wait-for-db.mjs && pnpm db:migrate && pnpm db:seed && echo '… Building Crewdesk (1–3 minutes). Until it says it is running, the web address shows \"unable to handle this request\".' && pnpm build && NODE_ENV=production node apps/api/dist/main.js"
+    "demo": "node scripts/wait-for-db.mjs && pnpm db:migrate && pnpm db:seed && echo '\u2026 Building Crewdesk (1\u20133 minutes). Until it says it is running, the web address shows \"unable to handle this request\".' && pnpm build && NODE_ENV=production node apps/api/dist/main.js"
   },
   "engines": {
     "node": ">=22"

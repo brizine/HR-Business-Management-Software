@@ -967,9 +967,13 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       Payments). Under it: **Add payment** opens the Add Payment box (see **Payments** under Invoices), **Add
       credit** opens the credit form at the top of the page (see **Credits** under Invoices), and **Show revenue
       projection** shows what scheduled work brings in today, this week, this month or this year.
+    - **Fields left blank that use something else** (their email, your usual terms or tax rate, the customer's
+      setting on a property) show the value in use with where it comes from in grey, so there's nothing to look up.
+      The field stays blank underneath, so it keeps following that value when it changes; type in it to give this
+      customer or property its own.
     - **Customer Info** (it used to be called Main Info): **Customer type** (Person, Business or HOA), name, **Cell Phone**, **Other Phone**, email, **Bill to email** (where
       their invoices, receipts, refunds, late fee notices and prepayment emails go, such as an accounts payable
-      address; blank shows "Same as email" and they go to their email. Estimates and other messages still go to their
+      address; left blank, their email shows here with "(same as email)" beside it and that's where they go. Estimates and other messages still go to their
       email. A property can have its own, in its Property Info box), billing address, tags and
       **Preferred payment** (how they usually pay: **Autopay credit card** to start, **Autopay ACH (bank account)**,
       **Credit card on file** or **ACH on file** (charged by the office), online from the invoice, check, cash or
@@ -1050,7 +1054,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       PO, sales tax, autopay; **Change** edits them), **Customer portal** (the emails that can sign in, and
       **View as customer**), when it was made inactive and why, and photos and documents.
   - **Their own invoice defaults** (Edit → "Their invoices and estimates"): **Discount %**, **Days to pay** and
-    **Notes on their invoices**. New invoices use their days to pay and notes. Invoices made from work orders also
+    **Notes on their invoices**. A blank **Days to pay** or **Sales tax rate** shows the value it uses, such as
+    "30 days (your usual terms)" or "8.25% (your usual rate)", and the box shows it too while it's blank. New invoices use their days to pay and notes. Invoices made from work orders also
     get their discount. The invoice and estimate forms start with their discount filled in.
 - **Properties** (Operations → Properties): search by address, ZIP, label or customer; filter by **Map Code
   starts with** (e.g. 80 for 800–809; type **none** for properties without one), status, property tags, and the
@@ -1139,7 +1144,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   **Type** column of the customer's Properties list). The type is the property's own, not the customer's: a person
   can own a rent house or a commercial lot. A new property starts as Commercial when its bill-to is a business,
   HOA when it's an HOA, and Residential otherwise; change it here. It has the **Tags** and the **Sales Tax Rate** (blank: the
-  customer's, else the company's). Every item is
+  customer's, else the company's; the rate in use shows with where it comes from, such as "8.25% (the customer's
+  rate)", "None (the customer is tax exempt)" or "7% (your usual rate)"). **Pre Visit Notification** left on
+  **Same as the customer** names the customer's choice, such as "Same as the customer (Text ahead)". Every item is
   a cell of the same size with its title above its value, so they sit side by side across the box; only long
   **Access Notes** or **Notes** (more than about 60 letters, or more than one line), an open **Pin Location** or
   **Measurement**, and the **card on file** warning take a whole row. On a phone the box shows two cells a row.
@@ -5850,7 +5857,8 @@ new tab (until Bigcapital is connected, the link opens Settings → Integrations
 - **Reminder settings** (top of the Assets page): company default for how far ahead "due soon"
   reminders go out (miles, engine hours, days; blank = 10% of the interval) and an optional repeat
   every N days while overdue. Each schedule can override this with **Change** in its Reminder
-  column.
+  column. The Reminder column shows the timing each schedule uses, such as "500 mi / 18 days before (default)",
+  and the boxes left blank name what they use (the company default, or 10% of the interval).
 - **Maintenance History** (on each asset's page): every completed repair order and service, newest
   first, with the date, repair order number, what was done and notes, mileage / engine hours at the
   time, who did it and the vendor, and parts, labor and total cost. **Filters**: search (service,
@@ -5893,31 +5901,20 @@ new tab (until Bigcapital is connected, the link opens Settings → Integrations
 - **Print QR labels:** scanning a label with any phone camera opens a page to inspect, log a
   reading or report an issue. Tick the equipment, pick a size and click **Print**:
   - **Large (4″ × 2″)** and **Small (2.6″ × 1″)** fill a sheet, for plain paper or adhesive label sheets.
-  - **Thermal printer (50 × 30 mm)** prints each label (2″ × 1.18″) as a page of its own, centred, in black only (a
-    thermal printer has no grey). In the print box: **Destination** the label printer (such as the Nelko PM220), and
-    **paper size 50 × 30 mm**, with **Width 50 mm** across the roll and **Height 30 mm** along it (not the other way
-    round):
-    - **On a Mac:** click **Print using system dialog** at the bottom of Chrome's print box (or press ⌥⌘P). Under
-      **Paper Size** choose **Manage Custom Sizes…**, click **+**, enter Width 50 mm and Height 30 mm, set
-      **Non-Printable Area** to User defined with all four at 0, click OK, pick that size, keep **Scale** at 100% and
-      print. The Mac keeps the size for next time.
-    - **On Windows:** add the size in the printer's **Printing Preferences**, set it as the default, close and reopen
-      Chrome, then pick it under **More settings → Paper size**.
-    - Then **Layout: Portrait**, **Margins: None**, **Scale: Default**. Chrome remembers these for that printer.
-    - **Sideways or across two labels:** switch Layout (Orientation on a Mac) to Landscape. **Small and off to one side,
-      with a blank label after it:** the paper size is the wrong way round (30 mm across, 50 mm long). **Extra blank
-      labels:** the paper size is longer than one label; if it's right, press the printer's feed button once with the
-      roll in so it finds the gap between labels.
-    - **Printed off centre, or the top of the QR cut off:** some printers start each label a little early or to one
-      side. Under the steps, **Position on the label** has **Move down** and **Move right** (in mm, half a millimetre at
-      a time; a minus number moves it up or left, up to 6 mm). Print one label, adjust, and print again. The labels on the
-      screen move to match, and the setting is kept on that computer. If a move would take the QR or words past the
-      edge of the label, they print a little smaller so nothing is cut off (the page says by how much). After loading a
-      different roll, print one to check it again; **Reset** puts it back to the middle.
-    - Crewdesk leaves the paper size to the printer (a size set by the page made Chrome lock Layout on landscape, and
-      the PM220 printed the label sideways across two labels). The label prints 29 mm tall and 1.5 mm in from each side,
-      so a printer that can't print right to the edge (the PM220 prints 48 mm of the 50) still gets all of it on one
-      label.
+  - **Thermal printer (50 × 30 mm)** prints each label (2″ × 1.18″) as a page of its own, edge to edge, in black only
+    (a thermal printer has no grey). In the print box: **Destination** the label printer (such as the Nelko PM220);
+    **More settings → Paper size** the 50 × 30 mm label (if it isn't listed, add it in the printer's **Printing
+    Preferences** in Windows with **Width 50 mm** across the roll and **Height 30 mm** along it, then close and reopen
+    Chrome); **Layout: Portrait**, **Margins: None**, **Scale:
+    Default**. If a label comes out sideways or split across two labels, switch **Layout** to **Landscape**. Chrome
+    remembers these for that printer. If the label prints small and off to one side with a blank label after it, the
+    paper size is the wrong way round (30 mm across, 50 mm long): make it Width 50 mm, Height 30 mm in Printing
+    Preferences, set it as the default and reopen Chrome. If each print feeds extra blank labels, the paper size is longer than one label:
+    make sure it's 50 × 30 mm in the print box and set the same size as the default in the printer's Printing
+    Preferences; if blanks still come out, press the printer's feed button once with the roll in so it finds the gap
+    between labels. The QR and words print centred on the label, 1.5 mm in from each side and 29 mm tall in all, so a
+    printer that can't print right to the edge (the PM220 prints 48 mm of the 50) still gets all of it on one label. (Crewdesk leaves the paper size to the printer: a size set by the page made
+    Chrome lock Layout on landscape, and the PM220 printed the label sideways across two labels.)
   - The size you pick is remembered on that computer, so the one by the label printer opens on Thermal.
   - **Print label** on an asset's page opens the same screen with only that asset ticked.
 

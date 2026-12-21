@@ -10,6 +10,7 @@ import { useMenus } from "@/components/menu-select";
 import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
+import { Inherited, termsWords, usualTax, usualTaxWords, useUsualBilling } from "@/lib/inherited";
 import { LinkedTodos } from "@/components/todos";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Icon } from "@/components/icons";
@@ -376,6 +377,9 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside, edi
     });
   };
   const notify = (v: NotifyBefore) => act.run(async () => { await api(`/waitlist/customer/${c.id}`, { method: "PUT", body: { notifyBefore: v } }); onSaved(); });
+  // The company's usual terms and tax rate: shown in the fields left blank, which use them.
+  const usual = useUsualBilling();
+  const ownEmail = (editing ? editing.email : c.email)?.trim() || "";
   const exempt = (on: boolean) => act.run(async () => {
     await api("/waitlist/card-exempt", { method: "PUT", body: { customerId: c.id, exempt: on, reason: on ? reason : undefined } });
     setExempting(false); setReason(""); onSaved();
@@ -425,8 +429,8 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside, edi
         {item("Other Phone", c.altPhone ? <a href={`tel:${c.altPhone}`}>{formatPhone(c.altPhone)}</a> : null, editing && phoneInput("altPhone", "Other Phone"))}
         {item("Email", c.email ? <a href={`mailto:${c.email}`}>{wrapEmail(c.email)}</a> : null, editing && input("email", "Email", { type: "email", autoComplete: "off" }))}
         {/* Invoices, receipts and billing notices go here; blank: their email. A property can have its own (Property Info). */}
-        {item("Bill to email", c.billingEmail ? <a href={`mailto:${c.billingEmail}`}>{wrapEmail(c.billingEmail)}</a> : c.email ? <span className="muted">Same as email</span> : null,
-          editing && input("billingEmail", "Bill to email", { type: "email", autoComplete: "off", placeholder: "Same as email" }))}
+        {item("Bill to email", c.billingEmail ? <a href={`mailto:${c.billingEmail}`}>{wrapEmail(c.billingEmail)}</a> : c.email ? <Inherited value={<a href={`mailto:${c.email}`}>{wrapEmail(c.email)}</a>} from="same as email" /> : null,
+          editing && input("billingEmail", "Bill to email", { type: "email", autoComplete: "off", placeholder: ownEmail ? `${ownEmail} (same as email)` : "Same as email" }))}
         {item("Billing address", formatAddress({ street: c.billingStreet, city: c.billingCity, state: c.billingState, zip: c.billingZip }), editing && (
           <div className="stack" style={{ gap: 6 }}>
             {input("billingStreet", "Billing street", { placeholder: "Street" })}
@@ -545,10 +549,10 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside, edi
             ))}
             {item("Discount", c.discountPercent ? `${c.discountPercent}%` : "None", editing && input("discountPercent", "Discount %", { inputMode: "decimal", placeholder: "0" }))}
             {/* Their own rate, when they aren't exempt (blank: the property's, else the company's). */}
-            {!(editing ? editing.taxExempt : c.taxExempt) && item("Sales tax rate", c.taxRate != null ? `${c.taxRate}%` : <span className="muted">The usual rate</span>,
-              editing && input("taxRate", "Their own tax rate (%)", { inputMode: "decimal", placeholder: "Blank: the property's, else the company's" }))}
-            {item("Days to pay", c.termsDays != null ? `${c.termsDays} days` : <span className="muted">Your usual terms</span>,
-              editing && input("termsDays", "Days to pay", { inputMode: "numeric", placeholder: "Blank: your usual terms" }))}
+            {!(editing ? editing.taxExempt : c.taxExempt) && item("Sales tax rate", c.taxRate != null ? `${c.taxRate}%` : usual ? <Inherited {...usualTax(usual)} /> : <span className="muted">The usual rate</span>,
+              editing && input("taxRate", "Their own tax rate (%)", { inputMode: "decimal", placeholder: usual ? usualTaxWords(usual) : "Blank: your usual rate" }))}
+            {item("Days to pay", c.termsDays != null ? termsWords(c.termsDays) : usual ? <Inherited value={termsWords(usual.termsDays)} from="your usual terms" /> : <span className="muted">Your usual terms</span>,
+              editing && input("termsDays", "Days to pay", { inputMode: "numeric", placeholder: usual ? `${termsWords(usual.termsDays)} (your usual terms)` : "Blank: your usual terms" }))}
             {item("PO number", c.poRequired ? "Needed on every invoice" : "Not needed", editing && (
               <label className="check"><input type="checkbox" checked={editing.poRequired} onChange={(e) => set({ poRequired: e.target.checked })} /> Needs a PO number on invoices</label>
             ))}

@@ -102,8 +102,9 @@ describe("bill to email", () => {
     expect((await call("PUT", `/payments/property/${ID.janeProp}`, "office", { billingEmail: "Manager@Example.test" })).status).toBe(200);
     const prop = (await call("GET", `/properties/${ID.janeProp}`, "office")).body;
     expect(prop.billingEmail).toBe("manager@example.test");
-    // Property Info shows the customer's for the "Same as customer" hint.
-    expect(prop.assignments.find((a: any) => a.role === "bill_to")).toMatchObject({ billingEmail: "ap@example.test" });
+    // Property Info shows the customer's for the "Same as customer" hint, and the customer's tax rate, exemption and
+    // Pre Visit Notification beside the property's blank ones.
+    expect(prop.assignments.find((a: any) => a.role === "bill_to")).toMatchObject({ billingEmail: "ap@example.test", taxExempt: false, taxRate: null, notifyBefore: "none" });
 
     const onProp = await invoice();
     expect(onProp.billEmail).toBe("manager@example.test");

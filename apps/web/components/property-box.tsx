@@ -17,6 +17,7 @@ import { PropertyPaymentFields } from "@/components/payment-methods";
 import { ErrorBox } from "./ui";
 import { CardExemptToggle } from "./waitlist";
 import { BoxTools } from "@/components/box-tools";
+import { Inherited, usualTax, useUsualBilling } from "@/lib/inherited";
 
 /**
  * The Property box. Everything about the property is here (there is no other Edit for it): its address, label,
@@ -40,7 +41,10 @@ type Property = {
   /** Why it has no card on file that counts (only when one is required and it isn't exempt). */
   needsCard?: string | null;
   preferredPayment?: PreferredPayment | null; paymentMethodId?: string | null; billingEmail?: string | null;
-  assignments?: { customerId: string; role: string; endDate: string | null; kind?: string; name?: string; preferredPayment?: PreferredPayment; email?: string | null; billingEmail?: string | null }[];
+  assignments?: {
+    customerId: string; role: string; endDate: string | null; kind?: string; name?: string; preferredPayment?: PreferredPayment; email?: string | null; billingEmail?: string | null;
+    taxExempt?: boolean; taxRate?: number | null; notifyBefore?: NotifyBefore | null;
+  }[];
 };
 
 /**
@@ -94,6 +98,12 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
   const admin = can("admin");
   const active = p.status !== "cancelled";
   const billTo = p.assignments?.find((a) => a.role === "bill_to" && !a.endDate) ?? null;
+  // The rate this property uses while its own is blank: the customer's (none if they're exempt), else the company's.
+  const usual = useUsualBilling();
+  const taxInUse: { value: string; from: string } | null = usual && !usual.taxEnabled ? { value: "No sales tax", from: "turned off" }
+    : billTo?.taxExempt ? { value: "None", from: "the customer is tax exempt" }
+    : billTo?.taxRate != null ? { value: formatTaxRate(billTo.taxRate), from: "the customer's rate" }
+    : usual ? usualTax(usual) : null;
   const list = useCustomFields("property");
   const fields = list.data ?? [];
   const values = propertyFieldValues(fields, p);
@@ -200,8 +210,8 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
         </div>
         <div className="prop-item" aria-label="Sales tax rate" data-lkey="sales-tax-rate">
           <label className="prop-label" htmlFor={editing ? "prop-tax" : undefined}>Sales Tax Rate</label>
-          {editing ? <input id="prop-tax" inputMode="decimal" value={core.taxRate} placeholder="Blank: the customer's, else the company's" onChange={(e) => setC({ taxRate: e.target.value })} data-core="taxRate" />
-            : <div className="prop-value">{p.taxRate != null ? formatTaxRate(p.taxRate) : <span className="muted">The customer&apos;s, else the company&apos;s</span>}</div>}
+          {editing ? <input id="prop-tax" inputMode="decimal" value={core.taxRate} placeholder={taxInUse ? `${taxInUse.value} (${taxInUse.from})` : "Blank: the customer's, else the company's"} onChange={(e) => setC({ taxRate: e.target.value })} data-core="taxRate" />
+            : <div className="prop-value">{p.taxRate != null ? formatTaxRate(p.taxRate) : taxInUse ? <Inherited value={taxInUse.value} from={taxInUse.from} /> : <span className="muted">The customer&apos;s, else the company&apos;s</span>}</div>}
         </div>
         {editing && (
           <div className="prop-item wide" aria-label="Save details">
@@ -251,7 +261,7 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
         <div className="prop-item" aria-label="Pre Visit Notification">
           <label className="prop-label" htmlFor="prop-notify">Pre Visit Notification</label>
           <select id="prop-notify" value={p.notifyBefore ?? ""} disabled={act.busy} onChange={(e) => prefs({ notifyBefore: (e.target.value || null) as NotifyBefore | null })}>
-            <option value="">Same as the customer</option>
+            <option value="">Same as the customer{billTo?.notifyBefore ? ` (${NOTIFY_BEFORE_LABELS[billTo.notifyBefore]})` : ""}</option>
             {NOTIFY_BEFORE.map((x) => <option key={x} value={x}>{NOTIFY_BEFORE_LABELS[x]}</option>)}
           </select>
         </div>
