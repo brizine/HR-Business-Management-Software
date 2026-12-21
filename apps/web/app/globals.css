@@ -3853,6 +3853,9 @@ section.kpi-click:hover { border-color: color-mix(in srgb, var(--primary) 45%, v
 .file-grid.strip .file-tile img, .file-grid.strip .file-icon { height: 64px; }
 .file-grid.strip .file-cap { font-size: 11px; padding: 0 5px 4px; }
 .field-note .badge.warn { margin-right: 2px; }
+/* In a property's Notes from the Field box: rows with a line between them, not cards inside a card. */
+.field-note.here { padding: 10px 0; border-top: 1px solid var(--border); }
+.field-note.here:first-child { border-top: 0; padding-top: 4px; }
 
 /* A rate typed the way the label prints it: amount, unit, per acre or per 1,000 sq ft, and what it comes to. */
 .rate-entry { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

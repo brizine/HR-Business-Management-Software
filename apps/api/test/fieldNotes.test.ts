@@ -134,6 +134,28 @@ describe("a note for the office from a stop", () => {
     expect((await call("POST", `/field-notes/${ID.note}/share`, "office", { text: "Asked about grubs in May." })).status).toBe(200);
     expect((await db.execute<{ access_notes: string }>(sql`select access_notes from properties where id = ${ID.home}`)).rows[0].access_notes).toBe("Big dog: knock first. Left gate sticks.\nAsked about grubs in May.");
   });
+
+  it("are listed on their property's page: every one from stops there, read or not, newest first, each with its work order", async () => {
+    const fresh = await call("POST", `/visits/${ID.earlier}/field-notes`, "tech2", { body: "Bare patch by the mailbox." });
+    expect(fresh.status, JSON.stringify(fresh.body)).toBe(200);
+    expect((await call("POST", `/visits/${ID.elsewhere}/field-notes`, "other", { body: "Sprinkler head broken by the drive." })).status).toBe(200);
+    const here = await call("GET", `/field-notes?propertyId=${ID.home}`, "office");
+    expect(here.status, JSON.stringify(here.body)).toBe(200);
+    // The new one (unread) first, then the two the office read and put in the property's notes.
+    expect(here.body.waiting).toBe(1);
+    expect(here.body.notes).toHaveLength(3);
+    expect(here.body.notes[0]).toMatchObject({ id: fresh.body.id, body: "Bare patch by the mailbox.", by: "Tess Field", reviewedAt: null, visit: { id: ID.earlier, title: "Grub control", date: plus(today, -20) } });
+    expect(here.body.notes.slice(1).every((n: any) => n.reviewedAt && n.sharedAt)).toBe(true);
+    expect(here.body.notes.every((n: any) => n.property.id === ID.home && n.visit)).toBe(true);
+    // Another property's are its own.
+    expect((await call("GET", `/field-notes?propertyId=${ID.deeHome}`, "office")).body).toMatchObject({ waiting: 1, notes: [{ body: "Sprinkler head broken by the drive.", visit: { id: ID.elsewhere } }] });
+    // The office's only, and only a property of this company.
+    expect((await call("GET", `/field-notes?propertyId=${ID.home}`, "tech")).status).toBe(403);
+    expect((await call("GET", "/field-notes?propertyId=nope", "office")).status).toBe(404);
+    expect((await call("GET", "/field-notes?propertyId=00000000-0000-4000-8000-000000000000", "office")).status).toBe(404);
+    // The company-wide list is as it was: everything unread, whichever property.
+    expect((await call("GET", "/field-notes", "office")).body.waiting).toBe(2);
+  });
 });
 
 describe("a property's photos in one place", () => {

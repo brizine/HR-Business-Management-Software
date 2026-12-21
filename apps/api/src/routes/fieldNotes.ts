@@ -18,8 +18,16 @@ const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
   app.addHook("preHandler", requireRole("manager", "customers"));
 
-  app.get<{ Querystring: { status?: string } }>("/", async (req) => {
+  app.get<{ Querystring: { status?: string; propertyId?: string } }>("/", async (req) => {
     const { companyId } = req.user;
+    // One property's (its page): every note from stops there, read or not, newest first; `waiting` counts its unread.
+    if (req.query.propertyId !== undefined) {
+      const pid = req.query.propertyId;
+      const [p] = UUID.test(pid) ? await db.select({ id: properties.id }).from(properties).where(and(eq(properties.id, pid), eq(properties.companyId, companyId))) : [];
+      if (!p) notFound("Property");
+      const notes = await fieldNoteViews(companyId, eq(fieldNotes.propertyId, p.id));
+      return { waiting: notes.filter((n) => !n.reviewedAt).length, notes };
+    }
     const reviewed = req.query.status === "reviewed";
     return { waiting: await unreviewedCount(companyId), notes: await fieldNoteViews(companyId, reviewed ? isNotNull(fieldNotes.reviewedAt) : isNull(fieldNotes.reviewedAt)) };
   });
