@@ -776,19 +776,16 @@ export async function syncInvoiceAndPayments(companyId: string, invoiceId: strin
  * History brought in by an import (Service Autopilot): its invoices, the payments and credits that came with them.
  * It is in Crewdesk for the customer's record; the books already have those years, so the scheduled retry never
  * sends it. (An import writes numbered, sent invoices with no posting, which is exactly what "never reached
- * Bigcapital" looks like.) A payment counts as imported when its batch is linked, or it was made on an imported
- * invoice within a day of that invoice coming in (the credits the import applies to settle old invoices).
+ * Bigcapital" looks like.) A payment counts as imported when its batch came in with the import; a payment taken in
+ * Crewdesk on an old invoice is new money and goes to the books as usual.
  */
-const IMPORTED_INVOICE = sql`exists (select 1 from import_links il where il.local_id = ${invoices.id} and il.kind = 'invoice')`;
-const IMPORTED_PAYMENT = sql`(exists (select 1 from import_links il where il.local_id = ${invoicePayments.batchId} and il.kind = 'payment')
-  or exists (select 1 from import_links il where il.local_id = ${invoicePayments.invoiceId} and il.kind = 'invoice' and ${invoicePayments.createdAt} < il.created_at + interval '1 day'))`;
-const IMPORTED_CREDIT = sql`(exists (select 1 from import_links il where il.local_id = ${customerCredits.id} and il.kind in ('credit', 'unapplied'))
+export const IMPORTED_INVOICE = sql`exists (select 1 from import_links il where il.local_id = ${invoices.id} and il.kind = 'invoice')`;
+export const IMPORTED_PAYMENT = sql`exists (select 1 from import_links il where il.local_id = ${invoicePayments.batchId} and il.kind = 'payment')`;
+export const IMPORTED_CREDIT = sql`(exists (select 1 from import_links il where il.local_id = ${customerCredits.id} and il.kind in ('credit', 'unapplied'))
   or ${customerCredits.note} ilike '%Service Autopilot%')`;
 /** The same, for a posting that failed: its source is an imported invoice, payment or credit. */
 const IMPORTED_POSTING = sql`(exists (select 1 from import_links il where il.local_id = ${accountingPostings.sourceId} and il.kind in ('invoice', 'credit', 'unapplied'))
-  or exists (select 1 from invoice_payments ip where ip.id = ${accountingPostings.sourceId} and (
-    exists (select 1 from import_links il where il.local_id = ip.batch_id and il.kind = 'payment')
-    or exists (select 1 from import_links il where il.local_id = ip.invoice_id and il.kind = 'invoice' and ip.created_at < il.created_at + interval '1 day')))
+  or exists (select 1 from invoice_payments ip join import_links il on il.local_id = ip.batch_id and il.kind = 'payment' where ip.id = ${accountingPostings.sourceId})
   or exists (select 1 from customer_credits cc where cc.id = ${accountingPostings.sourceId} and cc.note ilike '%Service Autopilot%'))`;
 
 export async function retryBillingSyncs(limit = 25) {

@@ -125,7 +125,24 @@ was frozen from the morning export onwards, so the export is SA's final state an
 **The books (Bigcapital).** Imported invoices, payments and credits are history: they stay out of the books. The
 scheduled retry that sends anything that "never reached Bigcapital" skips whatever came in with the import (fixed
 22 December 2026; before that it was sending them, 25 of each every five minutes, so anything dated before the
-cutover that reached Bigcapital on 21–22 December needs checking with the accountant).
+cutover that reached Bigcapital on 21–22 December needs taking back out).
+
+To take it back out, in the app's Console:
+
+```bash
+pnpm unpost:imported
+```
+
+shows what the import put in Bigcapital (counts, totals, dates) and changes nothing.
+
+```bash
+pnpm unpost:imported -- --confirm
+```
+
+removes it: payments and credit applications first, then the credits and invoices. Only records Crewdesk itself
+marked as sent are touched, each is then marked "kept out of the books" so it is never sent again, and an old
+invoice that had a payment taken in Crewdesk stays (it is listed). It is safe to run again: it carries on where it
+stopped.
 
 Still with the office afterwards: map-code areas; the card re-entry campaign (filter `SA Bill Type` = AUTOPAY, turn
 autopay on and lift the card exemption per customer as cards arrive); the $6,597 of open customer credit; renewing the

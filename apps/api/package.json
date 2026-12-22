@@ -16,6 +16,7 @@
     "purge:customers": "tsx --env-file-if-exists=.env src/purge-customers.ts",
     "merge:packages": "tsx src/merge-packages.ts",
     "agree:texts": "tsx src/agree-texts.ts",
+    "unpost:imported": "tsx --env-file-if-exists=.env src/unpost-imported.ts",
     "jobs:run": "tsx --env-file-if-exists=.env src/jobs.ts",
     "encrypt-uploads": "tsx --env-file-if-exists=.env src/encrypt-uploads.ts"
   },

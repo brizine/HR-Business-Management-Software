@@ -8,7 +8,8 @@ import { DEFAULT_ACCOUNTING_SETTINGS } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
 import { accountingPostings, customerCredits, customers, importLinks, invoiceLines, invoicePayments, invoices, paymentRefunds } from "../src/db/schema";
-import { flushBillingSync, retryBillingSyncs, syncPayment } from "../src/lib/billingSync";
+import { flushBillingSync, retryBillingSyncs, syncInvoice, syncPayment } from "../src/lib/billingSync";
+import { unpostImported } from "../src/lib/unpostImported";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
 /* ── A pretend Bigcapital ── */
@@ -498,7 +499,6 @@ describe("Bigcapital billing sync", () => {
     await db.insert(importLinks).values({ companyId, source: "service-autopilot", kind: "payment", externalId: `pay-${suffix}`, localId: batchId });
     const base = { companyId, invoiceId: imported.id, customerId: ID.rita, receivedOn: "2019-05-20", status: "completed", createdAt: old };
     const [paid] = await db.insert(invoicePayments).values({ ...base, amountCents: 4000, method: "check", reference: "1881", batchId }).returning();
-    const [settled] = await db.insert(invoicePayments).values({ ...base, amountCents: 500, method: "cash" }).returning();
     const [memo] = await db.insert(customerCredits).values({ companyId, number: 990001, customerId: ID.rita, amountCents: 1200, reason: "other", description: "Account credit",
       note: "Service Autopilot credit memo 77", issuedOn: "2019-06-01", status: "open", createdAt: old }).returning();
     // A posting for the imported invoice that failed earlier is left alone too.
@@ -508,10 +508,58 @@ describe("Bigcapital billing sync", () => {
     const sent = JSON.stringify(calls.slice(before).filter((c) => c.method !== "GET"));
     expect(sent).not.toContain("880001");
     expect((await db.select().from(invoices).where(eq(invoices.id, imported.id)))[0].bigcapitalInvoiceId).toBeNull();
-    for (const p of [paid, settled]) expect((await db.select().from(invoicePayments).where(eq(invoicePayments.id, p.id)))[0].bigcapitalPaymentId).toBeNull();
+    expect((await db.select().from(invoicePayments).where(eq(invoicePayments.id, paid.id)))[0].bigcapitalPaymentId).toBeNull();
     expect((await db.select().from(customerCredits).where(eq(customerCredits.id, memo.id)))[0].bigcapitalCreditNoteId).toBeNull();
     expect((await db.select().from(accountingPostings).where(eq(accountingPostings.sourceId, paid.id)))[0]).toMatchObject({ status: "failed", error: "earlier try" });
     // An invoice that didn't come from an import still goes, as before.
     expect((await db.select().from(invoices).where(eq(invoices.id, notImported.id)))[0].bigcapitalInvoiceId).not.toBeNull();
+  });
+  it("what an import already put in the books is taken back out, and nothing else", async () => {
+    const [{ companyId }] = await db.select({ companyId: customers.companyId }).from(customers).where(eq(customers.id, ID.rita));
+    const mk = async (number: number, linked: boolean) => {
+      const [inv] = await db.insert(invoices).values({ companyId, number, customerId: ID.rita, status: "sent", issueDate: "2018-04-10", dueDate: "2018-04-10", subtotalCents: 6000, discountCents: 0, taxCents: 0, totalCents: 6000 }).returning();
+      await db.insert(invoiceLines).values({ invoiceId: inv.id, description: "Round 2", quantity: 1, unitPriceCents: 6000, amountCents: 6000, serviceDate: "2018-04-10" });
+      if (linked) await db.insert(importLinks).values({ companyId, source: "service-autopilot", kind: "invoice", externalId: `u-${number}-${suffix}`, localId: inv.id });
+      expect(await syncInvoice(companyId, inv.id)).toBe("posted");
+      return inv;
+    };
+    const pay = async (invoiceId: string, linked: boolean) => {
+      const batchId = randomUUID();
+      if (linked) await db.insert(importLinks).values({ companyId, source: "service-autopilot", kind: "payment", externalId: `up-${batchId}`, localId: batchId });
+      const [p] = await db.insert(invoicePayments).values({ companyId, invoiceId, customerId: ID.rita, receivedOn: "2018-04-20", status: "completed", amountCents: 6000, method: "check", reference: "77", batchId }).returning();
+      expect(await syncPayment(companyId, p.id)).toBe("posted");
+      return p;
+    };
+    const history = await mk(881001, true); const historyPaid = await pay(history.id, true);
+    const paidHere = await mk(881002, true); const newMoney = await pay(paidHere.id, false);
+    const ours = await mk(881003, false);
+    const row = async (id: string) => (await db.select().from(invoices).where(eq(invoices.id, id)))[0];
+    const bcIds = { inv: (await row(history.id)).bigcapitalInvoiceId!, pay: (await db.select().from(invoicePayments).where(eq(invoicePayments.id, historyPaid.id)))[0].bigcapitalPaymentId! };
+    // The preview counts them and changes nothing.
+    let before = calls.length;
+    const preview = await unpostImported(companyId);
+    expect(preview).toMatchObject({ payments: 1, paymentCents: 6000, kept: [expect.objectContaining({ number: 881002 })] });
+    expect(preview.invoices).toBeGreaterThanOrEqual(1);
+    expect(calls.slice(before).filter((c) => c.method === "DELETE")).toEqual([]);
+    // For real: the payment first, then its invoice; each is marked so it is never sent again.
+    before = calls.length;
+    const lines: string[] = [];
+    const done = await unpostImported(companyId, { confirm: true, log: (l) => lines.push(l) });
+    const deleted = calls.slice(before).filter((c) => c.method === "DELETE").map((c) => c.path);
+    expect(deleted.indexOf(`/payments-received/${bcIds.pay}`)).toBeGreaterThanOrEqual(0);
+    expect(deleted.indexOf(`/sale-invoices/${bcIds.inv}`)).toBeGreaterThan(deleted.indexOf(`/payments-received/${bcIds.pay}`));
+    expect(done.failed).toEqual([]);
+    expect((await row(history.id)).bigcapitalInvoiceId).toBeNull();
+    expect((await db.select().from(invoicePayments).where(eq(invoicePayments.id, historyPaid.id)))[0].bigcapitalPaymentId).toBeNull();
+    expect((await db.select().from(accountingPostings).where(eq(accountingPostings.sourceId, history.id)))[0]).toMatchObject({ status: "skipped", error: expect.stringMatching(/Imported history/) });
+    // An old invoice paid in Crewdesk stays (invoice and payment), and so does an invoice made in Crewdesk.
+    expect((await row(paidHere.id)).bigcapitalInvoiceId).not.toBeNull();
+    expect((await db.select().from(invoicePayments).where(eq(invoicePayments.id, newMoney.id)))[0].bigcapitalPaymentId).not.toBeNull();
+    expect((await row(ours.id)).bigcapitalInvoiceId).not.toBeNull();
+    // Running it again finds nothing to do, and the retry leaves the removed ones alone.
+    await db.update(accountingPostings).set({ updatedAt: new Date(Date.now() - 10 * 60_000) }).where(eq(accountingPostings.sourceId, history.id));
+    await retryBillingSyncs(200);
+    expect((await row(history.id)).bigcapitalInvoiceId).toBeNull();
+    expect((await unpostImported(companyId, { confirm: true })).removed).toMatchObject({ invoices: 0, payments: 0 });
   });
 });
