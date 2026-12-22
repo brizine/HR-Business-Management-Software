@@ -1,7 +1,8 @@
 # Deploying Crewdesk on SiteGround
 
-> **Moving to DigitalOcean (January 2027):** see [Running Crewdesk on DigitalOcean](deploy-digitalocean.md) for the
-> new setup and the steps of the move. This page stays for reference until SiteGround is closed.
+> **Out of date: Crewdesk no longer runs on SiteGround.** It runs on DigitalOcean App Platform. See
+> [Running Crewdesk on DigitalOcean](deploy-digitalocean.md) for the current setup. This page is kept only for
+> reference: none of its steps apply to the live server.
 
 Crewdesk runs on SiteGround as **one Node.js app** that serves both the website and the API (under
 `/api`) on one domain, plus a **PostgreSQL** database. SiteGround builds it from GitHub and redeploys

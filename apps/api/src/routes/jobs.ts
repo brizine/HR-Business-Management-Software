@@ -30,7 +30,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return r;
   });
 
-  /** Nightly encrypted database backup, for the host's cron (see docs/deploy-siteground.md). */
+  /** Nightly encrypted database backup, for a host's cron. App Platform needs none: the server's own timer runs it (docs/deploy-digitalocean.md). */
   app.post("/backup", async (req) => {
     checkSecret(req.headers["x-jobs-secret"]);
     return runBackup();

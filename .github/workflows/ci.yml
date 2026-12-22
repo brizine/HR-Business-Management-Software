@@ -1,5 +1,5 @@
 # Runs the test suite on every push and pull request. When main passes, it
-# fast-forwards the `production` branch, which SiteGround deploys from, so a
+# fast-forwards the `production` branch, which DigitalOcean App Platform deploys from, so a
 # broken commit never reaches the live site. Then, when the phone app's code
 # changed, it sends the change to phones over the air (docs/phone-app-updates.md).
 name: CI

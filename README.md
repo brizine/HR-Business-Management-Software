@@ -57,8 +57,10 @@ pnpm build      # builds the website and the API
 pnpm start      # migrates the database, then serves everything on $PORT
 ```
 
-**SiteGround:** step-by-step guide in [docs/deploy-siteground.md](docs/deploy-siteground.md).
-The same two commands work on most Node.js hosts (Render, Railway, Fly.io).
+**DigitalOcean (where Crewdesk runs):** [docs/deploy-digitalocean.md](docs/deploy-digitalocean.md). App Platform builds
+the `Dockerfile` from the `production` branch. The same two commands work on most Node.js hosts (Render, Railway,
+Fly.io). [docs/deploy-siteground.md](docs/deploy-siteground.md) describes the old SiteGround setup and is kept only for
+reference.
 
 ### Upgrading an existing install to encrypted documents
 
