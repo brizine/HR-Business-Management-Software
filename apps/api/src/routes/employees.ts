@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import bcrypt from "bcryptjs";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { EMPLOYEE_PRIVATE_CONTACT_FIELDS, payRateSchema, rateOn, employeeContactSchema, employeeMenusSchema, employeeSchema, hasRole, isInactive, menuRenameSchema, pageLayoutsUpdateSchema, MENU_LISTS, STORED_LISTS, defaultLabel, defaultList, menuLabelsSchema, menuListRenameSchema, menuListSchema, type Role, type StoredList } from "@crewdesk/shared";
+import { EMPLOYEE_PRIVATE_CONTACT_FIELDS, employeeNoteSchema, payRateSchema, rateOn, employeeContactSchema, employeeMenusSchema, employeeSchema, hasRole, isInactive, menuRenameSchema, pageLayoutsUpdateSchema, MENU_LISTS, STORED_LISTS, defaultLabel, defaultList, menuLabelsSchema, menuListRenameSchema, menuListSchema, type Role, type StoredList } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
-import { assets, companies, customers, documents, employees, jobs, mixProducts, mixSheets, payPeriods, payRates, properties, propertyContacts, recoveryCodes } from "../db/schema";
+import { assets, companies, customers, documents, employeeNotes, employees, jobs, mixProducts, mixSheets, payPeriods, payRates, properties, propertyContacts, recoveryCodes } from "../db/schema";
 import { companyToday, setRate, syncCurrentPay } from "../lib/payRates";
 import { authenticate, canManageAccount, requireRole, signOutEverywhere, roleIn } from "../lib/auth";
 import { sendInvite } from "../lib/invites";
@@ -434,6 +434,47 @@ const routes: FastifyPluginAsync = async (app) => {
       ? await db.update(employees).set(changes).where(eq(employees.id, req.user.sub)).returning()
       : await db.select().from(employees).where(eq(employees.id, req.user.sub));
     return ownView(row);
+  });
+
+  /* ── The office's notes about an employee. People admins only, and never shown to the person they're about. ── */
+  const notAboutYou = async (req: FastifyRequest) => {
+    if ((req.params as { id: string }).id === req.user.sub && req.user.role !== "owner") throw new HttpError(403, "Notes about you aren't shown to you");
+  };
+  const notesFor = { preHandler: [requireRole("admin", AREA), notAboutYou] };
+  const noteView = (n: typeof employeeNotes.$inferSelect, first: string | null, last: string | null) =>
+    ({ id: n.id, body: n.body, createdAt: n.createdAt, editedAt: n.editedAt, authorId: n.authorId, author: first ? `${first} ${last}` : null });
+  const listNotes = async (companyId: string, employeeId: string) =>
+    (await db.select({ n: employeeNotes, first: employees.firstName, last: employees.lastName }).from(employeeNotes)
+      .leftJoin(employees, eq(employees.id, employeeNotes.authorId))
+      .where(and(eq(employeeNotes.companyId, companyId), eq(employeeNotes.employeeId, employeeId)))
+      .orderBy(desc(employeeNotes.createdAt))).map((r) => noteView(r.n, r.first, r.last));
+  const employeeIn = async (companyId: string, id: string) => {
+    const [e] = await db.select({ id: employees.id }).from(employees).where(and(eq(employees.id, id), eq(employees.companyId, companyId)));
+    if (!e) notFound("Employee");
+  };
+
+  app.get<{ Params: { id: string } }>("/:id/notes", notesFor, async (req) => {
+    await employeeIn(req.user.companyId, req.params.id);
+    return listNotes(req.user.companyId, req.params.id);
+  });
+  app.post<{ Params: { id: string } }>("/:id/notes", notesFor, async (req) => {
+    await employeeIn(req.user.companyId, req.params.id);
+    const { body } = parse(employeeNoteSchema, req.body);
+    await db.insert(employeeNotes).values({ companyId: req.user.companyId, employeeId: req.params.id, body, authorId: req.user.sub });
+    return listNotes(req.user.companyId, req.params.id);
+  });
+  app.put<{ Params: { id: string; noteId: string } }>("/:id/notes/:noteId", notesFor, async (req) => {
+    const { body } = parse(employeeNoteSchema, req.body);
+    const changed = await db.update(employeeNotes).set({ body, editedAt: new Date() })
+      .where(and(eq(employeeNotes.id, req.params.noteId), eq(employeeNotes.employeeId, req.params.id), eq(employeeNotes.companyId, req.user.companyId))).returning({ id: employeeNotes.id });
+    if (!changed.length) notFound("Note");
+    return listNotes(req.user.companyId, req.params.id);
+  });
+  app.delete<{ Params: { id: string; noteId: string } }>("/:id/notes/:noteId", notesFor, async (req) => {
+    const gone = await db.delete(employeeNotes)
+      .where(and(eq(employeeNotes.id, req.params.noteId), eq(employeeNotes.employeeId, req.params.id), eq(employeeNotes.companyId, req.user.companyId))).returning({ id: employeeNotes.id });
+    if (!gone.length) notFound("Note");
+    return listNotes(req.user.companyId, req.params.id);
   });
 };
 

@@ -22,6 +22,8 @@ import { ExtraPayBox } from "@/components/extra-pay";
 import { AttendanceCalendar } from "@/components/attendance";
 import { EmployeeTrainingBox } from "@/components/training";
 import { TasksBox } from "@/components/tasks-box";
+import { AssignedEquipment } from "@/components/asset-passcode";
+import { EmployeeNotes } from "@/components/employee-notes";
 import { isInactive } from "@crewdesk/shared";
 
 /** Admins: the person's W-4, I-9 and direct deposit on file (current and earlier versions). */
@@ -126,6 +128,10 @@ export default function Person({ params }: { params: Promise<{ id: string }> }) 
           {e.locked && <button className="btn" onClick={() => api(`/employees/${id}/unlock`, { method: "POST" }).then(emp.reload, (err) => alert(err.message))}>Unlock</button>}
         </div>
       )}
+      {/* Their tablet, truck and whatever else is assigned to them under Fleet (with a device's passcode, for owners and admins). */}
+      {(e.id === me?.user.id || can("manager", "people") || can("manager", "fleet")) && <AssignedEquipment employeeId={e.id} firstName={e.firstName} manages={can("manager", "people") || can("manager", "fleet")} />}
+      {/* The office's notes about them: people admins only, and never on your own page (the owner aside). */}
+      {can("admin", "people") && (e.id !== me?.user.id || me?.user.role === "owner") && <EmployeeNotes employeeId={e.id} firstName={e.firstName} />}
       <div className="grid cols-2">
         {/* Your own page: clock in or out. Someone else's (time clock managers): whether they're on the clock. */}
         {!isInactive(e.status) && (e.id === me?.user.id ? <ClockCard title="Clock In" /> : can("admin", "time") && <ClockStatusBox employeeId={e.id} firstName={e.firstName} />)}

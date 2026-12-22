@@ -13,6 +13,7 @@ import { QrCode, assetQrUrl, qrSvg } from "@/components/qr";
 import { MaintenanceHistory } from "@/components/maintenance-history";
 import { RenewalBadge, ScheduleNoteEditor, ScheduleReminderEditor, leadInUse, leadPlaceholder } from "@/components/maintenance-reminders";
 import { CustomFieldsCard } from "@/components/custom-fields";
+import { AssetPasscode, isDeviceType, useOpensPasscodes } from "@/components/asset-passcode";
 
 export default function AssetDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -28,6 +29,8 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
   const sched = useAction();
   const meter = useAction();
   const a = asset.data;
+  const opensPasscodes = useOpensPasscodes();
+  const device = !!a && isDeviceType(a.type);
   const activeStaff = (employees.data ?? []).filter((e) => !isInactive(e.status));
   const nameOf = (id: string | null) => { const e = id && employees.data?.find((x) => x.id === id); return e ? `${e.firstName} ${e.lastName}` : ""; };
   if (!a) return <ErrorBox error={asset.error} />;
@@ -38,7 +41,7 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
 
   return (
     <>
-      <PageHead title={a.name} sub={[a.year, a.make, a.model, a.licensePlate, a.vin].filter(Boolean).join(" · ")}>
+      <PageHead title={a.name} sub={[a.year, a.make, a.model, a.licensePlate, a.vin, a.serialNumber ? `S/N ${a.serialNumber}` : null, a.assignedEmployeeId && nameOf(a.assignedEmployeeId) ? `assigned to ${nameOf(a.assignedEmployeeId)}` : null].filter(Boolean).join(" · ")}>
         <Badge value={a.status} menu="assetStatus" />
         {can("manager", "fleet") && <button className="btn" onClick={() => setEditing(!editing)}>{editing ? "Close" : "Edit"}</button>}
       </PageHead>
@@ -55,14 +58,22 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
           </form>
         </div>
       )}
-      <div className="stats">
+      {opensPasscodes && (
+        <div className="card stack" style={{ gap: 6 }}>
+          <h2 style={{ margin: 0 }}>Passcode</h2>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>What unlocks it, for a tablet or phone. Kept encrypted; only owners and admins see this box, and each showing is written down.{a.assignedEmployeeId ? ` It also shows on ${nameOf(a.assignedEmployeeId) || "the assigned person"}'s page.` : ""}</p>
+          <AssetPasscode assetId={a.id} />
+        </div>
+      )}
+      {/* A tablet or phone has no odometer, engine hours, registration or fuel: those boxes are left off its page. */}
+      {!device && <div className="stats">
         <div className="stat"><div className="v">{a.odometer.toLocaleString()}</div><div className="l">Odometer (mi)</div></div>
         <div className="stat"><div className="v">{a.engineHours.toLocaleString()}</div><div className="l">Engine hours</div></div>
         <div className="stat"><div className="v">{money(a.totalMaintenanceCostCents)}</div><div className="l">Lifetime maintenance cost</div></div>
         <div className="stat"><div className="v" style={{ fontSize: 16 }}>{fmtDate(a.registrationExpires)}</div><div className="l">Registration expires</div><RenewalBadge date={a.registrationExpires} remindDays={fleet.data?.renewalRemindDays} /></div>
         <div className="stat"><div className="v" style={{ fontSize: 16 }}>{fmtDate(a.insuranceExpires)}</div><div className="l">Insurance expires</div><RenewalBadge date={a.insuranceExpires} remindDays={fleet.data?.renewalRemindDays} /></div>
-      </div>
-      <div className="card">
+      </div>}
+      {!device && <div className="card">
         <h2>Log Meter Reading</h2>
         <form className="row" onSubmit={(e) => {
           e.preventDefault();
@@ -75,7 +86,7 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
           <button className="btn" disabled={meter.busy}>Save reading</button>
           <ErrorBox error={meter.error} />
         </form>
-      </div>
+      </div>}
       <div className="card">
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
           <h2 style={{ margin: 0 }}>Preventive Maintenance Schedules</h2>
@@ -158,7 +169,7 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
         ) : <Empty>No schedules yet. Add oil changes, inspections, filter swaps and so on.</Empty>}
       </div>
       <MaintenanceHistory asset={a} onChange={asset.reload} />
-      <FuelLog asset={a} onChange={asset.reload} />
+      {!device && <FuelLog asset={a} onChange={asset.reload} />}
       <TotalCostOfOwnership asset={a} />
       <CustomFieldsCard target="asset" id={a.id} canEdit={can("manager", "fleet")} values={a.custom ?? {}} onSaved={() => asset.reload()} />
       <div className="grid cols-2">

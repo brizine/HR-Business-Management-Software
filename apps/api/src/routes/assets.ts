@@ -1,11 +1,12 @@
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { assetSchema, fleetSettingsSchema, isInactive, maintenanceScheduleSchema, maintenanceScheduleUpdateSchema, meterReadingSchema } from "@crewdesk/shared";
+import { assetPasscodeSchema, assetSchema, fleetSettingsSchema, hasRole, isInactive, maintenanceScheduleSchema, maintenanceScheduleUpdateSchema, meterReadingSchema } from "@crewdesk/shared";
 import { db } from "../db";
 import { newRecordCustom, updatedCustom } from "../lib/customFields";
-import { assets, companies, employees, fuelEntries, inspections, maintenanceSchedules, meterReadings, newAssetCode, workOrders } from "../db/schema";
-import { authenticate, requireRole } from "../lib/auth";
+import { assetPasscodes, assets, companies, employees, fuelEntries, inspections, maintenanceSchedules, meterReadings, newAssetCode, sensitiveAccessLog, workOrders } from "../db/schema";
+import { authenticate, isManager, requireRole } from "../lib/auth";
+import { decrypt, encrypt } from "../lib/crypto";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { fleetSettingsFor, recordMeter, withDue } from "../lib/fleet";
 
@@ -23,8 +24,76 @@ async function loadAsset(companyId: string, id: string) {
   return asset;
 }
 
+/** Passcodes get their own encryption key, apart from every other secret kept here. */
+const PASSCODE_KEY = "asset-passcode-v1";
+/** Owners and admins by their own role: a manager's level in an area doesn't open passcodes. */
+const ownerOrAdmin = async (req: FastifyRequest) => {
+  if (!hasRole(req.user.role, "admin")) throw new HttpError(403, "Only owners and admins can see or change a passcode");
+};
+const logPasscode = (req: FastifyRequest, assetId: string, action: "passcode_set" | "passcode_shown" | "passcode_removed") =>
+  db.insert(sensitiveAccessLog).values({ companyId: req.user.companyId, viewerId: req.user.sub, assetId, action, ip: req.ip });
+/** Whether an asset has a passcode, who set it and who last looked. Never the passcode. */
+async function passcodeInfo(assetId: string) {
+  const setBy = alias(employees, "set_by");
+  const [row] = await db.select({ at: assetPasscodes.updatedAt, first: setBy.firstName, last: setBy.lastName })
+    .from(assetPasscodes).leftJoin(setBy, eq(setBy.id, assetPasscodes.updatedById)).where(eq(assetPasscodes.assetId, assetId));
+  const [seen] = await db.select({ at: sensitiveAccessLog.createdAt, first: employees.firstName, last: employees.lastName })
+    .from(sensitiveAccessLog).leftJoin(employees, eq(employees.id, sensitiveAccessLog.viewerId))
+    .where(and(eq(sensitiveAccessLog.assetId, assetId), eq(sensitiveAccessLog.action, "passcode_shown")))
+    .orderBy(desc(sensitiveAccessLog.createdAt)).limit(1);
+  const name = (p?: { first: string | null; last: string | null }) => (p?.first ? `${p.first} ${p.last}` : null);
+  return { has: !!row, setAt: row?.at ?? null, setBy: name(row), lastShownAt: row ? seen?.at ?? null : null, lastShownBy: row ? name(seen) : null };
+}
+
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
+
+  /**
+   * What's assigned to one person (their tablet, their truck…), for their own page. They can see it, and so can
+   * people and fleet managers. Whether each has a passcode is told only to someone who could open it.
+   */
+  app.get<{ Params: { employeeId: string } }>("/assigned/:employeeId", async (req) => {
+    if (req.params.employeeId !== req.user.sub && !isManager(req, "people") && !isManager(req, AREA)) throw new HttpError(403, "You do not have permission to do that");
+    const rows = await db
+      .select({
+        id: assets.id, name: assets.name, type: assets.type, make: assets.make, model: assets.model, year: assets.year, serialNumber: assets.serialNumber, status: assets.status,
+        hasPasscode: sql<boolean>`exists (select 1 from ${assetPasscodes} where ${assetPasscodes.assetId} = ${assets.id})`,
+      })
+      .from(assets)
+      .where(and(eq(assets.companyId, req.user.companyId), eq(assets.assignedEmployeeId, req.params.employeeId)))
+      .orderBy(sql`lower(${assets.name})`);
+    const opens = hasRole(req.user.role, "admin");
+    return rows.map(({ hasPasscode, ...r }) => (opens ? { ...r, hasPasscode } : r));
+  });
+
+  /* ── A device's passcode (what unlocks a tablet). Owners and admins only; every showing is recorded. ── */
+  app.get<{ Params: { id: string } }>("/:id/passcode", { preHandler: ownerOrAdmin }, async (req) => {
+    const asset = await loadAsset(req.user.companyId, req.params.id);
+    return passcodeInfo(asset.id);
+  });
+  app.put<{ Params: { id: string } }>("/:id/passcode", { preHandler: ownerOrAdmin }, async (req) => {
+    const asset = await loadAsset(req.user.companyId, req.params.id);
+    const { passcode } = parse(assetPasscodeSchema, req.body);
+    const values = { secret: encrypt(passcode, PASSCODE_KEY), updatedById: req.user.sub, updatedAt: new Date() };
+    await db.insert(assetPasscodes).values({ assetId: asset.id, companyId: asset.companyId, ...values }).onConflictDoUpdate({ target: assetPasscodes.assetId, set: values });
+    await logPasscode(req, asset.id, "passcode_set");
+    return passcodeInfo(asset.id);
+  });
+  app.delete<{ Params: { id: string } }>("/:id/passcode", { preHandler: ownerOrAdmin }, async (req) => {
+    const asset = await loadAsset(req.user.companyId, req.params.id);
+    const gone = await db.delete(assetPasscodes).where(eq(assetPasscodes.assetId, asset.id)).returning({ id: assetPasscodes.assetId });
+    if (gone.length) await logPasscode(req, asset.id, "passcode_removed");
+    return passcodeInfo(asset.id);
+  });
+  /** Shows it. A POST, so it is never cached or prefetched, and it is written down who looked. */
+  app.post<{ Params: { id: string } }>("/:id/passcode/show", { preHandler: ownerOrAdmin }, async (req, reply) => {
+    const asset = await loadAsset(req.user.companyId, req.params.id);
+    const [row] = await db.select({ secret: assetPasscodes.secret }).from(assetPasscodes).where(eq(assetPasscodes.assetId, asset.id));
+    if (!row) notFound("Passcode");
+    await logPasscode(req, asset.id, "passcode_shown");
+    reply.header("Cache-Control", "no-store");
+    return { passcode: decrypt(row.secret, PASSCODE_KEY) };
+  });
 
   /** Company-wide maintenance reminder defaults. */
   app.get("/settings", async (req) => fleetSettingsFor(req.user.companyId));
