@@ -2,8 +2,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app";
-import { pool } from "../src/db";
+import { db, pool } from "../src/db";
+import { eq, inArray } from "drizzle-orm";
 import { runScheduledChecks } from "../src/lib/jobs";
+import { timeEntries } from "../src/db/schema";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
 let app: FastifyInstance;
@@ -83,5 +85,62 @@ describe("pay periods", () => {
     expect((await inbox("owner")).some((n: any) => n.title.includes("approved"))).toBe(true);
     expect((await call("POST", `/pay-periods/${ID.period}/reopen`, "lead")).status).toBe(403);
     expect((await call("POST", `/pay-periods/${ID.period}/reopen`, "owner")).body.status).toBe("pending");
+  });
+
+  it("the owner deletes a pay period entered by mistake: the period only, or the hours in it too", async () => {
+    expect((await call("GET", "/pay-periods/me", "book")).body.pending).toBe(1);
+    // Test hours and a bonus in the week of Nov 2–8, and a punch the week after that must be left alone.
+    const punch = (who: string, clockIn: string, clockOut: string) => call("POST", "/time/entries", "owner", { employeeId: ID[who], clockIn, clockOut });
+    expect((await punch("crew", "2026-11-03T14:00:00Z", "2026-11-03T22:00:00Z")).status).toBe(200);
+    expect((await punch("crew", "2026-11-04T14:00:00Z", "2026-11-04T18:30:00Z")).status).toBe(200);
+    expect((await punch("lead", "2026-11-05T14:00:00Z", "2026-11-05T16:00:00Z")).status).toBe(200);
+    const later = await punch("crew", "2026-11-10T14:00:00Z", "2026-11-10T22:00:00Z");
+    expect((await call("POST", "/extra-pay", "owner", { employeeIds: [ID.crew], date: "2026-11-06", kind: "bonus", amountCents: 5000 })).status).toBe(200);
+    // Only the owner: not an admin, an approver or a manager.
+    for (const who of ["book", "lead", "crew"]) {
+      expect((await call("GET", `/pay-periods/${ID.period}/contents`, who)).status).toBe(403);
+      expect((await call("POST", `/pay-periods/${ID.period}/delete`, who, { hours: true })).status).toBe(403);
+    }
+    expect((await call("GET", "/pay-periods", "book")).body.canDelete).toBe(false);
+    expect((await call("GET", "/pay-periods", "owner")).body.canDelete).toBe(true);
+    // What it would take, person by person.
+    const inside = (await call("GET", `/pay-periods/${ID.period}/contents`, "owner")).body;
+    expect(inside.hours).toEqual(expect.arrayContaining([
+      { name: "crew Person", punches: 2, hours: 12.5, days: 2 },
+      { name: "lead Person", punches: 1, hours: 2, days: 1 },
+    ]));
+    expect(inside.hours).toHaveLength(2);
+    expect(inside.extraPay).toEqual([{ name: "crew Person", entries: 1, cents: 5000 }]);
+    // An approved one is reopened first.
+    await call("POST", `/pay-periods/${ID.period}/approve`, "book", {});
+    const approved = await call("POST", `/pay-periods/${ID.period}/delete`, "owner", { hours: true });
+    expect(approved.status).toBe(409);
+    expect(approved.body.error).toMatch(/Reopen it first/);
+    await call("POST", `/pay-periods/${ID.period}/reopen`, "owner");
+    // Deleted with its hours: the punches and the bonus in it are gone; the later punch is untouched.
+    expect((await call("POST", `/pay-periods/${ID.period}/delete`, "owner", {})).status).toBe(400);
+    expect((await call("POST", `/pay-periods/${ID.period}/delete`, "owner", { hours: true })).body).toEqual({ deleted: true, punches: 3, extraPay: 1 });
+    const left = await db.select({ id: timeEntries.id }).from(timeEntries).where(inArray(timeEntries.employeeId, [ID.crew, ID.lead]));
+    expect(left.map((r) => r.id)).toEqual([later.body.id]);
+    expect((await call("GET", `/extra-pay?employeeId=${ID.crew}`, "owner")).body).toEqual([]);
+    // Gone from every list and count, and from its own page.
+    const list = (await call("GET", "/pay-periods", "owner")).body;
+    expect(list.periods.some((p: any) => p.id === ID.period)).toBe(false);
+    expect(list).not.toHaveProperty("removed");
+    expect((await call("GET", "/pay-periods/me", "book")).body.pending).toBe(0);
+    for (const [method, path] of [["GET", ""], ["GET", "/contents"], ["POST", "/approve"], ["POST", "/reopen"], ["POST", "/delete"]]) {
+      expect((await call(method, `/pay-periods/${ID.period}${path}`, "owner", method === "POST" ? { hours: false } : undefined)).status).toBe(404);
+    }
+    // The daily check doesn't record the same period again, but does record the next one as usual.
+    await runScheduledChecks(new Date("2026-11-10T18:00:00Z"));
+    expect((await call("GET", "/pay-periods", "owner")).body.periods.some((p: any) => p.periodStart === "2026-11-02")).toBe(false);
+    await runScheduledChecks(new Date("2026-11-16T18:00:00Z"));
+    const next = (await call("GET", "/pay-periods", "owner")).body.periods.find((p: any) => p.periodStart === "2026-11-09");
+    expect(next).toMatchObject({ status: "pending" });
+    // The period only: it goes, the hours in it stay.
+    expect((await call("GET", `/pay-periods/${next.id}/contents`, "owner")).body.hours).toEqual([{ name: "crew Person", punches: 1, hours: 8, days: 1 }]);
+    expect((await call("POST", `/pay-periods/${next.id}/delete`, "owner", { hours: false })).body).toEqual({ deleted: true, punches: 0, extraPay: 0 });
+    expect((await db.select({ id: timeEntries.id }).from(timeEntries).where(eq(timeEntries.id, later.body.id))).length).toBe(1);
+    expect((await call("GET", "/pay-periods", "owner")).body.periods.some((p: any) => p.id === next.id)).toBe(false);
   });
 });

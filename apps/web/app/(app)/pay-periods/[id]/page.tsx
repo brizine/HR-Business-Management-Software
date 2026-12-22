@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, fmtDate, fmtDateTime, money } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -8,6 +8,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { PayPeriodAccounting } from "@/components/accounting";
 import { ExtraPayLines } from "@/components/extra-pay";
+import { DeletePayPeriod } from "@/components/pay-schedule";
 
 /** Where approvers land from the "ready to approve" notification. */
 export default function PayPeriodApproval() {
@@ -15,6 +16,8 @@ export default function PayPeriodApproval() {
   const { can } = useAuth();
   const p = useApi<any>(`/pay-periods/${id}`);
   const [note, setNote] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const router = useRouter();
   const { busy, error, run } = useAction();
   const d = p.data;
   if (!d) return <ErrorBox error={p.error} />;
@@ -25,8 +28,10 @@ export default function PayPeriodApproval() {
     <>
       <PageHead title={`Pay Period ${fmtDate(d.periodStart)} – ${fmtDate(d.periodEnd)}`} sub={`Payday ${fmtDate(d.payday)}`}>
         <Badge value={d.status === "approved" ? "approved" : "pending"} />
+        {d.canDelete && d.status === "pending" && <button className="btn danger" title="Delete a pay period entered by mistake or left over from testing. You see what's in it first." onClick={() => setDeleting(true)}>Delete…</button>}
         {can("admin", "payroll") && <Link className="btn" href="/payroll">Payroll</Link>}
       </PageHead>
+      {deleting && <DeletePayPeriod period={d} onClose={() => setDeleting(false)} onDone={() => router.push("/pay-periods")} />}
       {d.status === "approved" ? (
         <div className="card">
           <strong>Approved</strong> by {d.approvedBy ?? "someone no longer here"} on {fmtDateTime(d.approvedAt)}.

@@ -1,10 +1,11 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
-import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, ne, notInArray } from "drizzle-orm";
 import { z } from "zod";
-import { INACTIVE_STATUSES, hasRole, isInactive, payScheduleSchema, upcomingPeriods, type PayFrequency } from "@crewdesk/shared";
+import { DELETED_DAY, INACTIVE_STATUSES, hasRole, isInactive, payScheduleSchema, upcomingPeriods, type PayFrequency } from "@crewdesk/shared";
 import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
-import { companies, employees, payPeriodApprovers, payPeriods } from "../db/schema";
+import { accountingPostings, attendanceOverrides, companies, employees, extraPay, payPeriodApprovers, payPeriods, timeEntries } from "../db/schema";
+import { computeAttendance } from "../lib/attendance";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { notify, staffWithRole } from "../lib/notify";
@@ -87,13 +88,15 @@ const routes: FastifyPluginAsync = async (app) => {
       .select({ period: payPeriods, approver: { firstName: employees.firstName, lastName: employees.lastName } })
       .from(payPeriods)
       .leftJoin(employees, eq(employees.id, payPeriods.approvedById))
-      .where(eq(payPeriods.companyId, req.user.companyId))
+      .where(and(eq(payPeriods.companyId, req.user.companyId), ne(payPeriods.status, "removed")))
       .orderBy(desc(payPeriods.periodStart))
       .limit(26);
     const isApprover = (await approverIds(req.user.companyId)).includes(req.user.sub);
     const [c] = await db.select({ frequency: companies.payFrequency, anchorDate: companies.payPeriodAnchor, paydayOffsetDays: companies.paydayOffsetDays }).from(companies).where(eq(companies.id, req.user.companyId));
     return {
       canApprove: isApprover || hasRole(roleIn(req, AREA), "owner"),
+      /** Only the owner deletes a pay period entered by mistake (see POST /:id/delete). */
+      canDelete: req.user.role === "owner",
       /** For the calendar that shades each pay period. */
       schedule: { frequency: c.frequency as PayFrequency | null, anchorDate: c.anchorDate, paydayOffsetDays: c.paydayOffsetDays },
       // The saved figures stay out of the list (the period's own page shows them).
@@ -113,12 +116,13 @@ const routes: FastifyPluginAsync = async (app) => {
       .from(payPeriods)
       .leftJoin(employees, eq(employees.id, payPeriods.approvedById))
       .where(and(eq(payPeriods.id, req.params.id), eq(payPeriods.companyId, req.user.companyId)));
-    if (!row) notFound("Pay period");
+    if (!row || row.period.status === "removed") notFound("Pay period");
     const lines = await linesForPayPeriod(db, req.user.companyId, row.period);
     const isApprover = (await approverIds(req.user.companyId)).includes(req.user.sub);
     const { approvedLines, ...periodInfo } = row.period;
     return {
       ...periodInfo,
+      canDelete: req.user.role === "owner",
       /** Approved periods show the figures saved at approval. */
       locked: row.period.status === "approved" && !!approvedLines,
       approvedBy: row.approver?.firstName ? `${row.approver.firstName} ${row.approver.lastName}` : null,
@@ -133,7 +137,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const isApprover = (await approverIds(req.user.companyId)).includes(req.user.sub);
     if (!isApprover && !hasRole(roleIn(req, AREA), "owner")) throw new HttpError(403, "You aren't an approver for pay periods");
     const [period] = await db.select().from(payPeriods).where(and(eq(payPeriods.id, req.params.id), eq(payPeriods.companyId, req.user.companyId)));
-    if (!period) notFound("Pay period");
+    if (!period || period.status === "removed") notFound("Pay period");
     if (period.status === "approved") throw new HttpError(409, "This pay period is already approved");
     // Save the figures as approved, so a later raise or rate correction can't change them.
     const approvedLines = await buildPayrollLines(db, req.user.companyId, { periodStart: period.periodStart, periodEnd: period.periodEnd });
@@ -162,7 +166,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const [updated] = await db
       .update(payPeriods)
       .set({ status: "pending", approvedById: null, approvedAt: null, approvalNote: null, approvedLines: null })
-      .where(and(eq(payPeriods.id, req.params.id), eq(payPeriods.companyId, req.user.companyId)))
+      .where(and(eq(payPeriods.id, req.params.id), eq(payPeriods.companyId, req.user.companyId), ne(payPeriods.status, "removed")))
       .returning();
     if (!updated) notFound("Pay period");
     notify(req.user.companyId, (await approverIds(req.user.companyId)).filter((id) => id !== req.user.sub), {
@@ -172,6 +176,76 @@ const routes: FastifyPluginAsync = async (app) => {
       link: { screen: "pay-period", id: updated.id },
     });
     return updated;
+  });
+
+  /* ── Deleting a pay period entered by mistake (left over from testing, say). The owner only. ── */
+
+  /** A pay period that can still be deleted: there, and not approved. */
+  const deletable = async (companyId: string, id: string) => {
+    const [period] = await db.select().from(payPeriods).where(and(eq(payPeriods.id, id), eq(payPeriods.companyId, companyId)));
+    if (!period || period.status === "removed") notFound("Pay period");
+    if (period.status === "approved") throw new HttpError(409, "This pay period is approved. Reopen it first, then delete it");
+    const [sent] = await db.select({ id: accountingPostings.id }).from(accountingPostings)
+      .where(and(eq(accountingPostings.companyId, companyId), eq(accountingPostings.kind, "payroll"), eq(accountingPostings.sourceId, id), eq(accountingPostings.status, "posted")));
+    if (sent) throw new HttpError(409, "This pay period's payroll was sent to the books. Take it out of the books first, then delete it here");
+    return period;
+  };
+  /** The hours and extra pay inside a period, person by person: what "delete the hours too" would take. */
+  const contentsOf = async (companyId: string, period: { periodStart: string; periodEnd: string }) => {
+    const attendance = await computeAttendance(companyId, period.periodStart, period.periodEnd, null);
+    const hoursOf = (p: { clockIn: string; clockOut: string | null }) => (p.clockOut ? (Date.parse(p.clockOut) - Date.parse(p.clockIn)) / 3_600_000 : 0);
+    const punches = attendance.people.map((who) => {
+      const days = who.days.filter((d) => d.punches.length);
+      const all = days.flatMap((d) => d.punches);
+      return { employeeId: who.employee.id, name: `${who.employee.firstName} ${who.employee.lastName}`, days: days.map((d) => ({ date: d.date, scheduled: d.shifts.length > 0, punchIds: d.punches.map((p) => p.id) })), punches: all.length, hours: Math.round(all.reduce((s, p) => s + hoursOf(p), 0) * 100) / 100 };
+    }).filter((p) => p.punches > 0);
+    const extras = await db.select({ id: extraPay.id, employeeId: extraPay.employeeId, amountCents: extraPay.amountCents, first: employees.firstName, last: employees.lastName })
+      .from(extraPay).innerJoin(employees, eq(employees.id, extraPay.employeeId))
+      .where(and(eq(extraPay.companyId, companyId), gte(extraPay.date, period.periodStart), lte(extraPay.date, period.periodEnd)));
+    return { punches, extras };
+  };
+
+  /** What deleting this pay period would take with it, for the owner to read before deciding. */
+  app.get<{ Params: { id: string } }>("/:id/contents", { preHandler: requireRole("owner") }, async (req) => {
+    const period = await deletable(req.user.companyId, req.params.id);
+    const { punches, extras } = await contentsOf(req.user.companyId, period);
+    const byPerson = new Map<string, { name: string; entries: number; cents: number }>();
+    for (const x of extras) { const p = byPerson.get(x.employeeId) ?? { name: `${x.first} ${x.last}`, entries: 0, cents: 0 }; p.entries++; p.cents += x.amountCents; byPerson.set(x.employeeId, p); }
+    return {
+      periodStart: period.periodStart, periodEnd: period.periodEnd,
+      hours: punches.map(({ name, punches: count, hours, days }) => ({ name, punches: count, hours, days: days.length })),
+      extraPay: [...byPerson.values()],
+    };
+  });
+
+  /**
+   * Deletes a pay period for good: it leaves every list and count, and the daily check doesn't record it again (its
+   * dates are kept, hidden, for that). With `hours`, the clock punches and extra pay dated in it are deleted too, for
+   * everyone: a scheduled day whose punches go is marked deleted in attendance, so it doesn't read as a no-show.
+   * Approved time off and holidays are left alone. An approved period is reopened first.
+   */
+  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireRole("owner") }, async (req) => {
+    const { hours } = parse(z.object({ hours: z.boolean() }), req.body);
+    const { companyId, sub } = req.user;
+    const period = await deletable(companyId, req.params.id);
+    const inside = hours ? await contentsOf(companyId, period) : { punches: [], extras: [] };
+    let punches = 0;
+    await db.transaction(async (tx) => {
+      for (const who of inside.punches) {
+        for (const day of who.days) {
+          punches += (await tx.delete(timeEntries).where(and(inArray(timeEntries.id, day.punchIds), eq(timeEntries.companyId, companyId), eq(timeEntries.employeeId, who.employeeId))).returning({ id: timeEntries.id })).length;
+          if (day.scheduled) {
+            const values = { companyId, employeeId: who.employeeId, date: day.date, status: DELETED_DAY, note: "Deleted with its pay period", points: null, setById: sub, updatedAt: new Date() };
+            await tx.insert(attendanceOverrides).values(values).onConflictDoUpdate({ target: [attendanceOverrides.employeeId, attendanceOverrides.date], set: values });
+          } else {
+            await tx.delete(attendanceOverrides).where(and(eq(attendanceOverrides.employeeId, who.employeeId), eq(attendanceOverrides.date, day.date)));
+          }
+        }
+      }
+      if (inside.extras.length) await tx.delete(extraPay).where(and(eq(extraPay.companyId, companyId), inArray(extraPay.id, inside.extras.map((x) => x.id))));
+      await tx.update(payPeriods).set({ status: "removed", removedById: sub, removedAt: new Date(), approvedById: null, approvedAt: null, approvalNote: null, approvedLines: null }).where(eq(payPeriods.id, period.id));
+    });
+    return { deleted: true, punches, extraPay: inside.extras.length };
   });
 };
 

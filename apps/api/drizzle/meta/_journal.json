@@ -1506,6 +1506,13 @@
       "when": 1797975549157,
       "tag": "0214_tablet_passcodes_employee_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 215,
+      "version": "7",
+      "when": 1797978220791,
+      "tag": "0215_pay_period_removed",
+      "breakpoints": true
     }
   ]
 }

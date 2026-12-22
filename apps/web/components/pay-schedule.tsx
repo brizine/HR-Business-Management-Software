@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PAY_FREQUENCIES, PAY_FREQUENCY_LABELS, isInactive, upcomingPeriods, type PayFrequency } from "@crewdesk/shared";
-import { api, fmtDate } from "@/lib/api";
+import { api, fmtDate, money } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Badge, Empty, ErrorBox } from "./ui";
@@ -155,8 +155,9 @@ export function PaySchedule() {
 
 /** Ended pay periods and whether they're approved. `onUse` fills the export dates. A calendar narrows the list to a period. */
 export function PayPeriodList({ onUse }: { onUse?: (start: string, end: string) => void }) {
-  const list = useApi<{ periods: any[]; schedule: { frequency: PayFrequency | null; anchorDate: string | null; paydayOffsetDays: number } }>("/pay-periods");
+  const list = useApi<{ periods: any[]; canDelete?: boolean; schedule: { frequency: PayFrequency | null; anchorDate: string | null; paydayOffsetDays: number } }>("/pay-periods");
   const [range, setRange] = useState<{ start: string; end: string } | null>(null);
+  const [deleting, setDeleting] = useState<any | null>(null);
   if (!list.data) return <ErrorBox error={list.error} />;
   const all = list.data.periods;
   const shown = range ? all.filter((p) => p.periodStart <= range.end && p.periodEnd >= range.start) : all;
@@ -174,12 +175,63 @@ export function PayPeriodList({ onUse }: { onUse?: (start: string, end: string) 
           <tr key={p.id}>
             <td><Link href={`/pay-periods/${p.id}`}>{fmtDate(p.periodStart)} – {fmtDate(p.periodEnd)}</Link><div className="muted">Payday {fmtDate(p.payday)}</div></td>
             <td><Badge value={p.status === "approved" ? "approved" : "pending"} />{p.approvedBy && <div className="muted" style={{ fontSize: 12 }}>by {p.approvedBy}</div>}</td>
-            <td style={{ textAlign: "right" }}>{onUse && <button className="btn sm" onClick={() => onUse(p.periodStart, p.periodEnd)}>Use dates</button>}</td>
+            <td style={{ textAlign: "right" }}>
+              {onUse && <button className="btn sm" onClick={() => onUse(p.periodStart, p.periodEnd)}>Use dates</button>}
+              {list.data!.canDelete && p.status === "pending" && <button type="button" className="btn sm danger" style={{ marginLeft: 6 }} title="Delete a pay period entered by mistake or left over from testing. You see what's in it first." onClick={() => setDeleting(p)}>Delete…</button>}
+            </td>
           </tr>
         ))}</tbody></table>
       ) : range ? (
         <Empty>No pay period on record for {rangeLabel(range.start, range.end)}. Periods are recorded once they end.</Empty>
       ) : <Empty>Pay periods show up here once the first one ends.</Empty>}
+      {deleting && <DeletePayPeriod period={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); list.reload(); }} />}
+    </div>
+  );
+}
+
+type PeriodContents = { hours: { name: string; punches: number; hours: number; days: number }[]; extraPay: { name: string; entries: number; cents: number }[] };
+
+/**
+ * The owner deletes a pay period entered by mistake (left over from testing, say). The box first lists what is dated
+ * in it, person by person, and the owner chooses: the period and those hours, or the period only. It can't be undone.
+ */
+export function DeletePayPeriod({ period, onClose, onDone }: { period: { id: string; periodStart: string; periodEnd: string }; onClose: () => void; onDone: () => void }) {
+  const inside = useApi<PeriodContents>(`/pay-periods/${period.id}/contents`);
+  const act = useAction();
+  const go = (hours: boolean) => act.run(async () => { await api(`/pay-periods/${period.id}/delete`, { body: { hours } }); onDone(); });
+  const d = inside.data;
+  const has = !!d && (d.hours.length > 0 || d.extraPay.length > 0);
+  const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+  return (
+    <div className="cal-modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) onClose(); }}>
+      <div className="cal-modal card stack" role="dialog" aria-modal="true" aria-label="Delete pay period" style={{ width: "min(640px, 100%)" }} data-delete-period>
+        <h2 style={{ margin: 0 }}>Delete pay period {fmtDate(period.periodStart)} – {fmtDate(period.periodEnd)}?</h2>
+        <p style={{ margin: 0 }}>For a pay period entered by mistake or left over from testing. It comes off every list, count and report, and <strong>can&apos;t be brought back</strong>.</p>
+        {!d ? (inside.error ? null : <p className="muted" style={{ margin: 0 }}>Checking what&apos;s in it…</p>) : has ? (
+          <>
+            <p style={{ margin: 0 }}><strong>Dated in this pay period:</strong></p>
+            <table><tbody>
+              {d.hours.map((h) => <tr key={`h-${h.name}`}><td>{h.name}</td><td>{n(h.punches, "clock punch", "clock punches")} on {n(h.days, "day", "days")}</td><td style={{ textAlign: "right" }}>{h.hours.toFixed(2)} hours</td></tr>)}
+              {d.extraPay.map((x) => <tr key={`x-${x.name}`}><td>{x.name}</td><td>{n(x.entries, "extra pay entry", "extra pay entries")}</td><td style={{ textAlign: "right" }}>{money(x.cents)}</td></tr>)}
+            </tbody></table>
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>Deleting these takes them off timesheets, attendance and payroll for good. Approved time off and paid holidays aren&apos;t touched.</p>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <button type="button" className="btn danger" disabled={act.busy} onClick={() => go(true)}>Delete the pay period and these hours</button>
+              <button type="button" className="btn" disabled={act.busy} onClick={() => go(false)} title="The pay period goes; the hours stay on timesheets and attendance">Delete the pay period only</button>
+              <button type="button" className="btn" onClick={onClose}>Cancel</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p style={{ margin: 0 }}>No clock punches or extra pay are dated in it.</p>
+            <div className="row" style={{ gap: 8 }}>
+              <button type="button" className="btn danger" disabled={act.busy} onClick={() => go(false)}>Delete pay period</button>
+              <button type="button" className="btn" onClick={onClose}>Cancel</button>
+            </div>
+          </>
+        )}
+        <ErrorBox error={act.error || inside.error} />
+      </div>
     </div>
   );
 }

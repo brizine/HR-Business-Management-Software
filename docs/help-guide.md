@@ -5872,6 +5872,18 @@ template, and one-click hire.
 - **Approved pay periods are locked:** their figures are saved when approved, so a later raise or
   correction doesn't change them (you'll see a 🔒 note). To recalculate one, an admin clicks
   **Reopen for approval**, then it's approved again.
+- **Deleting a pay period** (the owner only): a pending pay period entered by mistake, such as one left over from
+  testing, has a **Delete…** button on its row in **Pay Periods** and at the top of its own page. The box lists
+  what is dated in that period, person by person: clock punches (how many, on how many days, and the hours) and
+  extra pay. Then choose **Delete the pay period and these hours**, or **Delete the pay period only**.
+  - Either way the pay period comes off every list, count and report for good, and Crewdesk doesn't record that
+    period again. **It can't be brought back.**
+  - With its hours, those clock punches and extra pay entries are deleted too, for everyone listed: they come off
+    timesheets, attendance and payroll. A scheduled day whose punches go is marked deleted in attendance, so it
+    doesn't read as a no-show. Approved time off and paid holidays aren't touched.
+  - An approved period is reopened first (**Reopen for approval**), then deleted. One whose payroll was sent to
+    the books has to come out of the books first.
+
 
 ## Accounting
 
