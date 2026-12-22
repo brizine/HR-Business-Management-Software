@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CUSTOMER_COLUMNS, CUSTOMER_FILTER_FIELDS, CUSTOMER_KIND_LABELS, DEFAULT_CUSTOMER_COLUMNS, DELIVERY_LABELS, FILTER_OPS,
-  automationPick, contactText, describeFilter, filterField, filterReady, formatCustomValue, formatMoney, formatPhone, paymentMethodLabel, statusWord,
+  automationPick, contactText, describeFilter, fieldFor, filterReady, formatCustomValue, formatMoney, formatPhone, paymentMethodLabel, statusWord,
   type CustomFieldDef, type CustomerColumn, type CustomerFilter, type CustomerKind, type DeliveryMethod, type FilterField,
 } from "@crewdesk/shared";
 import { useApi } from "@/lib/hooks";
@@ -110,12 +110,17 @@ export const automationNamer = (list: AutomationName[]) => (id: string) => list.
  * One filter rule, like Homeworks': the field, the comparison, then the value(s) the field needs
  * (text, a choice, an amount, dates, tags, or a service with optional dates).
  */
-export function FilterEditor({ initial, custom, tags, services, onApply, onCancel, onRemove }: {
-  initial?: CustomerFilter; custom: CustomFieldDef[]; tags: Tag[]; services: Opt[];
+/**
+ * One filter rule being written or changed. The Customers list's fields by default; the Properties list passes its
+ * own (`fields`), with the same editor, comparisons and custom-field handling.
+ */
+export function FilterEditor({ initial, custom, tags, services, fields = CUSTOMER_FILTER_FIELDS, onApply, onCancel, onRemove }: {
+  initial?: CustomerFilter; custom: CustomFieldDef[]; tags: Tag[]; services: Opt[]; fields?: readonly FilterField[];
   onApply: (r: CustomerFilter) => void; onCancel: () => void; onRemove?: () => void;
 }) {
   const [r, setR] = useState<CustomerFilter>(initial ?? { f: "", op: "" });
   const sources = useMenus().leadSources;
+  const filterField = (key: string, c: CustomFieldDef[]) => fieldFor(key, fields, c);
   const found = r.f ? filterField(r.f, custom) : undefined;
   // "Lead source" offers the company's own list (Settings → Lists & Fields → Drop-down Lists → How They Heard About Us).
   const field = found?.key === "source" ? { ...found, options: sources.map((v) => [v, v] as const) } : found;
@@ -125,13 +130,15 @@ export function FilterEditor({ initial, custom, tags, services, onApply, onCance
     setR({ f, op: fd ? (FILTER_OPS[fd.kind] as readonly (readonly [string, string])[])[0][0] : "" });
   };
   const groups = useMemo(() => {
-    const all: FilterField[] = [...CUSTOMER_FILTER_FIELDS, ...custom.map((c) => filterField(`cf:${c.id}`, custom)!).filter(Boolean)];
+    const all: FilterField[] = [...fields, ...custom.map((c) => filterField(`cf:${c.id}`, custom)!).filter(Boolean)];
     const g = new Map<string, FilterField[]>();
     for (const f of all) g.set(f.group, [...(g.get(f.group) ?? []), f]);
     return [...g.entries()];
-  }, [custom]);
+  }, [custom, fields]); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = filterReady(r, field);
-  const automations = useAutomationNames(field?.kind === "automation");
+  const automationList = useAutomationNames(field?.kind === "automation" || field?.kind === "automationHere");
+  // A property's own card only lists the automations that run for properties.
+  const automations = field?.kind === "automationHere" ? automationList.filter((a) => a.property) : automationList;
   const input = (k: "v" | "v2", type: string, placeholder?: string) => (
     <input aria-label={k === "v" ? "Value" : "Second value"} type={type} inputMode={field?.kind === "money" || field?.kind === "number" ? "decimal" : undefined}
       value={r[k] == null ? "" : String(r[k])} placeholder={placeholder} onChange={(e) => setR({ ...r, [k]: e.target.value })} />
@@ -166,6 +173,7 @@ export function FilterEditor({ initial, custom, tags, services, onApply, onCance
         );
         break;
       case "automation":
+      case "automationHere":
         value = (
           <label>Which automation
             <select aria-label="Which automation" value={automationPick(r.v) ?? ""} onChange={(e) => setR({ ...r, v: e.target.value || null })}>
@@ -204,11 +212,12 @@ export function FilterEditor({ initial, custom, tags, services, onApply, onCance
 }
 
 /** The filters in use, as chips (click to change, ✕ to remove), plus Clear all. */
-export function FilterChips({ filters, custom, tags, services, onEdit, onRemove, onClear }: {
-  filters: CustomerFilter[]; custom: CustomFieldDef[]; tags: Tag[]; services: Opt[];
+export function FilterChips({ filters, custom, tags, services, fields = CUSTOMER_FILTER_FIELDS, onEdit, onRemove, onClear }: {
+  filters: CustomerFilter[]; custom: CustomFieldDef[]; tags: Tag[]; services: Opt[]; fields?: readonly FilterField[];
   onEdit: (i: number) => void; onRemove: (i: number) => void; onClear: () => void;
 }) {
   const automationName = automationNamer(useAutomationNames(filters.some((r) => r.f === "automationOff")));
+  const filterField = (key: string, c: CustomFieldDef[]) => fieldFor(key, fields, c);
   if (!filters.length) return null;
   const tagName = (id: string) => tags.find((t) => t.id === id)?.name ?? "a removed tag";
   const serviceName = (id: string) => services.find((s) => s.id === id)?.name ?? "a removed service";

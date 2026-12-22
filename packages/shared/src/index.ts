@@ -42,6 +42,7 @@ export * from "./bringBack";
 export * from "./customFields";
 export * from "./tax";
 export * from "./customerList";
+export * from "./propertyList";
 export * from "./customerMessages";
 export * from "./paymentMethods";
 export * from "./consent";

@@ -1,88 +1,138 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { CUSTOMER_PAGE_SIZES } from "@crewdesk/shared";
-import { statusWord } from "@crewdesk/shared";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { PROPERTY_PAGE_SIZES, parsePropertyFilters, propertyFilterFields, statusWord, type PropertyFilter } from "@crewdesk/shared";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
-import { CustomerPicker, PropertyFields, TagChips, TagFilter, propertyBody, propertyFormValue, tagQuery, useTags, type TagFilterState } from "@/components/customers";
-import { CrmTabs, Popover, useAutomationNames } from "@/components/customer-list";
+import { Icon } from "@/components/icons";
+import { useCustomFields } from "@/components/custom-fields";
+import { CustomerPicker, PropertyFields, TagChips, propertyBody, propertyFormValue, useTags } from "@/components/customers";
+import { CrmTabs, FilterChips, FilterEditor, Popover, readLocal, useAutomationNames, writeLocal } from "@/components/customer-list";
 import { AssignTruckDialog } from "@/components/assign-truck";
 import { Pager } from "@/components/pager";
 
-const SIZES = CUSTOMER_PAGE_SIZES;
-const STATUS_TABS = [["active", "Active"], ["lead", "Leads"], ["cancelled", "Inactive"], ["all", "All"]] as const;
+const TABS = [["active", "Active"], ["lead", "Leads"], ["cancelled", "Inactive"], ["all", "All"]] as const;
+const SIZES = PROPERTY_PAGE_SIZES;
+type ListResponse = { total: number; rows: any[]; counts: { active: number; lead: number; cancelled: number; all: number } };
+/** A saved view: the tab, quick search and filter rules together. */
+interface PropertyView { name: string; status: string; q: string; filters: PropertyFilter[] }
+const BUILT_IN_VIEWS: PropertyView[] = [
+  { name: "No Map Code", status: "active", q: "", filters: [{ f: "mapCode", op: "blank" }] },
+  { name: "No assigned truck", status: "active", q: "", filters: [{ f: "truck", op: "is", v: ["none"] }] },
+  { name: "Bill-to without a cell phone", status: "active", q: "", filters: [{ f: "cellPhone", op: "without" }] },
+  { name: "No bill-to customer", status: "all", q: "", filters: [{ f: "hasBillTo", op: "no" }] },
+  { name: "An automation turned off here", status: "active", q: "", filters: [{ f: "automationOff", op: "off" }] },
+  { name: "Commercial and HOA", status: "active", q: "", filters: [{ f: "propertyType", op: "is", v: ["Commercial", "HOA"] }] },
+];
 
-export default function Properties() {
+function Properties() {
+  const { me } = useAuth();
   const router = useRouter();
+  const params = useSearchParams();
   const { tags } = useTags();
-  const [q, setQ] = useState("");
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("active");
-  const [mapCode, setMapCode] = useState("");
-  // The company's map codes, offered as you type (a code, or "none").
-  const mapCodeList = useApi<{ codes: { code: string; name: string | null }[] }>("/map-codes/summary");
-  const [tagFilter, setTagFilter] = useState<TagFilterState>({ all: [], not: [] });
-  const [customerTags, setCustomerTags] = useState<TagFilterState>({ all: [], not: [] });
-  // An automation turned off here (its Automations card), or not: one automation, or any.
-  const [auto, setAuto] = useState("");
-  const [autoIs, setAutoIs] = useState<"off" | "on">("off");
-  // Its assigned truck: one truck, or "none".
-  const [truck, setTruck] = useState("");
-  // The bill-to customer's cell phone: on file or not.
-  const [cell, setCell] = useState("");
-  // The page and rows per page; a change of search or filters goes back to page 1.
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState<number>(50);
+  const custom = useCustomFields("property").data ?? [];
   const trucks = useApi<{ id: string; name: string; color: string }[]>("/crews");
   const truckName = (id: string | null) => (id ? trucks.data?.find((t) => t.id === id)?.name ?? "A truck no longer running" : null);
-  const [assigning, setAssigning] = useState(false);
-  const automations = useAutomationNames(true).filter((a) => a.property);
-  // From Resources → Automations ("Off for 2 properties"): the list opens already filtered.
+  const fields = useMemo(() => propertyFilterFields(trucks.data ?? []), [trucks.data]);
+  const uid = me?.user.id ?? "anon";
+  // The view lives in the address, as on the Customers list: tab, quick search, filter rules, page and rows per page.
+  const status = params.get("status") ?? "active";
+  const filters = useMemo(() => parsePropertyFilters(params.get("f")), [params]);
+  const size = SIZES.includes(Number(params.get("size")) as never) ? Number(params.get("size")) : 50;
+  const page = Math.max(1, Number(params.get("page")) || 1);
+  const [q, setQ] = useState(params.get("q") ?? "");
+  const live = useRef(params.toString());
+  useEffect(() => { live.current = params.toString(); }, [params]);
+  const setView = (patch: Record<string, string | null>, keepPage = false) => {
+    const u = new URLSearchParams(live.current);
+    for (const [k, v] of Object.entries(patch)) { if (v === null || v === "") u.delete(k); else u.set(k, v); }
+    if (!keepPage) u.delete("page");
+    live.current = u.toString();
+    router.replace(`/properties${u.toString() ? `?${u}` : ""}`, { scroll: false });
+  };
+  const setFilters = (f: PropertyFilter[]) => setView({ f: f.length ? JSON.stringify(f) : null });
   useEffect(() => {
-    const u = new URL(window.location.href);
-    const off = u.searchParams.get("automationOff"), on = u.searchParams.get("automationOn");
-    if (off || on) { setAuto((off || on)!); setAutoIs(off ? "off" : "on"); }
-    if (["active", "lead", "cancelled", "all"].includes(u.searchParams.get("status") ?? "")) setStatus(u.searchParams.get("status")!);
-  }, []);
-  const [adding, setAdding] = useState(false);
-  useNewForm(() => setAdding(true));
-  useEffect(() => { const t = setTimeout(() => setQuery(q), 250); return () => clearTimeout(t); }, [q]);
-  const filterParams = [
-    `status=${status}`, ...(query.trim() ? [`q=${encodeURIComponent(query.trim())}`] : []), ...(mapCode.trim() ? [`mapCode=${encodeURIComponent(mapCode.trim())}`] : []),
-    ...tagQuery(tagFilter), ...tagQuery(customerTags, "customer"), ...(auto ? [`${autoIs === "off" ? "automationOff" : "automationOn"}=${encodeURIComponent(auto)}`] : []),
-    ...(truck ? [`truck=${encodeURIComponent(truck)}`] : []), ...(cell ? [`cell=${cell}`] : []),
-  ].join("&");
-  useEffect(() => { setPage(1); }, [filterParams]);
-  const params = filterParams; // what the bulk actions match: the search and filters, every page
-  const list = useApi<{ total: number; rows: any[]; counts: { active: number; lead: number; cancelled: number; all: number } }>(`/properties?${params}&limit=${size}&offset=${(page - 1) * size}`);
+    const t = setTimeout(() => { if (q !== (params.get("q") ?? "")) setView({ q: q.trim() || null }); }, 300);
+    return () => clearTimeout(t);
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Links from elsewhere: Resources → Automations ("Off for 2 properties") arrives with ?automationOff=<id>, the
+  // top bar's + New → Property with ?new=1. Each becomes the list's own state.
+  useEffect(() => {
+    const off = params.get("automationOff"), on = params.get("automationOn");
+    if (off || on) setView({ automationOff: null, automationOn: null, f: JSON.stringify([...filters, { f: "automationOff", op: off ? "off" : "on", v: (off || on) === "any" ? null : off || on }]) });
+    if (params.get("new")) { setAdding(true); setView({ new: null }); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const query = useMemo(() => {
+    const u = new URLSearchParams({ status });
+    if (params.get("q")) u.set("q", params.get("q")!);
+    if (filters.length) u.set("filters", JSON.stringify(filters));
+    return u.toString();
+  }, [status, filters, params]);
+  const list = useApi<ListResponse>(`/properties?${query}&limit=${size}&offset=${(page - 1) * size}`);
   const counts = list.data?.counts;
-  const filtering = !!query.trim() || status !== "active" || !!mapCode.trim() || !!auto || !!truck || !!cell || tagFilter.all.length + tagFilter.not.length + customerTags.all.length > 0;
-  // Ticked properties (or everything the filters match), for turning an automation off or on for many at once.
+  const rows = list.data?.rows ?? [];
+  const total = list.data?.total ?? 0;
+  const filtering = filters.length > 0 || !!params.get("q");
+  // What a bulk action means by "all that match": the same tab, search and rules, every page.
+  const match = Object.fromEntries(new URLSearchParams(query));
+
+  // Saved views (this person's, in this browser) and the ready-made ones.
+  const viewsKey = `crewdesk.properties.views.${uid}`;
+  const [views, setViews] = useState<PropertyView[]>([]);
+  useEffect(() => { setViews(readLocal(viewsKey, [])); }, [viewsKey]);
+  const applyView = (v: PropertyView) => {
+    setQ(v.q);
+    const u = new URLSearchParams();
+    if (v.status !== "active") u.set("status", v.status);
+    if (v.q) u.set("q", v.q);
+    if (v.filters.length) u.set("f", JSON.stringify(v.filters));
+    if (size !== 50) u.set("size", String(size));
+    live.current = u.toString();
+    router.replace(`/properties${u.toString() ? `?${u}` : ""}`, { scroll: false });
+    setOpen(null);
+  };
+  const saveView = () => {
+    const name = prompt("Name this view", "")?.trim();
+    if (!name) return;
+    const next = [...views.filter((v) => v.name !== name), { name, status, q: params.get("q") ?? "", filters }];
+    setViews(next); writeLocal(viewsKey, next);
+    setOpen(null);
+    setNotice(`Saved the view “${name}”. Find it under Views.`);
+  };
+  const deleteView = (name: string) => { const next = views.filter((v) => v.name !== name); setViews(next); writeLocal(viewsKey, next); };
+
+  const [open, setOpen] = useState<string | null>(null);
+  const toggle = (k: string) => (o: boolean) => setOpen(o ? k : null);
+  const editing = open?.startsWith("filter:") ? Number(open.slice(7)) : null;
+  const [notice, setNotice] = useState<string | null>(null);
+  const automations = useAutomationNames(true).filter((a) => a.property);
+
+  // Ticked properties (or everything the list matches), for the assigned truck, an automation or a tag at once.
   const [picked, setPicked] = useState<string[]>([]);
   const [allMatching, setAllMatching] = useState(false);
   const [bulkAuto, setBulkAuto] = useState("");
-  const [bulkNote, setBulkNote] = useState<string | null>(null);
   const bulk = useAction();
-  useEffect(() => { setPicked([]); setAllMatching(false); }, [params]);
-  const shownRows = list.data?.rows ?? [];
-  const total = list.data?.total ?? 0;
+  useEffect(() => { setPicked([]); setAllMatching(false); }, [query]);
   const selCount = allMatching ? total : picked.length;
-  const allOnPage = shownRows.length > 0 && shownRows.every((p) => picked.includes(p.id));
-  // The automation picked in the filter is the likely one to switch.
-  const chosen = automations.find((a) => a.id === (bulkAuto || (auto !== "any" ? auto : "")));
-  // A tag put on, or taken off, the ticked properties (or every one the filters match).
+  const allOnPage = rows.length > 0 && rows.every((p) => picked.includes(p.id));
+  const clearSelection = () => { setPicked([]); setAllMatching(false); };
+  const who = allMatching ? { match } : { propertyIds: picked };
+  // The automation named in a filter rule is the likely one to switch.
+  const ruleAuto = filters.find((r) => r.f === "automationOff");
+  const chosen = automations.find((a) => a.id === (bulkAuto || (typeof ruleAuto?.v === "string" ? ruleAuto.v : "")));
   const [tagMenu, setTagMenu] = useState<null | "add" | "remove">(null);
   const tagThem = (t: { id: string; name: string }, action: "add" | "remove") => {
     setTagMenu(null);
     if (!selCount) return;
     bulk.run(async () => {
-      const r = await api<{ changed: number; of: number }>("/crm/tags/apply", { body: { tagId: t.id, action, ...(allMatching ? { propertyMatch: Object.fromEntries(new URLSearchParams(params)) } : { propertyIds: picked }) } });
+      const r = await api<{ changed: number; of: number }>("/crm/tags/apply", { body: { tagId: t.id, action, ...(allMatching ? { propertyMatch: match } : { propertyIds: picked }) } });
       const same = r.of - r.changed;
-      setBulkNote(`${action === "add" ? "Tagged" : "Took"} "${t.name}" ${action === "add" ? "on" : "off"} ${r.changed.toLocaleString()} ${r.changed === 1 ? "property" : "properties"}${same > 0 ? ` (${same.toLocaleString()} already ${action === "add" ? "had it" : "didn't have it"})` : ""}.`);
-      setPicked([]); setAllMatching(false); list.reload();
+      setNotice(`${action === "add" ? "Tagged" : "Took"} "${t.name}" ${action === "add" ? "on" : "off"} ${r.changed.toLocaleString()} ${r.changed === 1 ? "property" : "properties"}${same > 0 ? ` (${same.toLocaleString()} already ${action === "add" ? "had it" : "didn't have it"})` : ""}.`);
+      clearSelection(); list.reload();
     });
   };
   const switchThem = (on: boolean) => {
@@ -90,116 +140,116 @@ export default function Properties() {
     const n = `${selCount.toLocaleString()} ${selCount === 1 ? "property" : "properties"}`;
     if (!confirm(on ? `Turn "${chosen.name}" back on for ${n}?` : `Turn "${chosen.name}" off for ${n}? Anything it still has waiting for them is stopped.`)) return;
     bulk.run(async () => {
-      const r = await api<{ changed: number; already: number; stopped: number }>(`/automations/${chosen.id}/properties`, { body: { on, ...(allMatching ? { match: Object.fromEntries(new URLSearchParams(params)) } : { ids: picked }) } });
-      setBulkNote(`"${chosen.name}" is ${on ? "back on" : "off"} for ${r.changed.toLocaleString()} ${r.changed === 1 ? "property" : "properties"}${r.already ? ` (${r.already.toLocaleString()} already ${r.already === 1 ? "was" : "were"})` : ""}.${r.stopped ? ` ${r.stopped} waiting ${r.stopped === 1 ? "run was" : "runs were"} stopped.` : ""}`);
-      setPicked([]); setAllMatching(false); list.reload();
+      const r = await api<{ changed: number; already: number; stopped: number }>(`/automations/${chosen.id}/properties`, { body: { on, ...(allMatching ? { match } : { ids: picked }) } });
+      setNotice(`"${chosen.name}" is ${on ? "back on" : "off"} for ${r.changed.toLocaleString()} ${r.changed === 1 ? "property" : "properties"}${r.already ? ` (${r.already.toLocaleString()} already ${r.already === 1 ? "was" : "were"})` : ""}.${r.stopped ? ` ${r.stopped} waiting ${r.stopped === 1 ? "run was" : "runs were"} stopped.` : ""}`);
+      clearSelection(); list.reload();
     });
   };
+  const [assigning, setAssigning] = useState(false);
+  const [adding, setAdding] = useState(false);
+  useNewForm(() => setAdding(true));
 
   return (
     <>
       <PageHead title="Properties" sub={<CrmTabs at="properties" />}>
         <Link className="btn" href="/customers">Customers</Link>
-        <button className="btn primary" onClick={() => setAdding(!adding)}>Add property</button>
+        <button className="btn primary" onClick={() => setAdding(!adding)}><Icon name="plus" size={14} /> Add property</button>
       </PageHead>
       {adding && <AddProperty tags={tags} onCancel={() => setAdding(false)} onSaved={(id) => router.push(`/properties/${id}`)} />}
-      <form className="card filters" role="search" aria-label="Filter properties" onSubmit={(e) => e.preventDefault()}>
-        <div className="row" style={{ width: "100%", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
+
+      <section className="card cl-bar no-print" aria-label="Find properties">
+        <div className="cl-bar-row">
           <div className="cl-stats" role="tablist" aria-label="Status">
-            {STATUS_TABS.map(([k, l]) => (
-              <button key={k} type="button" role="tab" aria-selected={status === k} className={status === k ? "on" : ""} onClick={() => setStatus(k)}>
+            {TABS.map(([k, l]) => (
+              <button key={k} type="button" role="tab" aria-selected={status === k} className={status === k ? "on" : ""} onClick={() => setView({ status: k === "active" ? null : k })}>
                 {l} <b>{counts ? counts[k].toLocaleString() : "·"}</b>
               </button>
             ))}
           </div>
-          <div className="cl-total" role="status" aria-live="polite">
-            {list.data ? <><b>{total.toLocaleString()}</b> {total === 1 ? "result" : "results"}{filtering ? " for these filters" : ""}{total > size ? ` · page ${page.toLocaleString()} of ${Math.ceil(total / size).toLocaleString()}` : ""}</> : "Counting…"}
-          </div>
+          <input className="cl-search" type="search" placeholder="Quick search: address, ZIP, label or customer" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Quick property search" />
+          <Popover label={<><Icon name="plus" size={14} /> Filter</>} open={open === "filter:new"} setOpen={toggle("filter:new")} className="cl-pop-wide">
+            <FilterEditor custom={custom} tags={tags} services={[]} fields={fields} onCancel={() => setOpen(null)} onApply={(r) => { setFilters([...filters, r]); setOpen(null); }} />
+          </Popover>
+          <Popover label={<>Views ▾</>} open={open === "views"} setOpen={toggle("views")} align="right">
+            <div className="cl-menu">
+              <div className="todo-label">Ready-made</div>
+              {BUILT_IN_VIEWS.map((v) => <button key={v.name} type="button" onClick={() => applyView(v)}>{v.name}</button>)}
+              {views.length > 0 && <div className="todo-label">Yours</div>}
+              {views.map((v) => (
+                <div key={v.name} className="cl-menu-row">
+                  <button type="button" onClick={() => applyView(v)}>{v.name}</button>
+                  <button type="button" className="cl-chip-x" aria-label={`Delete the view ${v.name}`} onClick={() => deleteView(v.name)}>✕</button>
+                </div>
+              ))}
+              <hr />
+              <button type="button" onClick={saveView}>Save this view…</button>
+              <button type="button" onClick={() => applyView({ name: "", status: "active", q: "", filters: [] })}>Reset to all properties</button>
+            </div>
+          </Popover>
         </div>
-        <label>Search
-          <input type="search" placeholder="Address, ZIP, label or customer" value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-        <label>Map Code starts with
-          <input value={mapCode} list="property-map-codes" placeholder="e.g. 80, or none" onChange={(e) => setMapCode(e.target.value)} />
-          <datalist id="property-map-codes">
-            {(mapCodeList.data?.codes ?? []).map((c) => <option key={c.code} value={c.code}>{c.name ?? ""}</option>)}
-            <option value="none">No Map Code</option>
-          </datalist>
-        </label>
-        <label>Assigned truck
-          <select value={truck} onChange={(e) => setTruck(e.target.value)}>
-            <option value="">Not filtered</option>
-            <option value="none">No assigned truck</option>
-            {(trucks.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        </label>
-        <label>Cell phone
-          <select value={cell} onChange={(e) => setCell(e.target.value)} title="The bill-to customer's Cell Phone" data-cell-filter>
-            <option value="">Not filtered</option>
-            <option value="with">With a cell phone</option>
-            <option value="without">Without a cell phone</option>
-          </select>
-        </label>
-        <label>Automation
-          <select value={auto} onChange={(e) => setAuto(e.target.value)} title="Properties with an automation turned off on their own Automations card">
-            <option value="">Not filtered</option>
-            <option value="any">Any automation</option>
-            {automations.map((a) => <option key={a.id} value={a.id}>{a.name}{a.enabled ? "" : " (off for everyone)"}</option>)}
-          </select>
-        </label>
-        {auto && (
-          <label>Is
-            <select value={autoIs} onChange={(e) => setAutoIs(e.target.value as "off" | "on")} aria-label="Turned off here or not">
-              <option value="off">Turned off here</option>
-              <option value="on">Not turned off here</option>
-            </select>
-          </label>
+        <FilterChips filters={filters} custom={custom} tags={tags} services={[]} fields={fields} onEdit={(i) => setOpen(`filter:${i}`)}
+          onRemove={(i) => setFilters(filters.filter((_, j) => j !== i))} onClear={() => setFilters([])} />
+        {editing !== null && filters[editing] && (
+          <div className="cl-pop cl-pop-inline cl-pop-wide">
+            <FilterEditor key={editing} initial={filters[editing]} custom={custom} tags={tags} services={[]} fields={fields} onCancel={() => setOpen(null)}
+              onApply={(r) => { setFilters(filters.map((x, j) => (j === editing ? r : x))); setOpen(null); }} onRemove={() => { setFilters(filters.filter((_, j) => j !== editing)); setOpen(null); }} />
+          </div>
         )}
-        {filtering && <button type="button" className="btn" onClick={() => { setQ(""); setStatus("active"); setMapCode(""); setAuto(""); setAutoIs("off"); setTruck(""); setCell(""); setTagFilter({ all: [], not: [] }); setCustomerTags({ all: [], not: [] }); }}>Clear filters</button>}
-        <TagFilter value={tagFilter} onChange={setTagFilter} tags={tags} label="Property tags" />
-        <TagFilter value={customerTags} onChange={setCustomerTags} tags={tags} label="Bill-to customer's tags" requireOnly />
-      </form>
+        <div className="cl-total" role="status" aria-live="polite">
+          {list.data ? <><b>{total.toLocaleString()}</b> {total === 1 ? "result" : "results"}{filtering ? " for these filters" : ""}{total > size ? ` · page ${page.toLocaleString()} of ${Math.ceil(total / size).toLocaleString()}` : ""}</> : "Counting…"}
+        </div>
+      </section>
+
       <ErrorBox error={list.error ?? bulk.error} />
-      {bulkNote && <p className="notice" role="status" data-bulk-note="">{bulkNote} <button type="button" className="linkbtn" onClick={() => setBulkNote(null)}>OK</button></p>}
-      {selCount > 0 && (
-        <div className="card row" style={{ flexWrap: "wrap", gap: 10, alignItems: "flex-end" }} data-bulk-bar="" role="group" aria-label="For the ticked properties">
-          <strong>{allMatching ? `All ${total.toLocaleString()} that match` : `${selCount.toLocaleString()} ticked`}</strong>
-          {!allMatching && total > picked.length && <button type="button" className="linkbtn" onClick={() => setAllMatching(true)}>Select all {total.toLocaleString()} that match (every page)</button>}
-          <button type="button" className="btn primary" disabled={bulk.busy || !trucks.data} onClick={() => setAssigning(true)}>Set assigned truck…</button>
-          <label style={{ width: 260 }}>Automation
-            <select value={chosen?.id ?? ""} onChange={(e) => setBulkAuto(e.target.value)} aria-label="Automation to turn off or on">
-              <option value="">Pick an automation…</option>
-              {automations.map((a) => <option key={a.id} value={a.id}>{a.name}{a.enabled ? "" : " (off for everyone)"}</option>)}
-            </select>
-          </label>
-          <button type="button" className="btn" disabled={!chosen || bulk.busy} onClick={() => switchThem(false)}>Turn off for these</button>
-          <button type="button" className="btn" disabled={!chosen || bulk.busy} onClick={() => switchThem(true)}>Turn on for these</button>
-          <span className="row" style={{ gap: 6, borderLeft: "1px solid var(--line)", paddingLeft: 10 }} data-bulk-tags="">
+      {assigning && trucks.data && (
+        <AssignTruckDialog who={who} count={selCount}
+          label={allMatching ? `All ${total.toLocaleString()} that match the list's search and filters` : `${selCount.toLocaleString()} ticked`} trucks={trucks.data}
+          onClose={() => setAssigning(false)} onDone={(m) => { setAssigning(false); setNotice(m); clearSelection(); list.reload(); }} />
+      )}
+      <div className="card tablewrap cl-table-card">
+        {selCount > 0 && (
+          <div className="cl-bulk no-print" role="toolbar" aria-label="With the selected properties">
+            <strong>{allMatching ? `All ${selCount.toLocaleString()} matching selected` : `${selCount.toLocaleString()} selected`}</strong>
+            {!allMatching && allOnPage && total > rows.length && <button type="button" className="linkbtn" onClick={() => setAllMatching(true)}>Select all {total.toLocaleString()} matching</button>}
+            {allMatching && <button type="button" className="linkbtn" onClick={() => setAllMatching(false)}>Just this page</button>}
+            <button type="button" className="btn" disabled={bulk.busy || !trucks.data} onClick={() => setAssigning(true)}>Set assigned truck…</button>
             <Popover label="Add tag ▾" open={tagMenu === "add"} setOpen={(o) => setTagMenu(o ? "add" : null)}>
               <div className="cl-menu">{tags.filter((t) => !t.archived).map((t) => <button key={t.id} type="button" disabled={bulk.busy} onClick={() => tagThem(t, "add")}>{t.name}</button>)}{!tags.some((t) => !t.archived) && <span className="muted">No tags yet (Settings → Lists & Fields → Tags).</span>}</div>
             </Popover>
             <Popover label="Remove tag ▾" open={tagMenu === "remove"} setOpen={(o) => setTagMenu(o ? "remove" : null)}>
               <div className="cl-menu">{tags.map((t) => <button key={t.id} type="button" disabled={bulk.busy} onClick={() => tagThem(t, "remove")}>{t.name}</button>)}{!tags.length && <span className="muted">No tags yet.</span>}</div>
             </Popover>
-          </span>
-          <button type="button" className="btn" onClick={() => { setPicked([]); setAllMatching(false); }}>Clear</button>
-        </div>
-      )}
-      {assigning && trucks.data && (
-        <AssignTruckDialog who={allMatching ? { match: Object.fromEntries(new URLSearchParams(params)) } : { propertyIds: picked }} count={selCount}
-          label={allMatching ? `All ${total.toLocaleString()} that match the list's search and filters` : `${selCount.toLocaleString()} ticked`} trucks={trucks.data}
-          onClose={() => setAssigning(false)} onDone={(m) => { setAssigning(false); setBulkNote(m); setPicked([]); setAllMatching(false); list.reload(); }} />
-      )}
-      <div className="card tablewrap">
-        {list.data?.rows.length ? (
-          <table>
+            <Popover label="Automation ▾" open={open === "bulkauto"} setOpen={toggle("bulkauto")} className="cl-pop-wide">
+              <div className="stack" style={{ gap: 8 }}>
+                <label>Which automation
+                  <select value={chosen?.id ?? ""} onChange={(e) => setBulkAuto(e.target.value)} aria-label="Automation to turn off or on">
+                    <option value="">Pick an automation…</option>
+                    {automations.map((a) => <option key={a.id} value={a.id}>{a.name}{a.enabled ? "" : " (off for everyone)"}</option>)}
+                  </select>
+                </label>
+                <div className="row">
+                  <button type="button" className="btn" disabled={!chosen || bulk.busy} onClick={() => { setOpen(null); switchThem(false); }}>Turn off for these</button>
+                  <button type="button" className="btn" disabled={!chosen || bulk.busy} onClick={() => { setOpen(null); switchThem(true); }}>Turn on for these</button>
+                </div>
+              </div>
+            </Popover>
+            <button type="button" className="linkbtn" onClick={clearSelection}>Clear</button>
+          </div>
+        )}
+        {rows.length ? (
+          <table className="cl-table">
             <thead><tr>
-              <th style={{ width: 28 }}><input type="checkbox" aria-label="Tick every property on this page" checked={allMatching || allOnPage} onChange={(e) => { setAllMatching(false); setPicked(e.target.checked ? shownRows.map((p) => p.id) : []); }} /></th>
+              <th className="no-print cl-check"><input type="checkbox" aria-label="Select all on this page" checked={allMatching || allOnPage} onChange={(e) => { setAllMatching(false); setPicked(e.target.checked ? rows.map((p) => p.id) : []); }} /></th>
               <th>Address</th><th>Bill-to</th><th>MC</th><th>Lawn</th><th>Assigned truck</th><th>Tags</th><th>Status</th>
             </tr></thead>
-            <tbody>{list.data.rows.map((p) => (
-              <tr key={p.id}>
-                <td><input type="checkbox" aria-label={`Tick ${p.street}`} checked={allMatching || picked.includes(p.id)} onChange={(e) => { setAllMatching(false); setPicked(e.target.checked ? [...new Set([...picked, p.id])] : (allMatching ? shownRows.map((x) => x.id) : picked).filter((x) => x !== p.id)); }} /></td>
+            <tbody>{rows.map((p) => (
+              <tr key={p.id} className={allMatching || picked.includes(p.id) ? "picked" : undefined}>
+                <td className="no-print cl-check"><input type="checkbox" aria-label={`Select ${p.street}`} checked={allMatching || picked.includes(p.id)} onChange={(e) => {
+                  const base = allMatching ? rows.map((x) => x.id) : picked;
+                  setAllMatching(false);
+                  setPicked(e.target.checked ? [...new Set([...base, p.id])] : base.filter((x) => x !== p.id));
+                }} /></td>
                 <td><Link href={`/properties/${p.id}`}><strong>{p.street}</strong></Link>{p.name && <div className="muted">{p.name}</div>}<div className="muted">{[p.city, p.zip].filter(Boolean).join(" ")}</div>{p.automationsOff && <div className="hw-row-note" data-automations-off="">Automations off: {p.automationsOff}</div>}</td>
                 <td>{p.billTo ? <Link href={`/customers/${p.billTo.id}`}>{p.billTo.name}</Link> : <span className="muted">No bill-to</span>}</td>
                 <td>{p.mapCode ?? <span className="muted">No MC</span>}</td>
@@ -210,8 +260,9 @@ export default function Properties() {
               </tr>
             ))}</tbody>
           </table>
-        ) : list.loading ? <Empty>Loading…</Empty> : <Empty>{filtering ? "No properties match your filters." : "No properties yet."}</Empty>}
-        <Pager total={total} page={page} size={size} sizes={SIZES} what="properties" onPage={setPage} onSize={(n) => { setSize(n); setPage(1); }} />
+        ) : list.loading ? <Empty>Loading…</Empty> : <Empty>{filtering ? "No properties match. Change or clear the filters." : status === "lead" ? "No lead properties." : "No properties yet. Add one with Add property."}</Empty>}
+        <Pager total={total} page={page} size={size} sizes={SIZES} what="properties"
+          onPage={(n) => setView({ page: n > 1 ? String(n) : null }, true)} onSize={(n) => setView({ size: n === 50 ? null : String(n) })} />
       </div>
     </>
   );
@@ -235,4 +286,8 @@ function AddProperty({ tags, onCancel, onSaved }: { tags: any[]; onCancel: () =>
       <div className="row"><button className="btn primary" disabled={busy}>Save property</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
     </form>
   );
+}
+
+export default function Page() {
+  return <Suspense><Properties /></Suspense>;
 }

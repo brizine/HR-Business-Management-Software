@@ -424,7 +424,7 @@ export const bulkTagSchema = z.object({
   customerIds: z.array(z.string().uuid()).max(1000).default([]),
   propertyIds: z.array(z.string().uuid()).max(1000).default([]),
   /** Instead of ids: every property the Properties list's search and filters match (the list's own query). */
-  propertyMatch: z.record(z.string().max(40), z.string().max(2000)).optional(),
+  propertyMatch: z.record(z.string().max(40), z.string().max(4000)).optional(),
 });
 /** The most properties one bulk tag change covers. */
 export const BULK_TAG_MAX = 5000;

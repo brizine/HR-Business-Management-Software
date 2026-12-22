@@ -460,7 +460,7 @@ const routes: FastifyPluginAsync = async (app) => {
         q: z.string().max(100).optional(), status: z.string().max(20).optional(), mapCode: z.string().max(20).optional(), tags: z.string().max(2000).optional(), anyTags: z.string().max(2000).optional(),
         notTags: z.string().max(2000).optional(), customerTags: z.string().max(2000).optional(), automationOff: z.string().max(40).optional(), automationOn: z.string().max(40).optional(),
         // Every filter the list has, so "all that match" is never wider than the list shown.
-        truck: z.string().max(40).optional(), cell: z.string().max(20).optional(),
+        truck: z.string().max(40).optional(), cell: z.string().max(20).optional(), filters: z.string().max(4000).optional(),
       }).optional(),
     }).refine((x) => !!x.ids !== !!x.match, "Send the ticked properties or the list's filters, not both"), req.body);
     const { companyId } = req.user;
