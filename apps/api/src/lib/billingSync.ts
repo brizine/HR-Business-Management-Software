@@ -772,19 +772,38 @@ export async function syncInvoiceAndPayments(companyId: string, invoiceId: strin
  * Scheduled retry (every few minutes): failed syncs, plus sent invoices and payments that never
  * reached Bigcapital (e.g. made while it was disconnected). A few per company per run.
  */
+/**
+ * History brought in by an import (Service Autopilot): its invoices, the payments and credits that came with them.
+ * It is in Crewdesk for the customer's record; the books already have those years, so the scheduled retry never
+ * sends it. (An import writes numbered, sent invoices with no posting, which is exactly what "never reached
+ * Bigcapital" looks like.) A payment counts as imported when its batch is linked, or it was made on an imported
+ * invoice within a day of that invoice coming in (the credits the import applies to settle old invoices).
+ */
+const IMPORTED_INVOICE = sql`exists (select 1 from import_links il where il.local_id = ${invoices.id} and il.kind = 'invoice')`;
+const IMPORTED_PAYMENT = sql`(exists (select 1 from import_links il where il.local_id = ${invoicePayments.batchId} and il.kind = 'payment')
+  or exists (select 1 from import_links il where il.local_id = ${invoicePayments.invoiceId} and il.kind = 'invoice' and ${invoicePayments.createdAt} < il.created_at + interval '1 day'))`;
+const IMPORTED_CREDIT = sql`(exists (select 1 from import_links il where il.local_id = ${customerCredits.id} and il.kind in ('credit', 'unapplied'))
+  or ${customerCredits.note} ilike '%Service Autopilot%')`;
+/** The same, for a posting that failed: its source is an imported invoice, payment or credit. */
+const IMPORTED_POSTING = sql`(exists (select 1 from import_links il where il.local_id = ${accountingPostings.sourceId} and il.kind in ('invoice', 'credit', 'unapplied'))
+  or exists (select 1 from invoice_payments ip where ip.id = ${accountingPostings.sourceId} and (
+    exists (select 1 from import_links il where il.local_id = ip.batch_id and il.kind = 'payment')
+    or exists (select 1 from import_links il where il.local_id = ip.invoice_id and il.kind = 'invoice' and ip.created_at < il.created_at + interval '1 day')))
+  or exists (select 1 from customer_credits cc where cc.id = ${accountingPostings.sourceId} and cc.note ilike '%Service Autopilot%'))`;
+
 export async function retryBillingSyncs(limit = 25) {
   const stale = new Date(Date.now() - 2 * 60_000);
   const failed = await db.select({ companyId: accountingPostings.companyId, kind: accountingPostings.kind, sourceId: accountingPostings.sourceId }).from(accountingPostings)
-    .where(and(inArray(accountingPostings.kind, ["invoice", "payment", "credit", "prepayment"]), eq(accountingPostings.status, "failed"), lt(accountingPostings.updatedAt, stale))).limit(limit);
+    .where(and(inArray(accountingPostings.kind, ["invoice", "payment", "credit", "prepayment"]), eq(accountingPostings.status, "failed"), lt(accountingPostings.updatedAt, stale), sql`not ${IMPORTED_POSTING}`)).limit(limit);
   const neverSent = await db.select({ companyId: invoices.companyId, id: invoices.id }).from(invoices)
     .where(and(isNotNull(invoices.number), isNull(invoices.bigcapitalInvoiceId), sql`${invoices.status} <> 'void'`, lt(invoices.updatedAt, stale),
-      sql`not exists (select 1 from accounting_postings ap where ap.source_id = ${invoices.id} and ap.kind = 'invoice')`)).limit(limit);
+      sql`not exists (select 1 from accounting_postings ap where ap.source_id = ${invoices.id} and ap.kind = 'invoice')`, sql`not ${IMPORTED_INVOICE}`)).limit(limit);
   const unpaidPayments = await db.select({ companyId: invoicePayments.companyId, id: invoicePayments.id }).from(invoicePayments)
     .where(and(eq(invoicePayments.status, "completed"), isNull(invoicePayments.bigcapitalPaymentId), lt(invoicePayments.createdAt, stale),
-      sql`not exists (select 1 from accounting_postings ap where ap.source_id = ${invoicePayments.id} and ap.kind = 'payment')`)).limit(limit);
+      sql`not exists (select 1 from accounting_postings ap where ap.source_id = ${invoicePayments.id} and ap.kind = 'payment')`, sql`not ${IMPORTED_PAYMENT}`)).limit(limit);
   const unsentCredits = await db.select({ companyId: customerCredits.companyId, id: customerCredits.id }).from(customerCredits)
     .where(and(eq(customerCredits.status, "open"), isNull(customerCredits.bigcapitalCreditNoteId), lt(customerCredits.createdAt, stale),
-      sql`not exists (select 1 from accounting_postings ap where ap.source_id = ${customerCredits.id} and ap.kind = 'credit')`)).limit(limit);
+      sql`not exists (select 1 from accounting_postings ap where ap.source_id = ${customerCredits.id} and ap.kind = 'credit')`, sql`not ${IMPORTED_CREDIT}`)).limit(limit);
   let tried = 0;
   const unsentPrepayments = await db.select({ companyId: prepayments.companyId, id: prepayments.id }).from(prepayments)
     .where(and(inArray(prepayments.status, ["open", "closed"]), isNull(prepayments.bigcapitalReceiptId), lt(prepayments.createdAt, stale),

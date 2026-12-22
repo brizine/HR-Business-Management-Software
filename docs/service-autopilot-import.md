@@ -122,6 +122,11 @@ was frozen from the morning export onwards, so the export is SA's final state an
 5. `agree:texts --offers --confirm`: service and offer texts agreed for the imported, active customers with a cell
    phone, with a consent record naming the SA agreement.
 
+**The books (Bigcapital).** Imported invoices, payments and credits are history: they stay out of the books. The
+scheduled retry that sends anything that "never reached Bigcapital" skips whatever came in with the import (fixed
+22 December 2026; before that it was sending them, 25 of each every five minutes, so anything dated before the
+cutover that reached Bigcapital on 21–22 December needs checking with the accountant).
+
 Still with the office afterwards: map-code areas; the card re-entry campaign (filter `SA Bill Type` = AUTOPAY, turn
 autopay on and lift the card exemption per customer as cards arrive); the $6,597 of open customer credit; renewing the
 2027 season on the packages; cancelling SA once the spot checks are done. Every imported row keeps its SA id in

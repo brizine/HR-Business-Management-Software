@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 /** Bigcapital sync for billing, against a pretend Bigcapital: customers, items, invoices, payments, voids, failures and retries. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
@@ -6,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { DEFAULT_ACCOUNTING_SETTINGS } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { accountingPostings, invoicePayments, invoices, paymentRefunds } from "../src/db/schema";
+import { accountingPostings, customerCredits, customers, importLinks, invoiceLines, invoicePayments, invoices, paymentRefunds } from "../src/db/schema";
 import { flushBillingSync, retryBillingSyncs, syncPayment } from "../src/lib/billingSync";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
@@ -483,5 +484,34 @@ describe("Bigcapital billing sync", () => {
     expect(steps[3].body).toMatchObject({ depositAccountId: clearing, amount: 1.01 });
     expect(steps[4].body.entries).toEqual([expect.objectContaining({ accountId: 1090, debit: 1.01 }), expect.objectContaining({ accountId: clearing, credit: 1.01 })]);
     expect((await db.select().from(invoices).where(eq(invoices.id, id)))[0].bigcapitalVoid).toEqual({ noteId: expect.any(String), applicationId: expect.any(String), paymentId: expect.any(String), journalId: expect.any(String) });
+  });
+  it("history brought in by an import is never sent to the books by the scheduled retry", async () => {
+    const [{ companyId }] = await db.select({ companyId: customers.companyId }).from(customers).where(eq(customers.id, ID.rita));
+    const old = new Date(Date.now() - 60 * 60_000);
+    const mk = async (number: number) => (await db.insert(invoices).values({ companyId, number, customerId: ID.rita, status: "sent", issueDate: "2019-05-02", dueDate: "2019-05-02",
+      subtotalCents: 4500, discountCents: 0, taxCents: 0, totalCents: 4500, updatedAt: old }).returning())[0];
+    const imported = await mk(880001); const notImported = await mk(880002);
+    for (const inv of [imported, notImported]) await db.insert(invoiceLines).values({ invoiceId: inv.id, description: "Round 3", quantity: 1, unitPriceCents: 4500, amountCents: 4500, serviceDate: "2019-05-02" });
+    await db.insert(importLinks).values({ companyId, source: "service-autopilot", kind: "invoice", externalId: `inv-${suffix}`, localId: imported.id });
+    // Its payment (linked by its batch), a credit the import applied the same day, and an open credit memo.
+    const batchId = randomUUID();
+    await db.insert(importLinks).values({ companyId, source: "service-autopilot", kind: "payment", externalId: `pay-${suffix}`, localId: batchId });
+    const base = { companyId, invoiceId: imported.id, customerId: ID.rita, receivedOn: "2019-05-20", status: "completed", createdAt: old };
+    const [paid] = await db.insert(invoicePayments).values({ ...base, amountCents: 4000, method: "check", reference: "1881", batchId }).returning();
+    const [settled] = await db.insert(invoicePayments).values({ ...base, amountCents: 500, method: "cash" }).returning();
+    const [memo] = await db.insert(customerCredits).values({ companyId, number: 990001, customerId: ID.rita, amountCents: 1200, reason: "other", description: "Account credit",
+      note: "Service Autopilot credit memo 77", issuedOn: "2019-06-01", status: "open", createdAt: old }).returning();
+    // A posting for the imported invoice that failed earlier is left alone too.
+    await db.insert(accountingPostings).values({ companyId, kind: "payment", sourceId: paid.id, status: "failed", amountCents: 4000, error: "earlier try", updatedAt: old });
+    const before = calls.length;
+    await retryBillingSyncs(200);
+    const sent = JSON.stringify(calls.slice(before).filter((c) => c.method !== "GET"));
+    expect(sent).not.toContain("880001");
+    expect((await db.select().from(invoices).where(eq(invoices.id, imported.id)))[0].bigcapitalInvoiceId).toBeNull();
+    for (const p of [paid, settled]) expect((await db.select().from(invoicePayments).where(eq(invoicePayments.id, p.id)))[0].bigcapitalPaymentId).toBeNull();
+    expect((await db.select().from(customerCredits).where(eq(customerCredits.id, memo.id)))[0].bigcapitalCreditNoteId).toBeNull();
+    expect((await db.select().from(accountingPostings).where(eq(accountingPostings.sourceId, paid.id)))[0]).toMatchObject({ status: "failed", error: "earlier try" });
+    // An invoice that didn't come from an import still goes, as before.
+    expect((await db.select().from(invoices).where(eq(invoices.id, notImported.id)))[0].bigcapitalInvoiceId).not.toBeNull();
   });
 });
