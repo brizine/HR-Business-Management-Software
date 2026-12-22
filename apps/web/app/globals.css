@@ -2022,6 +2022,12 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .cl-notes { display: inline-block; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .cl-pager { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 10px; }
 .cl-pager select { width: auto; }
+.cl-pages { display: inline-flex; gap: 2px; align-items: center; }
+.cl-pages button { border: 1px solid transparent; background: transparent; color: var(--muted); min-width: 30px; padding: 4px 6px; border-radius: 6px; font-size: 13px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.cl-pages button:hover { border-color: var(--border); color: var(--text); }
+.cl-pages button.on { background: var(--surface); color: var(--text); border-color: var(--border); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.cl-total { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.cl-total b { font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; }
 @media (max-width: 700px) { .cl-stats { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; } .cl-stats button { padding: 4px 8px; } .cl-editor-row { grid-template-columns: 1fr; } .cl-pop { position: fixed; left: 12px !important; right: 12px !important; top: auto; bottom: 12px; max-width: none; width: auto; } }
 @media print { .cl-bar, .cl-bulk, .cl-pager, .no-print { display: none !important; } }
 /* Email customers */

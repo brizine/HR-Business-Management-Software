@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { CUSTOMER_PAGE_SIZES } from "@crewdesk/shared";
 import { statusWord } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
@@ -9,6 +10,10 @@ import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { CustomerPicker, PropertyFields, TagChips, TagFilter, propertyBody, propertyFormValue, tagQuery, useTags, type TagFilterState } from "@/components/customers";
 import { CrmTabs, Popover, useAutomationNames } from "@/components/customer-list";
 import { AssignTruckDialog } from "@/components/assign-truck";
+import { Pager } from "@/components/pager";
+
+const SIZES = CUSTOMER_PAGE_SIZES;
+const STATUS_TABS = [["active", "Active"], ["lead", "Leads"], ["cancelled", "Inactive"], ["all", "All"]] as const;
 
 export default function Properties() {
   const router = useRouter();
@@ -28,6 +33,9 @@ export default function Properties() {
   const [truck, setTruck] = useState("");
   // The bill-to customer's cell phone: on file or not.
   const [cell, setCell] = useState("");
+  // The page and rows per page; a change of search or filters goes back to page 1.
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState<number>(50);
   const trucks = useApi<{ id: string; name: string; color: string }[]>("/crews");
   const truckName = (id: string | null) => (id ? trucks.data?.find((t) => t.id === id)?.name ?? "A truck no longer running" : null);
   const [assigning, setAssigning] = useState(false);
@@ -42,12 +50,15 @@ export default function Properties() {
   const [adding, setAdding] = useState(false);
   useNewForm(() => setAdding(true));
   useEffect(() => { const t = setTimeout(() => setQuery(q), 250); return () => clearTimeout(t); }, [q]);
-  const params = [
+  const filterParams = [
     `status=${status}`, ...(query.trim() ? [`q=${encodeURIComponent(query.trim())}`] : []), ...(mapCode.trim() ? [`mapCode=${encodeURIComponent(mapCode.trim())}`] : []),
     ...tagQuery(tagFilter), ...tagQuery(customerTags, "customer"), ...(auto ? [`${autoIs === "off" ? "automationOff" : "automationOn"}=${encodeURIComponent(auto)}`] : []),
     ...(truck ? [`truck=${encodeURIComponent(truck)}`] : []), ...(cell ? [`cell=${cell}`] : []),
   ].join("&");
-  const list = useApi<{ total: number; rows: any[] }>(`/properties?${params}`);
+  useEffect(() => { setPage(1); }, [filterParams]);
+  const params = filterParams; // what the bulk actions match: the search and filters, every page
+  const list = useApi<{ total: number; rows: any[]; counts: { active: number; lead: number; cancelled: number; all: number } }>(`/properties?${params}&limit=${size}&offset=${(page - 1) * size}`);
+  const counts = list.data?.counts;
   const filtering = !!query.trim() || status !== "active" || !!mapCode.trim() || !!auto || !!truck || !!cell || tagFilter.all.length + tagFilter.not.length + customerTags.all.length > 0;
   // Ticked properties (or everything the filters match), for turning an automation off or on for many at once.
   const [picked, setPicked] = useState<string[]>([]);
@@ -87,12 +98,24 @@ export default function Properties() {
 
   return (
     <>
-      <PageHead title="Properties" sub={<span className="row" style={{ gap: 10 }}><CrmTabs at="properties" /><span role="status">{list.data ? `${list.data.total} ${list.data.total === 1 ? "property" : "properties"}` : "Loading…"}</span></span>}>
+      <PageHead title="Properties" sub={<CrmTabs at="properties" />}>
         <Link className="btn" href="/customers">Customers</Link>
         <button className="btn primary" onClick={() => setAdding(!adding)}>Add property</button>
       </PageHead>
       {adding && <AddProperty tags={tags} onCancel={() => setAdding(false)} onSaved={(id) => router.push(`/properties/${id}`)} />}
       <form className="card filters" role="search" aria-label="Filter properties" onSubmit={(e) => e.preventDefault()}>
+        <div className="row" style={{ width: "100%", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <div className="cl-stats" role="tablist" aria-label="Status">
+            {STATUS_TABS.map(([k, l]) => (
+              <button key={k} type="button" role="tab" aria-selected={status === k} className={status === k ? "on" : ""} onClick={() => setStatus(k)}>
+                {l} <b>{counts ? counts[k].toLocaleString() : "·"}</b>
+              </button>
+            ))}
+          </div>
+          <div className="cl-total" role="status" aria-live="polite">
+            {list.data ? <><b>{total.toLocaleString()}</b> {total === 1 ? "result" : "results"}{filtering ? " for these filters" : ""}{total > size ? ` · page ${page.toLocaleString()} of ${Math.ceil(total / size).toLocaleString()}` : ""}</> : "Counting…"}
+          </div>
+        </div>
         <label>Search
           <input type="search" placeholder="Address, ZIP, label or customer" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
@@ -102,14 +125,6 @@ export default function Properties() {
             {(mapCodeList.data?.codes ?? []).map((c) => <option key={c.code} value={c.code}>{c.name ?? ""}</option>)}
             <option value="none">No Map Code</option>
           </datalist>
-        </label>
-        <label>Status
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="active">Active</option>
-            <option value="lead">Lead</option>
-            <option value="cancelled">Inactive</option>
-            <option value="all">All</option>
-          </select>
         </label>
         <label>Assigned truck
           <select value={truck} onChange={(e) => setTruck(e.target.value)}>
@@ -149,7 +164,7 @@ export default function Properties() {
       {selCount > 0 && (
         <div className="card row" style={{ flexWrap: "wrap", gap: 10, alignItems: "flex-end" }} data-bulk-bar="" role="group" aria-label="For the ticked properties">
           <strong>{allMatching ? `All ${total.toLocaleString()} that match` : `${selCount.toLocaleString()} ticked`}</strong>
-          {!allMatching && total > picked.length && <button type="button" className="linkbtn" onClick={() => setAllMatching(true)}>Select all {total.toLocaleString()} that match</button>}
+          {!allMatching && total > picked.length && <button type="button" className="linkbtn" onClick={() => setAllMatching(true)}>Select all {total.toLocaleString()} that match (every page)</button>}
           <button type="button" className="btn primary" disabled={bulk.busy || !trucks.data} onClick={() => setAssigning(true)}>Set assigned truck…</button>
           <label style={{ width: 260 }}>Automation
             <select value={chosen?.id ?? ""} onChange={(e) => setBulkAuto(e.target.value)} aria-label="Automation to turn off or on">
@@ -179,7 +194,7 @@ export default function Properties() {
         {list.data?.rows.length ? (
           <table>
             <thead><tr>
-              <th style={{ width: 28 }}><input type="checkbox" aria-label="Tick every property shown" checked={allMatching || allOnPage} onChange={(e) => { setAllMatching(false); setPicked(e.target.checked ? shownRows.map((p) => p.id) : []); }} /></th>
+              <th style={{ width: 28 }}><input type="checkbox" aria-label="Tick every property on this page" checked={allMatching || allOnPage} onChange={(e) => { setAllMatching(false); setPicked(e.target.checked ? shownRows.map((p) => p.id) : []); }} /></th>
               <th>Address</th><th>Bill-to</th><th>MC</th><th>Lawn</th><th>Assigned truck</th><th>Tags</th><th>Status</th>
             </tr></thead>
             <tbody>{list.data.rows.map((p) => (
@@ -196,7 +211,7 @@ export default function Properties() {
             ))}</tbody>
           </table>
         ) : list.loading ? <Empty>Loading…</Empty> : <Empty>{filtering ? "No properties match your filters." : "No properties yet."}</Empty>}
-        {list.data && list.data.total > list.data.rows.length && <p className="muted">Showing the first {list.data.rows.length}. Search or filter to narrow it down.</p>}
+        <Pager total={total} page={page} size={size} sizes={SIZES} what="properties" onPage={setPage} onSize={(n) => { setSize(n); setPage(1); }} />
       </div>
     </>
   );

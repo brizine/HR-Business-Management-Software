@@ -127,8 +127,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = await base.orderBy(asc(properties.street)).limit(limit).offset(offset);
     const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(properties)
       .leftJoin(propertyAssignments, billToJoin).leftJoin(billTo, eq(billTo.id, propertyAssignments.customerId)).where(and(...where));
+    // Counts by status for the tabs: the same search and filters, every status.
+    const byStatus = await db.select({ status: properties.status, n: sql<number>`count(*)::int` }).from(properties)
+      .leftJoin(propertyAssignments, billToJoin).leftJoin(billTo, eq(billTo.id, propertyAssignments.customerId))
+      .where(and(...propertyListWhere(companyId, { ...req.query, status: "all" }))).groupBy(properties.status);
+    const count = (st: string) => byStatus.find((c) => c.status === st)?.n ?? 0;
     return {
       total,
+      counts: { active: count("active"), lead: count("lead"), cancelled: count("cancelled"), all: count("active") + count("lead") + count("cancelled") },
       rows: rows.map(({ billToId, billToKind, billToFirst, billToLast, billToCompany, ...r }) => ({
         ...r,
         billTo: billToId ? { id: billToId, name: customerName({ kind: billToKind, firstName: billToFirst, lastName: billToLast, companyName: billToCompany }) } : null,
