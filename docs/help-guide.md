@@ -837,7 +837,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **+ Filter** (Homeworks' filter box): pick a field, a comparison and a value, e.g. "Balance owed · more than
     · $50", "Tags · has any of · MAP 100", "Last service · on or before · Dec 31", or "A service · Core aeration ·
     completed · from Apr 1".
-    - Fields: name, customer #, status, type, tags, lead source, customer since, **automation turned off** (see below), email, phone, invoice delivery,
+    - Fields: name, customer #, status, type, tags, lead source, customer since, **automation turned off** (see below), email, **phone number** (digits to look for in either phone), **cell phone** and **other phone** (**With** or **Without** one on file), invoice delivery,
       preferred contact (text, email, phone call, or "not chosen"; it's a column too), service address, city, ZIP, number of properties, balance owed, overdue, account credit, prepaid balance,
       billed this year, tax exempt, PO required, last service, next service scheduled, any service (completed,
       scheduled, invoiced or never), and your customer custom fields.
@@ -1061,7 +1061,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     get their discount. The invoice and estimate forms start with their discount filled in.
 - **Properties** (Operations → Properties): search by address, ZIP, label or customer; filter by **Map Code
   starts with** (e.g. 80 for 800–809; type **none** for properties without one), status, property tags, and the
-  bill-to customer's tags (e.g. properties whose customer is tagged Commercial). **Automation** finds the
+  bill-to customer's tags (e.g. properties whose customer is tagged Commercial). **Cell phone** shows only the
+  properties whose bill-to customer has a cell phone on file (**With a cell phone**), or doesn't (**Without a cell
+  phone**, which includes a property with no bill-to). **Select all that match** uses it too. **Automation** finds the
   properties with an automation **turned off here** (on the property's own Automations card): pick one, or **Any
   automation**, and switch **Is** to **Not turned off here** for the opposite. A property with one turned off
   says which under its address ("Automations off: …") whether or not you're filtering. **Tick** properties to

@@ -64,6 +64,12 @@ credits, estimates, packages, work orders, notes and files, then properties no o
 then the customer. `--properties` names street prefixes of properties with no customer at all. Nothing is deleted
 without `--confirm`. Take a backup first.
 
+## Notes for the tech
+
+`package_notes.csv` holds SA's route sheet notes one by one. A master note becomes a note for the tech on the whole
+property package; a note SA filed under one round ("Early Spring", "Fall") becomes a note for that round only, with
+SA's start/end dates when it had them. Office notes on the package keep only the SA work order # reference.
+
 ## Folding an imported package into an existing one
 
 SA program names rarely match the packages already set up in Crewdesk ("Grub Control Program" vs "Grub Control"). To move
@@ -78,3 +84,14 @@ links follow too, so a later `import:sa` run lands on the kept package rather th
 Imported packages nobody is on any more are best made **inactive** (Products & Services → package → Edit), not deleted:
 deleting a package also deletes its rounds, which blanks the package name and rounds on the cancelled property packages
 that make up those customers' history. Crewdesk refuses the delete while any property is still on it.
+
+## Texting agreement carried over
+
+Customers who agreed to service texts in SA can be marked as agreed in Crewdesk in one go, with a consent record
+naming the SA agreement (by the office; wording says it was carried over at the migration):
+
+    npm run agree:texts -- --company "Pro Spray Lawn & Pest"            # preview: how many, and why the rest are skipped
+    npm run agree:texts -- --company "Pro Spray Lawn & Pest" --confirm  # record it
+
+Only customers with a Cell Phone, not inactive, not STOP'd, not already agreed. `--offers` also ticks offers by text
+(use only if the SA agreement covered marketing); `--any-number` includes customers whose only number is on Other Phone.

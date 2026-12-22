@@ -9,7 +9,7 @@ import { CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, 
  * columns to show, picked and ordered by each person.
  */
 
-export type FilterKind = "text" | "enum" | "number" | "money" | "date" | "bool" | "tags" | "service" | "presence" | "automation";
+export type FilterKind = "text" | "enum" | "number" | "money" | "date" | "bool" | "tags" | "service" | "presence" | "automation" | "has";
 export const FILTER_OPS = {
   text: [["contains", "Contains"], ["starts", "Starts with"], ["equals", "Is exactly"], ["blank", "Is blank"], ["notblank", "Isn't blank"]],
   enum: [["is", "Is"], ["isnot", "Is not"]],
@@ -20,6 +20,8 @@ export const FILTER_OPS = {
   tags: [["any", "Has any of"], ["all", "Has all of"], ["none", "Has none of"]],
   service: [["completed", "Completed"], ["scheduled", "Scheduled"], ["invoiced", "Invoiced"], ["never", "Never had"]],
   presence: [["yes", "Scheduled"], ["no", "Nothing scheduled"]],
+  /** Whether a detail is filled in at all, such as a cell phone number. */
+  has: [["with", "With"], ["without", "Without"]],
   /** Where an automation's On / Off was turned off: on the customer's own tab, at a property they pay for, either; or nowhere. */
   automation: [["customer", "For the customer"], ["either", "For the customer or one of their properties"], ["property", "For one of their properties"], ["none", "Not turned off (on for them and their properties)"]],
 } as const satisfies Record<FilterKind, readonly (readonly [string, string])[]>;
@@ -39,7 +41,10 @@ export const CUSTOMER_FILTER_FIELDS: readonly FilterField[] = [
   { key: "since", label: "Customer since", group: "Customer", kind: "date" },
   { key: "automationOff", label: "Automation turned off", group: "Customer", kind: "automation" },
   { key: "email", label: "Email", group: "Contact", kind: "text" },
-  { key: "phone", label: "Phone", group: "Contact", kind: "text" },
+  // A number to look for (in the cell phone or the other phone), and whether each is filled in at all.
+  { key: "phone", label: "Phone number", group: "Contact", kind: "text" },
+  { key: "cellPhone", label: "Cell phone", group: "Contact", kind: "has" },
+  { key: "otherPhone", label: "Other phone", group: "Contact", kind: "has" },
   { key: "delivery", label: "Invoices sent by", group: "Contact", kind: "enum", options: DELIVERY_METHODS.map((d) => [d, DELIVERY_LABELS[d]] as const) },
   { key: "preferredContact", label: "Preferred contact", group: "Contact", kind: "enum", options: [...CONTACT_METHODS.map((m) => [m, CONTACT_LABELS[m]] as const), ["none", "Not chosen (as invoices are sent)"] as const] },
   { key: "emailOptOut", label: "Unsubscribed from emails", group: "Contact", kind: "bool" },
@@ -125,6 +130,7 @@ export function describeFilter(r: CustomerFilter, o: { field?: FilterField; tagN
       return r.op === "between" ? `${f.label} ${day(r.v)} – ${day(r.v2)}` : `${f.label} ${op} ${day(r.v)}`;
     case "bool": return `${f.label}: ${r.op === "yes" ? "yes" : "no"}`;
     case "presence": return r.op === "yes" ? "Has a service scheduled" : "Nothing scheduled";
+    case "has": return `${r.op === "with" ? "With" : "Without"} ${f.label.toLowerCase()}`;
     case "automation": {
       // One automation, or (nothing picked) any of them.
       const id = automationPick(r.v);
@@ -150,7 +156,7 @@ export function filterReady(r: CustomerFilter, f: FilterField | undefined): bool
     case "enum": case "tags": return has(r.v);
     case "number": case "money": return has(r.v) && !Number.isNaN(Number(r.v)) && (r.op !== "between" || (has(r.v2) && !Number.isNaN(Number(r.v2))));
     case "date": return r.op === "never" || (has(r.v) && (r.op !== "between" || has(r.v2)));
-    case "bool": case "presence": case "service": case "automation": return true;
+    case "bool": case "presence": case "service": case "automation": case "has": return true;
   }
 }
 

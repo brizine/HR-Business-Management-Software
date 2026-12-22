@@ -23,7 +23,7 @@ import { PROPERTY_BUILTIN_FIELDS } from "@crewdesk/shared";
 import { db, pool } from "./db";
 import {
   companies, crews, customerContacts, customFields, customerCredits, customers, importLinks, invoiceLines, invoicePayments, invoices,
-  packageLines, packages, properties, propertyPackageRounds, propertyPackages, serviceTypes,
+  packageLines, packages, properties, propertyPackageRounds, propertyPackages, serviceTypes, techNotes,
 } from "./db/schema";
 import { applyCredit, nextCreditNumber } from "./lib/credits";
 import { assignCustomer, nextCustomerNumber, type Tx } from "./lib/crm";
@@ -113,7 +113,10 @@ for (const d of decisionRows) {
   if (action === "merge" && d.a && d.b) mergeInto.set(d.b.trim(), d.a.trim());
   else if (action === "split" && d.a && d.b) splitOut.set(d.b.trim(), `${d.a.trim()}:${d.b.trim().slice(0, 8)}`);
 }
-if ((mergeInto.size || splitOut.size) && [...links.keys()].some((k) => k.startsWith("invoice:"))) {
+// Decisions that already shaped this company (every split-off customer exists, no merged-away key has a customer of its
+// own) are fine to keep passing on later runs; new or changed ones after the ledger is in would strand its invoices.
+const decisionsApplied = [...splitOut.values()].every((k) => links.has(`customer:${k}`)) && [...mergeInto.keys()].every((k) => !links.has(`customer:${k}`));
+if ((mergeInto.size || splitOut.size) && !decisionsApplied && [...links.keys()].some((k) => k.startsWith("invoice:"))) {
   console.error("Review decisions (merge/split) can only be applied before the ledger is imported: the invoices, payments and credits already in Crewdesk would not follow the customers. Start from a clean company, or drop the decisions file.");
   process.exit(1);
 }
@@ -125,6 +128,7 @@ const propRows = load("properties.csv");
 const catalogue = ONLY.has("packages") ? load("package_catalogue.csv") : [];
 const pkgRows = ONLY.has("packages") ? load("packages.csv") : [];
 const roundRows = ONLY.has("packages") ? load("package_rounds.csv") : [];
+const pkgNoteRows = ONLY.has("packages") ? load("package_notes.csv", false) : [];
 const invRows = ONLY.has("ledger") ? load("invoice_details.csv", true, ["Invoice #", "Invoice Date", "Due Date", "Sales Tax", "Total", "PO Number", "Memo", "SA Invoice ID", "SA ClientID"]) : [];
 const lineRows = ONLY.has("ledger") ? load("invoice_lines.csv", true, ["Item", "Item Type", "Rate", "Rate Type", "Qty", "Line Total", "Line Date", "SA Invoice ID"]) : [];
 const payRows = ONLY.has("ledger") ? load("payments.csv", true, ["Date", "Amount", "Method", "Detail", "Reference #", "Memo", "Applied", "Unapplied", "Voided", "Refunded", "Refund Amount", "SA Payment ID", "SA ClientID"]) : [];
@@ -158,6 +162,7 @@ const emails = (v: string | undefined) => (v ?? "").split(/[,;\s]+/).map((e) => 
 // Card tokens can't leave Service Autopilot, so nobody arrives with a card on file: SA's autopay customers come in as
 // card payers with autopay OFF (their SA bill type "AUTOPAY" stays in the custom field for re-enrolling them once they
 // add a card in Crewdesk). Turning autopay on for a customer with no card would only start failed-payment handling.
+const CARD_EXEMPT = "Imported from Service Autopilot: no card on file yet";
 const PAYMENT_PREF: Record<string, string> = { autopay: "card", "card on file": "card", check: "check", cash: "cash", other: "other" };
 /** Crewdesk's customer kind is who the customer is: a person, a business (named by its company), or an HOA. Whether the
  *  grounds are residential or commercial is the property's own type, set below from SA's account type per record. */
@@ -212,15 +217,21 @@ if (ONLY.has("customers")) {
         const saStatus = ({ Client: "active", FormerClient: "cancelled", Lead: "lead", ClosedLead: "cancelled" } as Record<string, string>)[pr?.["SA Type"] ?? ""] ?? c0.Status;
         c = { ...c0, "First Name": m ? m[2].trim() : "", "Last Name": m ? m[1].trim() : "", "Company Name": m ? "" : saName, Status: saStatus, "Office Notes": `Split from ${srcKey} on import` };
       }
-      const phones = [["Cell", c["Cell Phone"]], ["Home", c["Home Phone"]], ["Work", c["Work Phone"]], ["Other", c["Other Phone"]]].filter(([, v]) => v);
-      const extraPhones = phones.length > 2 ? `Other numbers: ${phones.slice(2).map(([l, v]) => `${l} ${v}`).join(", ")}` : "";
+      // Crewdesk's `phone` is the cell (texts go there), `altPhone` the other number: SA's cell stays the cell, the first of
+      // home/work/other becomes Other Phone, and any beyond that go in the notes rather than onto the wrong line.
+      const cell = blank(c["Cell Phone"]);
+      const others = [["Home", c["Home Phone"]], ["Work", c["Work Phone"]], ["Other", c["Other Phone"]]].filter(([, v]) => v);
+      const extraPhones = others.length > 1 ? `Other numbers: ${others.slice(1).map(([l, v]) => `${l} ${v}`).join(", ")}` : "";
       const notes = [c["Office Notes"], extraPhones, ...cids.map((id) => notesByClient.get(id)?.["Billing Notes"]).filter(Boolean).map((n) => `Billing: ${n}`)].filter(Boolean).join("\n");
       const values = {
         companyId, kind: kindOf(c["Company Name"] ?? ""), firstName: blank(c["First Name"]), lastName: blank(c["Last Name"]), companyName: blank(c["Company Name"]),
-        email: emails(c.Email)[0] ?? null, billingEmail: emails(c["Billing Email"])[0] ?? null, phone: phones[0]?.[1] ?? null, altPhone: phones[1]?.[1] ?? null,
+        email: emails(c.Email)[0] ?? null, billingEmail: emails(c["Billing Email"])[0] ?? null, phone: cell, altPhone: others[0]?.[1] ?? null,
         billingStreet: blank(c["Billing Street"]), billingCity: blank(c["Billing City"]), billingState: blank(c["Billing State"]) ?? "OK", billingZip: blank(c["Billing Zip"]),
         delivery: c["Invoice Delivery (SA)"]?.toLowerCase().includes("email") && c["Invoice Delivery (SA)"]?.toLowerCase().includes("print") ? ["email", "paper"] : c["Invoice Delivery (SA)"]?.toLowerCase().includes("email") ? ["email"] : ["paper"],
         source: blank(c.Source), notes: blank(notes), status: c.Status, autopay: false,
+        // No card could come over from SA, so "card on file required" would block every imported property's work until one
+        // is added. Imported customers (and, below, their properties) are exempt; the office lifts the exemption as cards arrive.
+        cardExemptReason: CARD_EXEMPT, cardExemptAt: new Date(),
         preferredPayment: PAYMENT_PREF[c["Preferred Payment (Crewdesk)"]] ?? "other",
         termsDays: /net\s*(\d+)/i.test(c["Billing Terms (SA)"] ?? "") ? Number(/net\s*(\d+)/i.exec(c["Billing Terms (SA)"])![1]) : null,
         custom: { ...(c["Bill Type (SA)"] ? { [customFieldIds["customer:SA Bill Type"]]: c["Bill Type (SA)"] } : {}) } as Record<string, string>,
@@ -262,6 +273,7 @@ if (ONLY.has("customers")) {
         frontSqFt: num(p["Front Sq Ft"]), backSqFt: num(p["Back Sq Ft"]), otherSqFt: num(p["Other Sq Ft"]), lawnSqFt: num(p["Total Sq Ft (SA)"]) ?? num(p["Front+Back+Other"]),
         pets: blank(p.Pets), billingEmail: emails(p["Property Billing Email"])[0] ?? null, notes: blank(acct), status: p["Property Status"] === "cancelled" ? "cancelled" : "active",
         notifyBefore: /call/i.test(p["Notify Before Service"] ?? "") ? "call" : /text/i.test(p["Notify Before Service"] ?? "") ? "text" : null,
+        cardExemptReason: CARD_EXEMPT, cardExemptAt: new Date(),
         custom, updatedAt: new Date(),
       };
       const had = linked("property", cid);
@@ -347,6 +359,8 @@ if (ONLY.has("packages")) {
     }
 
     // Property packages + per-round pricing.
+    const notesByJob = new Map<string, Record<string, string>[]>();
+    for (const n of pkgNoteRows) notesByJob.set(n["SA Job ID"], [...(notesByJob.get(n["SA Job ID"]) ?? []), n]);
     const roundsByJob = new Map<string, Record<string, string>[]>();
     for (const r of roundRows) roundsByJob.set(r["SA Job ID"], [...(roundsByJob.get(r["SA Job ID"]) ?? []), r]);
     const STATUS: Record<string, string> = { active: "active", cancelled: "cancelled", expired: "ended", "call to renew": "active", completed: "ended" };
@@ -379,6 +393,22 @@ if (ONLY.has("packages")) {
       const seen = new Set<string>(); const unique = roundVals.filter((v) => (seen.has(v.roundId) ? false : (seen.add(v.roundId), true)));
       if (unique.length && !DRY) await tx.insert(propertyPackageRounds).values(unique);
       bump("property package rounds", unique.length);
+      // SA route sheet notes → notes for the tech on this package: the master note for every round, a round's note for that round only.
+      for (const nrow of notesByJob.get(p["SA Job ID"]) ?? []) {
+        const body = (nrow.Note ?? "").replace(/\r\n?/g, "\n").trim();
+        if (!body) continue;
+        const roundName = nrow.Round, wantsRound = nrow.Scope === "round";
+        const lid = wantsRound && roundName ? [...lineIdByPkgRound.entries()].find(([k]) => k.startsWith(`${p.Package}|`) && k.endsWith(`|${roundName}`))?.[1] : undefined;
+        if (wantsRound && !lid) { bump(roundName ? "tech notes for a round not in the package (made package-wide)" : "tech notes for an unnamed round (made package-wide)"); }
+        const vals = { companyId, propertyId, propertyPackageId: ppId, scope: lid ? "round" : "package", packageRoundIds: lid ? [lid] : [], body: !lid && wantsRound && roundName ? `${roundName}: ${body}` : body, startDate: blank(nrow.Start), endDate: blank(nrow.End), updatedAt: new Date() };
+        const ext = `${p["SA Job ID"]}:${nrow["SA Note ID"]}`;
+        const noteId = linked("tech_note", ext);
+        if (noteId) { if (!DRY) await tx.update(techNotes).set(vals).where(eq(techNotes.id, noteId)); bump("tech notes updated"); }
+        else {
+          const id = DRY ? randomUUID() : (await tx.insert(techNotes).values(vals).returning({ id: techNotes.id }))[0].id;
+          await link(tx, "tech_note", ext, id); bump(lid ? "tech notes made (for one round)" : "tech notes made (whole package)");
+        }
+      }
     }
     // SA's "call ahead" on a running package → the property's own call-before-service setting.
     if (callAheadProps.size && !DRY) await tx.update(properties).set({ notifyBefore: "call" }).where(and(inArray(properties.id, [...callAheadProps]), sql`${properties.notifyBefore} is null`));

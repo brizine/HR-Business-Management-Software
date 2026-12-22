@@ -26,6 +26,8 @@ export default function Properties() {
   const [autoIs, setAutoIs] = useState<"off" | "on">("off");
   // Its assigned truck: one truck, or "none".
   const [truck, setTruck] = useState("");
+  // The bill-to customer's cell phone: on file or not.
+  const [cell, setCell] = useState("");
   const trucks = useApi<{ id: string; name: string; color: string }[]>("/crews");
   const truckName = (id: string | null) => (id ? trucks.data?.find((t) => t.id === id)?.name ?? "A truck no longer running" : null);
   const [assigning, setAssigning] = useState(false);
@@ -43,10 +45,10 @@ export default function Properties() {
   const params = [
     `status=${status}`, ...(query.trim() ? [`q=${encodeURIComponent(query.trim())}`] : []), ...(mapCode.trim() ? [`mapCode=${encodeURIComponent(mapCode.trim())}`] : []),
     ...tagQuery(tagFilter), ...tagQuery(customerTags, "customer"), ...(auto ? [`${autoIs === "off" ? "automationOff" : "automationOn"}=${encodeURIComponent(auto)}`] : []),
-    ...(truck ? [`truck=${encodeURIComponent(truck)}`] : []),
+    ...(truck ? [`truck=${encodeURIComponent(truck)}`] : []), ...(cell ? [`cell=${cell}`] : []),
   ].join("&");
   const list = useApi<{ total: number; rows: any[] }>(`/properties?${params}`);
-  const filtering = !!query.trim() || status !== "active" || !!mapCode.trim() || !!auto || !!truck || tagFilter.all.length + tagFilter.not.length + customerTags.all.length > 0;
+  const filtering = !!query.trim() || status !== "active" || !!mapCode.trim() || !!auto || !!truck || !!cell || tagFilter.all.length + tagFilter.not.length + customerTags.all.length > 0;
   // Ticked properties (or everything the filters match), for turning an automation off or on for many at once.
   const [picked, setPicked] = useState<string[]>([]);
   const [allMatching, setAllMatching] = useState(false);
@@ -115,6 +117,13 @@ export default function Properties() {
             {(trucks.data ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         </label>
+        <label>Cell phone
+          <select value={cell} onChange={(e) => setCell(e.target.value)} title="The bill-to customer's Cell Phone" data-cell-filter>
+            <option value="">Not filtered</option>
+            <option value="with">With a cell phone</option>
+            <option value="without">Without a cell phone</option>
+          </select>
+        </label>
         <label>Automation
           <select value={auto} onChange={(e) => setAuto(e.target.value)} title="Properties with an automation turned off on their own Automations card">
             <option value="">Not filtered</option>
@@ -130,7 +139,7 @@ export default function Properties() {
             </select>
           </label>
         )}
-        {filtering && <button type="button" className="btn" onClick={() => { setQ(""); setStatus("active"); setMapCode(""); setAuto(""); setAutoIs("off"); setTruck(""); setTagFilter({ all: [], not: [] }); setCustomerTags({ all: [], not: [] }); }}>Clear filters</button>}
+        {filtering && <button type="button" className="btn" onClick={() => { setQ(""); setStatus("active"); setMapCode(""); setAuto(""); setAutoIs("off"); setTruck(""); setCell(""); setTagFilter({ all: [], not: [] }); setCustomerTags({ all: [], not: [] }); }}>Clear filters</button>}
         <TagFilter value={tagFilter} onChange={setTagFilter} tags={tags} label="Property tags" />
         <TagFilter value={customerTags} onChange={setCustomerTags} tags={tags} label="Bill-to customer's tags" requireOnly />
       </form>
