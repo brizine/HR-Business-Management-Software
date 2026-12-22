@@ -92,6 +92,13 @@ today = await companyToday(companyId);
 // ---------- links ----------
 const links = new Map<string, string>(); // `${kind}:${externalId}` -> localId
 for (const l of await db.select().from(importLinks).where(and(eq(importLinks.companyId, companyId), eq(importLinks.source, SOURCE)))) links.set(`${l.kind}:${l.externalId}`, l.localId);
+// Customers deleted in Crewdesk since they were imported (an admin removing a stale lead, say) stay deleted: their link
+// is kept as a marker and the SA record, with its properties, packages and ledger, is skipped on every later run.
+const goneCustomers = new Set<string>(); // SA customer keys
+{
+  const live = new Set((await db.select({ id: customers.id }).from(customers).where(eq(customers.companyId, companyId))).map((r) => r.id));
+  for (const [k, v] of links) if (k.startsWith("customer:") && !live.has(v)) { goneCustomers.add(k.slice("customer:".length)); links.delete(k); }
+}
 const linked = (kind: string, ext: string) => links.get(`${kind}:${ext}`);
 async function link(tx: Tx, kind: string, ext: string, localId: string) {
   links.set(`${kind}:${ext}`, localId);
@@ -240,6 +247,7 @@ if (ONLY.has("customers")) {
         ...(blank(c["Client Since"]) || blank(c["Lead Since"]) ? { createdAt: new Date(`${blank(c["Client Since"]) ?? blank(c["Lead Since"])}T12:00:00Z`) } : {}),
       };
       const had = linked("customer", key);
+      if (goneCustomers.has(key)) { bump("customers deleted in Crewdesk since import (left deleted)"); continue; }
       if (had) { if (!DRY) await tx.update(customers).set(values).where(eq(customers.id, had)); bump("customers updated"); }
       else {
         const number = DRY ? 0 : await nextCustomerNumber(tx, companyId);
@@ -261,6 +269,7 @@ if (ONLY.has("customers")) {
     const existingProps = (await tx.select({ id: properties.id, street: properties.street, zip: properties.zip }).from(properties).where(eq(properties.companyId, companyId))).filter((e) => !importedIds.has(e.id));
     for (const p of propRows) {
       const cid = p["SA ClientID"]; const key = keyOfClient.get(cid);
+      if (key && goneCustomers.has(key)) { bump("properties of customers deleted in Crewdesk (skipped)"); continue; }
       const customerId = key && linked("customer", key);
       if (!customerId) { warn(`Property ${p.Street} (${cid}) has no customer`); continue; }
       const custom: Record<string, string> = {};
