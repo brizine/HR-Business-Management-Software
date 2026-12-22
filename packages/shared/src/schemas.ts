@@ -272,7 +272,11 @@ export const hireSchema = z.object({
   sendInvite: z.boolean().default(true),
 });
 
-export const ASSET_TYPES = ["vehicle", "trailer", "heavy_equipment", "small_equipment", "tool", "other"] as const;
+export const ASSET_TYPES = ["vehicle", "trailer", "heavy_equipment", "small_equipment", "tool", "tablet", "other"] as const;
+/** A device's passcode (a tablet's unlock code): only owners and admins set or see it. */
+export const assetPasscodeSchema = z.object({ passcode: z.string().trim().min(1, "Type the passcode").max(64) });
+/** An office note about an employee. */
+export const employeeNoteSchema = z.object({ body: z.string().trim().min(1, "Type the note").max(4000) });
 
 export const assetSchema = z.object({
   name: z.string().min(1),

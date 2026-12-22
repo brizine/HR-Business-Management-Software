@@ -540,6 +540,18 @@ export const assets = pgTable(
   (t) => [index("assets_company_idx").on(t.companyId)],
 );
 
+/**
+ * A device's passcode (what unlocks a tablet), encrypted. It has its own table so that no listing of assets, on any
+ * page, label or integration, can carry it: it is read only by the routes that show it to an owner or admin.
+ */
+export const assetPasscodes = pgTable("asset_passcodes", {
+  assetId: uuid("asset_id").primaryKey().references(() => assets.id, { onDelete: "cascade" }),
+  companyId: companyId(),
+  secret: text("secret").notNull(),
+  updatedById: uuid("updated_by_id").references(() => employees.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const meterReadings = pgTable("meter_readings", {
   id: id(),
   companyId: companyId(),
@@ -1140,10 +1152,28 @@ export const sensitiveAccessLog = pgTable("sensitive_access_log", {
   viewerId: uuid("viewer_id").references(() => employees.id, { onDelete: "set null" }),
   employeeId: uuid("employee_id").references(() => employees.id, { onDelete: "cascade" }),
   taxFormId: uuid("tax_form_id").references(() => taxForms.id, { onDelete: "cascade" }),
+  /** For a device passcode that was shown, set or removed. */
+  assetId: uuid("asset_id").references(() => assets.id, { onDelete: "cascade" }),
   action: text("action").notNull(),
   ip: text("ip"),
   createdAt: createdAt(),
 });
+
+/** The office's notes about an employee. The employee is never shown them. */
+export const employeeNotes = pgTable(
+  "employee_notes",
+  {
+    id: id(),
+    companyId: companyId(),
+    employeeId: uuid("employee_id").notNull().references(() => employees.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    authorId: uuid("author_id").references(() => employees.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    /** Set when its words are changed. */
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+  },
+  (t) => [index("employee_notes_employee_idx").on(t.employeeId)],
+);
 
 /**
  * Company wiki. viewMin/editMin are the lowest role that can see/edit the

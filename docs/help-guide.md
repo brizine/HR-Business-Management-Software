@@ -5581,6 +5581,15 @@ The posting itself is whatever you built for the job in Hiring's builder: the pa
   resetting two-factor.
 - Phone numbers are formatted as (555) 555-5555 automatically.
 - Marking someone inactive or terminated (with a reason, visible to managers) signs them out.
+- **Assigned Equipment** (on the profile): the tablet, truck and anything else assigned to that person under
+  **Fleet**, each with its type, make, model and serial number; click one to open it. The person sees their own;
+  people and fleet managers see everyone's. To assign something, open it under Fleet, click **Edit** and pick the
+  person under **Assigned to**. **Owners and admins** also get each tablet's **Passcode** here, hidden until
+  **Show** is clicked (see *Tablets and passcodes* under **Assets**).
+- **Employee Notes** (on the profile): the office's notes about that employee, newest first, each with who
+  wrote it and when. Type one and click **Add note**; **Edit** rewords it, **Delete** removes it. **Only people
+  with admin access to People see the box, and the employee never sees notes about themselves** (an admin doesn't
+  see the notes on their own profile; the owner sees all).
 - **Pay History** (on the profile, managers see it, admins change it): every pay rate with the date
   it started. **Add a raise or pay change** with the date it starts (today, a past date or a future
   date). Payroll pays each day at the rate in effect that day, so earlier pay periods keep the old
@@ -5879,6 +5888,14 @@ new tab (until Bigcapital is connected, the link opens Settings → Integrations
 
 - The fleet list with maintenance status; click an asset for details: meters (odometer, engine
   hours), documents, QR label, repair orders, inspections and **Preventive Maintenance Schedules**.
+- **Tablets and passcodes.** Track each tablet (or phone) as an asset: **Add asset**, type **Tablet**, with its
+  make, model and **serial number**, and pick who has it under **Assigned to**. A tablet's page leaves off the
+  odometer, engine hours, registration, insurance and fuel boxes. Its **Passcode** box keeps what unlocks it:
+  **Add passcode**, type it, **Save**. It is stored encrypted and shown as dots; **Show** shows it for half a
+  minute, **Change** replaces it, **Remove** forgets it (none of these changes the tablet itself). **Only owners
+  and admins see the Passcode box** (a manager's access to Fleet doesn't open it), and under it you can see who
+  set it and who it was last shown to. The passcode stays with the tablet: assign the tablet to someone else and
+  it shows on their profile instead. Any asset can have a passcode, for example a gate keypad.
 - **Add schedule** opens the form (it turns into **Cancel** while open); **Save schedule** saves it:
   service name, every X miles / engine hours / days (whichever comes first), last
   service, **Assign to** (they get its reminders and repair orders made from it), optional
