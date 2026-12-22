@@ -56,7 +56,7 @@ export async function fitOutline(companyId: string, input: Pick<MapCodeInput, "c
 
 export interface PlannedChange { id: string; address: string; from: string | null; to: string | null; change: MapCodeChange }
 export interface MapCodePlan {
-  /** Every property whose code would change: set, moved to another code, or cleared (outside every outline). */
+  /** Every property whose code would change: set, or moved to another code. (One outside every outline keeps what it has.) */
   rows: PlannedChange[];
   counts: Record<MapCodeChange, number>;
   /** From one code to another, with how many: "805 → 801: 12". */
@@ -73,14 +73,14 @@ export async function planMapCodes(companyId: string, outlines: readonly { code:
     id: properties.id, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip,
     lat: properties.lat, lng: properties.lng, mapCode: properties.mapCode, mapCodeManual: properties.mapCodeManual,
   }).from(properties).where(eq(properties.companyId, companyId)).orderBy(asc(properties.street));
-  const counts: Record<MapCodeChange, number> = { same: 0, set: 0, moved: 0, cleared: 0, by_hand: 0, no_pin: 0 };
+  const counts: Record<MapCodeChange, number> = { same: 0, set: 0, moved: 0, outside: 0, by_hand: 0, no_pin: 0 };
   const rows: PlannedChange[] = [];
   const moves = new Map<string, { from: string | null; to: string | null; count: number }>();
   for (const p of all) {
     const to = find(p.lat, p.lng)?.code ?? null;
     const change = mapCodeChange(p, to, replaceByHand);
     counts[change]++;
-    if (change !== "set" && change !== "moved" && change !== "cleared") continue;
+    if (change !== "set" && change !== "moved") continue;
     rows.push({ id: p.id, address: formatAddress(p), from: p.mapCode, to, change });
     const key = `${(p.mapCode ?? "").toUpperCase()}→${(to ?? "").toUpperCase()}`;
     const m = moves.get(key) ?? { from: p.mapCode, to, count: 0 };
@@ -153,10 +153,10 @@ export async function deleteMapCode(companyId: string, id: string) {
   });
 }
 
-/** What turning automatic map codes on would change: every placed property takes its outline's code, typed codes included. */
+/** What turning automatic map codes on would change: every property inside an outline takes that outline's code, typed codes included. */
 export const autoPreview = async (companyId: string) => planMapCodes(companyId, await listMapCodes(companyId), true);
 
-/** Turns automatic map codes on (applying the outlines to every placed property) or off (codes stay as they are). */
+/** Turns automatic map codes on (applying the outlines to every property inside one) or off (codes stay as they are). */
 export async function setMapCodesAuto(companyId: string, on: boolean) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`map-codes:${companyId}`}))`);
@@ -173,7 +173,8 @@ export async function setMapCodesAuto(companyId: string, on: boolean) {
 
 /**
  * Gives one property the code of the outline its pin is in (automatic map codes on, and its code not set by
- * hand). Called whenever its pin or its code may have changed. Returns the property's code afterwards.
+ * hand). Outside every outline it keeps the code it has. Called whenever its pin or its code may have changed.
+ * Returns the property's code afterwards.
  */
 export async function assignMapCode(companyId: string, propertyId: string, tx: Db = db) {
   const [p] = await tx.select({ lat: properties.lat, lng: properties.lng, mapCode: properties.mapCode, mapCodeManual: properties.mapCodeManual })
@@ -182,7 +183,7 @@ export async function assignMapCode(companyId: string, propertyId: string, tx: D
   if (!(await mapCodesAuto(companyId, tx))) return p.mapCode;
   const to = mapCodeFinder(await listMapCodes(companyId, tx))(p.lat, p.lng)?.code ?? null;
   const change = mapCodeChange(p, to);
-  if (change !== "set" && change !== "moved" && change !== "cleared") return p.mapCode;
+  if (change !== "set" && change !== "moved") return p.mapCode;
   await tx.update(properties).set({ mapCode: to, updatedAt: new Date() }).where(eq(properties.id, propertyId));
   return to;
 }

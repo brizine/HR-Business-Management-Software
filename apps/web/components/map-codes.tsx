@@ -20,7 +20,7 @@ import { ErrorBox } from "./ui";
 type State = { auto: boolean; tripCharges: boolean; codes: MapCodeShape[] };
 type NoPin = { id: string; address: string; mapCode: string | null; tried: boolean };
 type Props = { pins: MapPin[]; noPin: NoPin[] };
-type Change = "same" | "set" | "moved" | "cleared" | "by_hand" | "no_pin";
+type Change = "same" | "set" | "moved" | "outside" | "by_hand" | "no_pin";
 type Plan = { rows: { id: string; address: string; from: string | null; to: string | null; change: Change }[]; counts: Record<Change, number>; moves: { from: string | null; to: string | null; count: number }[] };
 type Check = { outline: MapOutline | null; trimmedBy: string[]; plan: Plan | null };
 /** `trip`: the trip charge as typed, in dollars (blank: none). */
@@ -36,7 +36,7 @@ const csvCell = (v: string | null) => `"${(v ?? "").replace(/"/g, '""')}"`;
 /** What a set of changes comes to, in sentences. */
 function PlanSummary({ plan, turningOn }: { plan: Plan; turningOn?: boolean }) {
   const c = plan.counts;
-  const changing = c.set + c.moved + c.cleared;
+  const changing = c.set + c.moved;
   const download = () => {
     const text = ["Address,Map Code now,Map Code after", ...plan.rows.map((r) => [r.address, r.from, r.to].map(csvCell).join(","))].join("\r\n");
     const a = document.createElement("a");
@@ -53,10 +53,10 @@ function PlanSummary({ plan, turningOn }: { plan: Plan; turningOn?: boolean }) {
           <ul style={{ margin: 0, paddingLeft: 20 }}>
             {c.moved > 0 && <li>{properties(c.moved)} {c.moved === 1 ? "moves" : "move"} to another code</li>}
             {c.set > 0 && <li>{properties(c.set)} with no code {c.set === 1 ? "gets" : "get"} one</li>}
-            {c.cleared > 0 && <li><strong>{properties(c.cleared)}</strong> {c.cleared === 1 ? "is" : "are"} outside every outline and would have <strong>no Map Code</strong></li>}
           </ul>
         </>
       )}
+      {c.outside > 0 && <p className="muted" style={{ margin: 0 }}>{properties(c.outside)} outside every outline {c.outside === 1 ? "is" : "are"} left as {c.outside === 1 ? "it is" : "they are"}: {c.outside === 1 ? "it keeps" : "they keep"} the code {c.outside === 1 ? "it has" : "they have"}.</p>}
       {c.by_hand > 0 && <p className="muted" style={{ margin: 0 }}>{properties(c.by_hand)} with a code set by hand {c.by_hand === 1 ? "keeps" : "keep"} it.</p>}
       {c.no_pin > 0 && <p className="muted" style={{ margin: 0 }}>{properties(c.no_pin)} {c.no_pin === 1 ? "has" : "have"} no pin on the map, so {c.no_pin === 1 ? "it keeps" : "they keep"} the code {c.no_pin === 1 ? "it has" : "they have"}{turningOn ? ". Find their pins (below the list of map codes) to place them" : ""}.</p>}
       {plan.moves.length > 0 && (
@@ -76,7 +76,7 @@ function PlanSummary({ plan, turningOn }: { plan: Plan; turningOn?: boolean }) {
           </ul>
         </details>
       )}
-      {plan.rows.length > 0 && <div><button type="button" className="btn" onClick={download} title="A spreadsheet of every property that changes, with its code now and after. Worth keeping when codes are being cleared.">Download the list</button></div>}
+      {plan.rows.length > 0 && <div><button type="button" className="btn" onClick={download} title="A spreadsheet of every property that changes, with its code now and after. Worth keeping before codes are replaced.">Download the list</button></div>}
     </div>
   );
 }
@@ -392,9 +392,9 @@ export function MapCodesEditor() {
             <div className="card stack" style={{ margin: 0 }}>
               <h2 style={{ margin: 0 }}>Automatic Map Codes <span className={`badge ${auto ? "ok" : ""}`}>{auto ? "On" : "Off"}</span></h2>
               {auto ? (
-                <p style={{ margin: 0 }}>A property&apos;s Map Code is the code of the outline its pin is in. A new property gets it as it&apos;s added; redrawing an outline moves the properties it changes (you see the list first). A code typed by hand is left alone.</p>
+                <p style={{ margin: 0 }}>A property inside an outline has that outline&apos;s code. A new property gets it as it&apos;s added; redrawing an outline moves the properties it changes (you see the list first). A code typed by hand is left alone, and a property outside every outline keeps the code it has.</p>
               ) : (
-                <p style={{ margin: 0 }}>Properties keep the Map Codes typed on them while you draw. When the outlines are ready, turn this on: every property with a pin takes the code of the outline it&apos;s in, replacing the typed code. You see the list of changes first.</p>
+                <p style={{ margin: 0 }}>Properties keep the Map Codes typed on them while you draw. When the outlines are ready, turn this on: every property inside an outline takes that outline&apos;s code, replacing the typed code. A property outside every outline keeps the code it has. You see the list of changes first.</p>
               )}
               {admin && (
                 <div className="row">
@@ -425,7 +425,7 @@ export function MapCodesEditor() {
               <h2 style={{ margin: 0 }}>Needs Attention</h2>
               <details>
                 <summary>{properties(placed.outside.length)} outside every outline</summary>
-                <p className="muted" style={{ margin: "6px 0", fontSize: 13 }}>{auto ? "They have no Map Code unless one is typed by hand." : "With automatic map codes on they'd have no Map Code."} Draw or stretch an outline over them, or leave them out on purpose.</p>
+                <p className="muted" style={{ margin: "6px 0", fontSize: 13 }}>{auto ? "They keep the code they have (or none, until one is typed)." : "With automatic map codes on they keep the code they have."} Draw or stretch an outline over them to give them its code, or leave them as they are.</p>
                 <ul className="plain-list mc-plan-list">
                   {placed.outside.slice(0, 300).map((q) => <li key={q.id}><Link href={`/properties/${q.id}`}>{q.address}</Link> <span className="muted">{q.mapCode ?? "no code"}{q.manual && q.mapCode ? " (by hand)" : ""}</span></li>)}
                   {placed.outside.length > 300 && <li className="muted">and {placed.outside.length - 300} more.</li>}
@@ -468,7 +468,7 @@ export function MapCodesEditor() {
       {asking?.kind === "on" && (
         <Dialog title="Turn On Automatic Map Codes?" action="Turn on and apply" busy={ask.busy} error={ask.error} onNo={() => setAsking(null)}
           onYes={() => ask.run(async () => { const r = await api<{ changed: number }>("/map-codes/auto", { body: { on: true } }); setAsking(null); reload(); setNote(`Automatic map codes are on. ${properties(r.changed)} changed Map Code.`); })}>
-          <p style={{ margin: 0 }}>Every property with a pin takes the code of the outline it&apos;s in. Codes typed on properties are replaced.</p>
+          <p style={{ margin: 0 }}>Every property inside an outline takes that outline&apos;s code, replacing a code typed on it. A property outside every outline is left as it is.</p>
           <PlanSummary plan={asking.plan} turningOn />
         </Dialog>
       )}
