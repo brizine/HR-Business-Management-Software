@@ -228,11 +228,18 @@ export function filterSql(r: CustomerFilter, cols: ListColumns, custom: { id: st
   return null;
 }
 
+/** The name as the list shows it (customerName), lower-cased, for sorting. */
+const PERSON = sql`nullif(trim(coalesce("customers"."first_name", '') || ' ' || coalesce("customers"."last_name", '')), '')`;
+const COMPANY = sql`nullif(trim(coalesce("customers"."company_name", '')), '')`;
+export const CUSTOMER_NAME_SORT = sql`lower(coalesce(case when "customers"."kind" <> 'residential' or ${PERSON} is null then ${COMPANY} end, ${PERSON}, ${COMPANY}, ''))`;
+
 /** What a sortable column sorts by. */
 export function sortSql(key: string, cols: ListColumns): SQL | null {
   switch (key) {
     case "number": return sql`"customers"."number"`;
-    case "name": return sql`lower(coalesce("customers"."company_name", "customers"."last_name", "customers"."first_name", ''))`;
+    // A to Z by the name the list shows: a person's "First Last" (their company name only when they have no name), a
+    // business's or HOA's company name. It used to go by last name, which next to "First Last" didn't look alphabetical.
+    case "name": return CUSTOMER_NAME_SORT;
     case "type": return sql`"customers"."kind"`;
     case "status": return sql`"customers"."status"`;
     case "openEstimates": return cols.openEstimates;
