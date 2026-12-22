@@ -115,22 +115,23 @@ describe("map codes", () => {
   it("turning automatic map codes on shows what changes first, then replaces the typed codes", async () => {
     expect((await call("GET", "/map-codes/auto/preview", "office")).status).toBe(403);
     const preview = (await call("GET", "/map-codes/auto/preview", "boss")).body;
-    expect(preview.counts).toMatchObject({ moved: 2, cleared: 1, no_pin: 1, same: 1, set: 0, by_hand: 0 });
+    // Two are inside an outline with another code. Two are outside every outline (one with a typed code, one with none): left as they are.
+    expect(preview.counts).toMatchObject({ moved: 2, outside: 2, no_pin: 1, same: 0, set: 0, by_hand: 0 });
     expect(preview.rows.map((r: any) => [r.address, r.from, r.to, r.change])).toEqual([
       ["10 West St, Norman, OK 73069", "OLD-A", "801", "moved"],
       ["20 East St, Norman, OK 73069", "OLD-A", "802", "moved"],
-      ["30 Far Rd, Norman, OK 73069", "OLD-B", null, "cleared"],
     ]);
-    expect(preview.moves).toEqual(expect.arrayContaining([{ from: "OLD-A", to: "801", count: 1 }, { from: "OLD-B", to: null, count: 1 }]));
+    expect(preview.moves).toEqual(expect.arrayContaining([{ from: "OLD-A", to: "801", count: 1 }, { from: "OLD-A", to: "802", count: 1 }]));
+    expect(preview.moves.some((m: any) => m.to === null)).toBe(false);
     // The preview changed nothing.
     expect((await property(ID.w1)).mapCode).toBe("OLD-A");
     expect((await call("POST", "/map-codes/auto", "office", { on: true })).status).toBe(403);
     const on = await call("POST", "/map-codes/auto", "boss", { on: true });
-    expect(on.body).toEqual({ auto: true, changed: 3 });
+    expect(on.body).toEqual({ auto: true, changed: 2 });
     expect(await property(ID.w1)).toMatchObject({ mapCode: "801", mapCodeManual: false });
     expect(await property(ID.e1)).toMatchObject({ mapCode: "802", mapCodeManual: false });
-    // Outside every outline: no code. No pin: it can't be placed, so it keeps what it had.
-    expect(await property(ID.far)).toMatchObject({ mapCode: null, mapCodeManual: false });
+    // Outside every outline: the typed code is left as it is. No pin: it can't be placed, so it keeps what it had.
+    expect(await property(ID.far)).toMatchObject({ mapCode: "OLD-B", mapCodeManual: false });
     expect(await property(ID.lost)).toMatchObject({ mapCode: "OLD-B", mapCodeManual: true });
     expect((await call("GET", "/map-codes", "office")).body.auto).toBe(true);
     // A company with no outlines can't turn it on.
@@ -148,9 +149,9 @@ describe("map codes", () => {
     expect(direct.status).toBe(200);
     expect(direct.body).toMatchObject({ lat: 35.21, lng: -97.47, mapCode: "802" });
     ID.e2 = direct.body.id;
-    // Moving the pin into another outline moves the code; out of all of them clears it.
+    // Moving the pin into another outline moves the code; out of all of them it keeps the code it had.
     expect((await call("PUT", `/properties/${ID.w2}/pin`, "office", { lat: 35.21, lng: -97.47 })).body).toEqual({ lat: 35.21, lng: -97.47, mapCode: "802" });
-    expect((await call("PUT", `/properties/${ID.w2}/pin`, "office", { lat: 35.5, lng: -97.47 })).body.mapCode).toBeNull();
+    expect((await call("PUT", `/properties/${ID.w2}/pin`, "office", { lat: 35.5, lng: -97.47 })).body.mapCode).toBe("802");
     expect((await call("PUT", `/properties/${ID.w2}/pin`, "office", { lat: 35.21, lng: -97.49 })).body.mapCode).toBe("801");
     // The property with no pin gets one by hand, and its code with it (once it's automatic again).
     expect((await call("PUT", `/properties/${ID.lost}/pin`, "office", { lat: 35.21, lng: -97.49 })).body.mapCode).toBe("OLD-B");
@@ -198,23 +199,31 @@ describe("map codes", () => {
     expect(await restreet("10 West St")).toMatchObject({ lat: 35.21, lng: -97.49, mapCode: "801" });
   });
 
-  it("deleting an outline shows what loses its code, then clears those; turning it off leaves codes alone", async () => {
+  it("deleting an outline takes no code away; turning it off leaves codes alone", async () => {
     const north = await call("POST", "/map-codes", "boss", { code: "803", outline: NORTH });
     expect(north.body.changed).toBe(1);
     expect((await property(ID.n1)).mapCode).toBe("803");
     const check = await call("POST", "/map-codes/check", "boss", { removeId: north.body.id });
     expect(check.body).toMatchObject({ outline: null, trimmedBy: [] });
-    expect(check.body.plan.rows.map((r: any) => [r.address, r.from, r.to, r.change])).toEqual([["50 North Ave, Norman, OK 73069", "803", null, "cleared"]]);
+    expect(check.body.plan.rows).toEqual([]);
+    expect(check.body.plan.counts.outside).toBeGreaterThanOrEqual(1);
     expect((await call("DELETE", `/map-codes/${north.body.id}`, "office")).status).toBe(403);
-    expect((await call("DELETE", `/map-codes/${north.body.id}`, "boss")).body).toEqual({ ok: true, changed: 1 });
-    expect((await property(ID.n1)).mapCode).toBeNull();
+    expect((await call("DELETE", `/map-codes/${north.body.id}`, "boss")).body).toEqual({ ok: true, changed: 0 });
+    expect((await property(ID.n1)).mapCode).toBe("803");
     expect((await call("DELETE", `/map-codes/${north.body.id}`, "boss")).status).toBe(404);
+    // An outline drawn later over properties that were outside: the one with an old typed code moves to the new
+    // code, and the one with none gets it.
+    const later = await call("POST", "/map-codes/check", "boss", { code: "FAR", outline: box(35.59, -97.21, 0.02, 0.02) });
+    expect(later.body.plan.rows.map((r: any) => [r.address, r.from, r.to, r.change])).toEqual([
+      ["30 Far Rd, Norman, OK 73069", "OLD-B", "FAR", "moved"],
+      ["32 Far Rd, Norman, OK 73069", null, "FAR", "set"],
+    ]);
     // Off: outlines can be redrawn without touching properties.
     expect((await call("POST", "/map-codes/auto", "boss", { on: false })).body).toEqual({ auto: false, changed: 0 });
     const again = await call("POST", "/map-codes", "boss", { code: "803", outline: NORTH });
     expect(again.body.changed).toBe(0);
     expect((await call("POST", "/map-codes/check", "boss", { code: "804", outline: box(35.3, -97.5) })).body.plan).toBeNull();
-    expect((await property(ID.n1)).mapCode).toBeNull();
+    expect((await property(ID.n1)).mapCode).toBe("803");
     expect((await call("POST", "/map-codes/auto", "boss", { on: true })).body).toMatchObject({ auto: true });
     expect((await property(ID.n1)).mapCode).toBe("803");
   });

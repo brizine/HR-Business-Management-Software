@@ -156,16 +156,17 @@ export function mapCodeFinder<T extends { code: string; outline: MapOutline }>(c
 }
 
 /** What automatic map codes would do to one property. */
-export type MapCodeChange = "same" | "set" | "moved" | "cleared" | "by_hand" | "no_pin";
+export type MapCodeChange = "same" | "set" | "moved" | "outside" | "by_hand" | "no_pin";
 /**
  * Where a property stands against the outlines. `replaceByHand` is for the moment automatic map codes are
  * turned on: codes typed before the outlines existed are replaced like any other. After that a code set by
- * hand is left alone. A property with no pin can't be placed, so it keeps what it has.
+ * hand is left alone. A property with no pin can't be placed, so it keeps what it has. So does one outside every
+ * outline ("outside"): automatic map codes give a code to a property inside an outline, and never take one away.
  */
 export function mapCodeChange(p: { lat: number | null; lng: number | null; mapCode: string | null; mapCodeManual: boolean }, target: string | null, replaceByHand = false): MapCodeChange {
   if (p.lat == null || p.lng == null) return "no_pin";
+  if (!target) return "outside";
   if (p.mapCodeManual && !replaceByHand) return "by_hand";
   if (sameMapCode(p.mapCode, target)) return "same";
-  if (!target) return "cleared";
   return p.mapCode ? "moved" : "set";
 }

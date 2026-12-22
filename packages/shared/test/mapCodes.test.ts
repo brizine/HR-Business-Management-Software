@@ -111,8 +111,11 @@ describe("map code outlines", () => {
     expect(mapCodeChange({ ...at, mapCode: "nw1", mapCodeManual: false }, "NW1")).toBe("same");
     expect(mapCodeChange({ ...at, mapCode: null, mapCodeManual: false }, "801")).toBe("set");
     expect(mapCodeChange({ ...at, mapCode: "805", mapCodeManual: false }, "801")).toBe("moved");
-    expect(mapCodeChange({ ...at, mapCode: "805", mapCodeManual: false }, null)).toBe("cleared");
-    expect(mapCodeChange({ ...at, mapCode: null, mapCodeManual: false }, null)).toBe("same");
+    // Outside every outline: left as it is, whatever it has and however it got it, also when first turned on.
+    expect(mapCodeChange({ ...at, mapCode: "805", mapCodeManual: false }, null)).toBe("outside");
+    expect(mapCodeChange({ ...at, mapCode: null, mapCodeManual: false }, null)).toBe("outside");
+    expect(mapCodeChange({ ...at, mapCode: "805", mapCodeManual: true }, null)).toBe("outside");
+    expect(mapCodeChange({ ...at, mapCode: "805", mapCodeManual: true }, null, true)).toBe("outside");
     // Set by hand: left alone, except when automatic map codes are first turned on.
     expect(mapCodeChange({ ...at, mapCode: "805", mapCodeManual: true }, "801")).toBe("by_hand");
     expect(mapCodeChange({ ...at, mapCode: "805", mapCodeManual: true }, "801", true)).toBe("moved");

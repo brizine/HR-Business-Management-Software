@@ -1171,7 +1171,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     access notes reach the crew's phone, the Map Code groups routes, and the sizes price services.
   - **Map Code:** typed by hand, or, once **automatic map codes** are on (see **Map Codes**), the code of the
     outline the property's pin is in. A code you type is kept and marked **(set by hand)**, with **Back to
-    automatic** beside it. **No MC** means the pin is outside every outline, or there's no pin yet.
+    automatic** beside it. **No MC** means it has no code: none was typed and the pin is outside every
+    outline, or there's no pin yet.
   - **Edit details** turns every field into a box to type in, the address, label, tags and tax rate included;
     **Save details** saves them all. Empty a box (the label, a gate code, a note) and saving clears it. A changed
     address gets a new map pin.
@@ -1359,14 +1360,18 @@ only **admins and owners** draw, turn automatic map codes on, or run the pin cat
   Work orders that already exist aren't changed.
 - **Automatic map codes** is **off** to start, so nothing on your properties changes while you draw: they keep
   the codes typed on them. When the outlines are ready, **Turn on…** shows exactly what will change (how many
-  properties move from which code to which, which would have **no code** because they're outside every outline,
-  and the full list, which you can **download**), and only then applies it. Turning it on **replaces the codes
-  typed on properties** with the outline's code. From then on:
+  properties move from which code to which, how many are outside every outline and so are left as they are,
+  and the full list, which you can **download**), and only then applies it. Turning it on **replaces the code
+  typed on a property that is inside an outline** with that outline's code. **A property outside every outline
+  keeps the code it has**: automatic map codes give a code to a property inside an outline and never take one
+  away. From then on:
   - **A new property** gets its code as it's added: Crewdesk looks its address up, sets its pin, and gives it
     the code of the outline the pin is in.
   - **Moving a property's pin** (Pin Location on its page), or changing its address to somewhere
     else, re-checks its code. Correcting an address's spelling leaves a hand-placed pin where it is.
-  - **Redrawing or deleting an outline** shows the properties whose code would change before it's saved.
+  - **Redrawing or deleting an outline** shows the properties whose code would change before it's saved. A
+    property left outside every outline (the outline shrank, was deleted, or its pin moved out) keeps the code
+    it had; draw an outline over it later and it takes that outline's code.
   - **A code typed by hand** is left alone and marked **(set by hand)**. **Back to automatic**, next to it on
     the property, hands it back to the outlines; so does emptying the field.
   - **Turn off** stops all of that; the codes on properties stay as they are.
@@ -1375,9 +1380,9 @@ only **admins and owners** draw, turn automatic map codes on, or run the pin cat
 - **Picking a code:** the Map Code filter on the waiting list and dispatch board lists the codes to tick (and **No
   Map Code**); on the Properties list and Chemical Tracking the codes are offered as you type.
 - **Needs attention** lists what the outlines can't place:
-  - **Outside every outline:** properties whose pin is in no outline. With automatic map codes on they show
-    **No MC** on their page and on the customer's list of properties, and adding one says so straight away.
-    Stretch an outline over them, type a code by hand, or leave them out on purpose.
+  - **Outside every outline:** properties whose pin is in no outline. They keep the code they have. One with no
+    code shows **No MC** on its page and on the customer's list of properties, and adding one says so straight
+    away. Stretch an outline over them, type a code by hand, or leave them as they are.
   - **No pin on the map:** a property with no pin can't be placed, so it keeps the code it has. **Find pins**
     looks every such address up (quick in the counties you work in, a few seconds each elsewhere; **Stop**
     pauses it). One that can't be found says **address not found**: open the property and set its pin under
