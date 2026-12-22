@@ -276,13 +276,13 @@ describe("documents", () => {
     const ticked = (await call("POST", `/docs/${ID.doc}/audience`, "mgr", { ids: [ID.bob, ID.cy] })).body;
     expect(ticked).toMatchObject({ total: 2, sending: 0, byMail: 2 });
 
-    // Letters for the two an email can't reach, in the list's order (A to Z by the name shown).
+    // Letters for the two an email can't reach, in the list's order (by last name).
     const letters = await call("POST", `/docs/${ID.doc}/print`, "mgr", { ...everyone, only: "notEmailed" });
     expect(letters.status).toBe(200);
     const pages = pdfText(letters.raw).split("\n").filter((p) => p.trim());
     expect(pages).toHaveLength(2);
-    expect(pages[0]).toContain("Bob Ray PO Box 12");
-    expect(pages[1]).toContain("Cy Noemail 7 Pine Rd");
+    expect(pages[0]).toContain("Cy Noemail 7 Pine Rd");
+    expect(pages[1]).toContain("Bob Ray PO Box 12");
     expect((await call("GET", `/docs/${ID.doc}/history`, "mgr")).body[0]).toMatchObject({ action: "printed", detail: { customers: 2 } });
     // Everyone on the list.
     const all = await PDFDocument.load((await call("POST", `/docs/${ID.doc}/print`, "mgr", everyone)).raw);
