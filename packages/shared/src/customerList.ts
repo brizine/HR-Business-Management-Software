@@ -9,7 +9,7 @@ import { CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, 
  * columns to show, picked and ordered by each person.
  */
 
-export type FilterKind = "text" | "enum" | "number" | "money" | "date" | "bool" | "tags" | "service" | "presence" | "automation" | "has";
+export type FilterKind = "text" | "enum" | "number" | "money" | "date" | "bool" | "tags" | "service" | "presence" | "automation" | "automationHere" | "has";
 export const FILTER_OPS = {
   text: [["contains", "Contains"], ["starts", "Starts with"], ["equals", "Is exactly"], ["blank", "Is blank"], ["notblank", "Isn't blank"]],
   enum: [["is", "Is"], ["isnot", "Is not"]],
@@ -23,6 +23,8 @@ export const FILTER_OPS = {
   /** Whether a detail is filled in at all, such as a cell phone number. */
   has: [["with", "With"], ["without", "Without"]],
   /** Where an automation's On / Off was turned off: on the customer's own tab, at a property they pay for, either; or nowhere. */
+  /** Properties: an automation turned off on the property's own Automations card, or not. */
+  automationHere: [["off", "Turned off here"], ["on", "Not turned off here"]],
   automation: [["customer", "For the customer"], ["either", "For the customer or one of their properties"], ["property", "For one of their properties"], ["none", "Not turned off (on for them and their properties)"]],
 } as const satisfies Record<FilterKind, readonly (readonly [string, string])[]>;
 
@@ -68,15 +70,18 @@ export const CUSTOMER_FILTER_FIELDS: readonly FilterField[] = [
   { key: "nextService", label: "Next service scheduled", group: "Service", kind: "presence" },
   { key: "service", label: "A service (completed, scheduled or invoiced)", group: "Service", kind: "service" },
 ];
-export const filterField = (key: string, custom: { id: string; name: string; type: string; options: string[] }[] = []): FilterField | undefined => {
+export type CustomFieldLike = { id: string; name: string; type: string; options: string[] };
+/** The field a rule is about, from a list of built-in fields plus the company's custom fields ("cf:<id>"). */
+export const fieldFor = (key: string, fields: readonly FilterField[], custom: CustomFieldLike[] = []): FilterField | undefined => {
   if (key.startsWith("cf:")) {
     const f = custom.find((c) => `cf:${c.id}` === key);
     if (!f) return undefined;
     const kind: FilterKind = f.type === "checkbox" ? "bool" : f.type === "date" ? "date" : f.type === "integer" || f.type === "decimal" ? "number" : f.type === "select" ? "enum" : "text";
     return { key, label: f.name, group: "Custom fields", kind, options: f.type === "select" ? f.options.map((o) => [o, o] as const) : undefined };
   }
-  return CUSTOMER_FILTER_FIELDS.find((f) => f.key === key);
+  return fields.find((f) => f.key === key);
 };
+export const filterField = (key: string, custom: CustomFieldLike[] = []): FilterField | undefined => fieldFor(key, CUSTOMER_FILTER_FIELDS, custom);
 
 const value = z.union([z.string().max(200), z.number(), z.array(z.string().max(200)).max(50)]).nullable().optional();
 /** One filter rule: field, comparison, value (and a second value for "between", or a service's dates). */
@@ -122,7 +127,7 @@ export function describeFilter(r: CustomerFilter, o: { field?: FilterField; tagN
   switch (f.kind) {
     case "text": return r.op === "blank" || r.op === "notblank" ? `${f.label} ${op}` : `${f.label} ${op} "${r.v ?? ""}"`;
     case "enum": return `${f.label} ${op} ${list(r.v)}`;
-    case "tags": return `Tags ${op} ${list(r.v, o.tagName)}`;
+    case "tags": return `${f.label} ${op} ${list(r.v, o.tagName)}`;
     case "number": return r.op === "between" ? `${f.label} between ${r.v} and ${r.v2}` : `${f.label} ${op} ${r.v}`;
     case "money": return r.op === "between" ? `${f.label} between ${money(r.v)} and ${money(r.v2)}` : `${f.label} ${op} ${money(r.v)}`;
     case "date":
@@ -131,6 +136,11 @@ export function describeFilter(r: CustomerFilter, o: { field?: FilterField; tagN
     case "bool": return `${f.label}: ${r.op === "yes" ? "yes" : "no"}`;
     case "presence": return r.op === "yes" ? "Has a service scheduled" : "Nothing scheduled";
     case "has": return `${r.op === "with" ? "With" : "Without"} ${f.label.toLowerCase()}`;
+    case "automationHere": {
+      const id = automationPick(r.v);
+      const what = id ? `"${o.automationName?.(id) ?? "An automation"}"` : "Any automation";
+      return r.op === "off" ? `${what} turned off here` : `${what} not turned off here`;
+    }
     case "automation": {
       // One automation, or (nothing picked) any of them.
       const id = automationPick(r.v);
@@ -156,7 +166,7 @@ export function filterReady(r: CustomerFilter, f: FilterField | undefined): bool
     case "enum": case "tags": return has(r.v);
     case "number": case "money": return has(r.v) && !Number.isNaN(Number(r.v)) && (r.op !== "between" || (has(r.v2) && !Number.isNaN(Number(r.v2))));
     case "date": return r.op === "never" || (has(r.v) && (r.op !== "between" || has(r.v2)));
-    case "bool": case "presence": case "service": case "automation": case "has": return true;
+    case "bool": case "presence": case "service": case "automation": case "automationHere": case "has": return true;
   }
 }
 

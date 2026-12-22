@@ -40,13 +40,13 @@ export function listColumns(today: string, yearStart: string) {
 }
 export type ListColumns = ReturnType<typeof listColumns>;
 
-const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : v == null || v === "" ? [] : [String(v)]).slice(0, 50);
+export const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : v == null || v === "" ? [] : [String(v)]).slice(0, 50);
 const num = (v: unknown) => Number(v);
 const cents = (v: unknown) => Math.round(Number(v) * 100);
 const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const like = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
 
-function textOp(x: SQL, op: string, v: unknown): SQL | null {
+export function textOp(x: SQL, op: string, v: unknown): SQL | null {
   const s = String(v ?? "").trim();
   if (op === "blank") return sql`coalesce(${x}, '') = ''`;
   if (op === "notblank") return sql`coalesce(${x}, '') <> ''`;
@@ -56,7 +56,7 @@ function textOp(x: SQL, op: string, v: unknown): SQL | null {
   if (op === "equals") return sql`lower(${x}) = lower(${s})`;
   return null;
 }
-function numOp(x: SQL, op: string, v: unknown, v2: unknown, conv: (v: unknown) => number = num): SQL | null {
+export function numOp(x: SQL, op: string, v: unknown, v2: unknown, conv: (v: unknown) => number = num): SQL | null {
   const a = conv(v), b = conv(v2);
   if (!Number.isFinite(a)) return null;
   if (op === "gt") return sql`${x} > ${a}`;
@@ -65,7 +65,7 @@ function numOp(x: SQL, op: string, v: unknown, v2: unknown, conv: (v: unknown) =
   if (op === "between" && Number.isFinite(b)) return sql`${x} between ${Math.min(a, b)} and ${Math.max(a, b)}`;
   return null;
 }
-function dateOp(x: SQL, op: string, v: unknown, v2: unknown): SQL | null {
+export function dateOp(x: SQL, op: string, v: unknown, v2: unknown): SQL | null {
   if (op === "never") return sql`${x} is null`;
   if (!isDay(v)) return null;
   if (op === "after") return sql`${x} >= ${v}::date`;
@@ -73,8 +73,8 @@ function dateOp(x: SQL, op: string, v: unknown, v2: unknown): SQL | null {
   if (op === "between" && isDay(v2)) return sql`${x} between ${v < v2 ? v : v2}::date and ${v < v2 ? v2 : v}::date`;
   return null;
 }
-const inList = (x: SQL, vals: string[]) => sql`${x} in (${sql.join(vals.map((v) => sql`${v}`), sql`, `)})`;
-const uuidArray = (ids: string[]) => sql`array[${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)}]`;
+export const inList = (x: SQL, vals: string[]) => sql`${x} in (${sql.join(vals.map((v) => sql`${v}`), sql`, `)})`;
+export const uuidArray = (ids: string[]) => sql`array[${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)}]`;
 
 /** One filter rule as SQL (null when it doesn't make sense, so it's skipped). */
 export function filterSql(r: CustomerFilter, cols: ListColumns, custom: { id: string; name: string; type: string; options: string[] }[]): SQL | null {

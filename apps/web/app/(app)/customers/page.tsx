@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Icon } from "@/components/icons";
+import { Pager } from "@/components/pager";
 import { useCustomFields } from "@/components/custom-fields";
 import {
   BUILT_IN_VIEWS, Cell, ColumnPicker, CrmTabs, FilterChips, FilterEditor, Popover, allColumns, automationNamer, cellText, readLocal, useAutomationNames, writeLocal, type Col, type ListView,
@@ -177,8 +178,6 @@ function Customers() {
   // The top bar's + New → Customer or Lead.
   useNewForm((kind) => setAdding(kind === "lead" ? "lead" : "active"), ["lead"]);
   const total = list.data?.total ?? 0;
-  const from = total ? (page - 1) * size + 1 : 0;
-  const to = Math.min(page * size, total);
   const sortBy = (k: string) => setView({ sort: k === "name" && sort !== "name" ? null : k, dir: sort === k && dir === "asc" ? "desc" : null }, true);
   const editing = open?.startsWith("filter:") ? Number(open.slice(7)) : null;
   const shownRows = printOnly ? rows.filter((r) => printOnly.includes(r.id)) : rows;
@@ -254,6 +253,9 @@ function Customers() {
         </div>
         <FilterChips filters={filters} custom={custom} tags={tags} services={services} onEdit={(i) => setOpen(`filter:${i}`)}
           onRemove={(i) => setFilters(filters.filter((_, j) => j !== i))} onClear={() => setFilters([])} />
+        <div className="cl-total" role="status" aria-live="polite">
+          {list.data ? <><b>{total.toLocaleString()}</b> {total === 1 ? "result" : "results"}{filters.length || params.get("q") ? " for these filters" : ""}{total > size ? ` · page ${page.toLocaleString()} of ${Math.ceil(total / size).toLocaleString()}` : ""}</> : "Counting…"}
+        </div>
         {editing !== null && filters[editing] && (
           <div className="cl-pop cl-pop-inline cl-pop-wide">
             <FilterEditor key={editing} initial={filters[editing]} custom={custom} tags={tags} services={services} onCancel={() => setOpen(null)}
@@ -332,16 +334,8 @@ function Customers() {
             ))}</tbody>
           </table>
         ) : list.loading ? <Empty>Loading…</Empty> : <Empty>{filters.length || params.get("q") ? "No customers match. Change or clear the filters." : status === "lead" ? "No leads." : "No customers yet. Add one with New."}</Empty>}
-        {total > 0 && (
-          <div className="cl-pager no-print">
-            <span className="muted">{from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()}</span>
-            <div className="row" style={{ gap: 6 }}>
-              <label className="row" style={{ gap: 6 }}>Rows<select value={size} onChange={(e) => setView({ size: e.target.value === "50" ? null : e.target.value })} aria-label="Rows per page">{SIZES.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
-              <button type="button" className="btn" disabled={page <= 1} onClick={() => setView({ page: page - 1 > 1 ? String(page - 1) : null }, true)}>‹ Previous</button>
-              <button type="button" className="btn" disabled={to >= total} onClick={() => setView({ page: String(page + 1) }, true)}>Next ›</button>
-            </div>
-          </div>
-        )}
+        <Pager total={total} page={page} size={size} sizes={SIZES} what="customers"
+          onPage={(n) => setView({ page: n > 1 ? String(n) : null }, true)} onSize={(n) => setView({ size: n === 50 ? null : String(n) })} />
       </div>
     </>
   );

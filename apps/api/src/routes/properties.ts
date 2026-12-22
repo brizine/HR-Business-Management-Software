@@ -19,10 +19,13 @@ import { billingSettings } from "../lib/invoices";
 import { cardOnFileCheck } from "../lib/paymentMethods";
 import { assignCustomer, checkTags, customerInCompany, leadIfBillToIsLead, propertyInCompany, recordTagChanges, type Tx } from "../lib/crm";
 import { idList } from "./customers";
+import { propertyFilterSql } from "../lib/propertyFilters";
+import { parsePropertyFilters } from "@crewdesk/shared";
+import { customFields } from "../db/schema";
 
 const AREA = "customers" as const;
 
-export type PropertyListQuery = { q?: string; status?: string; mapCode?: string; tags?: string; anyTags?: string; notTags?: string; customerTags?: string; automationOff?: string; automationOn?: string; truck?: string; cell?: string };
+export type PropertyListQuery = { q?: string; status?: string; mapCode?: string; tags?: string; anyTags?: string; notTags?: string; customerTags?: string; automationOff?: string; automationOn?: string; truck?: string; cell?: string; filters?: string };
 type ListQuery = PropertyListQuery & { limit?: string; offset?: string };
 
 // The bill-to now, joined in for the search and the bill-to's tags.
@@ -30,8 +33,16 @@ const billTo = aliasedTable(customers, "bill_to");
 const billToJoin = and(eq(propertyAssignments.propertyId, properties.id), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate));
 
 /** The Properties list's search and filters as SQL (for a query that joins the bill-to in, as the list does). */
-export function propertyListWhere(companyId: string, query: PropertyListQuery): SQL[] {
+export async function propertyListWhere(companyId: string, query: PropertyListQuery): Promise<SQL[]> {
   const where: SQL[] = [eq(properties.companyId, companyId)];
+  // Filter rules (the list's "+ Filter"), all of which must match. Custom-field rules need the field's type.
+  const rules = parsePropertyFilters(query.filters);
+  if (rules.length) {
+    const custom = rules.some((r) => r.f.startsWith("cf:"))
+      ? await db.select({ id: customFields.id, name: customFields.name, type: customFields.type, options: customFields.options }).from(customFields).where(and(eq(customFields.companyId, companyId), eq(customFields.appliesTo, "property")))
+      : [];
+    for (const r of rules) { const m = propertyFilterSql(r, companyId, custom); if (m) where.push(m); }
+  }
   const status = query.status ?? "active";
   if (status === "active" || status === "lead" || status === "cancelled") where.push(eq(properties.status, status));
   const q = (query.q ?? "").trim().slice(0, 100);
@@ -71,7 +82,7 @@ export function propertyListWhere(companyId: string, query: PropertyListQuery): 
 export async function propertyIdsMatching(companyId: string, query: PropertyListQuery, max: number): Promise<string[]> {
   const rows = await db.select({ id: properties.id }).from(properties)
     .leftJoin(propertyAssignments, billToJoin).leftJoin(billTo, eq(billTo.id, propertyAssignments.customerId))
-    .where(and(...propertyListWhere(companyId, query))).orderBy(asc(properties.street)).limit(max + 1);
+    .where(and(...(await propertyListWhere(companyId, query)))).orderBy(asc(properties.street)).limit(max + 1);
   return [...new Set(rows.map((r) => r.id))];
 }
 
@@ -108,7 +119,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.get<{ Querystring: ListQuery }>("/", async (req) => {
     const { companyId } = req.user;
-    const where = propertyListWhere(companyId, req.query);
+    const where = await propertyListWhere(companyId, req.query);
 
     const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
     const offset = Math.max(Number(req.query.offset) || 0, 0);
@@ -127,8 +138,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = await base.orderBy(asc(properties.street)).limit(limit).offset(offset);
     const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(properties)
       .leftJoin(propertyAssignments, billToJoin).leftJoin(billTo, eq(billTo.id, propertyAssignments.customerId)).where(and(...where));
+    // Counts by status for the tabs: the same search and filters, every status.
+    const byStatus = await db.select({ status: properties.status, n: sql<number>`count(*)::int` }).from(properties)
+      .leftJoin(propertyAssignments, billToJoin).leftJoin(billTo, eq(billTo.id, propertyAssignments.customerId))
+      .where(and(...(await propertyListWhere(companyId, { ...req.query, status: "all" })))).groupBy(properties.status);
+    const count = (st: string) => byStatus.find((c) => c.status === st)?.n ?? 0;
     return {
       total,
+      counts: { active: count("active"), lead: count("lead"), cancelled: count("cancelled"), all: count("active") + count("lead") + count("cancelled") },
       rows: rows.map(({ billToId, billToKind, billToFirst, billToLast, billToCompany, ...r }) => ({
         ...r,
         billTo: billToId ? { id: billToId, name: customerName({ kind: billToKind, firstName: billToFirst, lastName: billToLast, companyName: billToCompany }) } : null,
