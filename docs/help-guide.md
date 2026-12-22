@@ -1549,6 +1549,9 @@ billing; admins change prices).
     cancelled package, and the customer and property stay active. **Edit package** opens a box with three tabs:
     **Services**, **Notes for the tech** and **Settings** (see *Edit package* just below).
   - **Edit package.** On the package's card (a property's page, or the customer's page).
+    Each tab has its own **Save**. What you change on one tab stays there while you look at another: a tab with
+    changes that aren't saved yet shows a **●** on its name, so go back to it and save. Closing the box without
+    saving drops them.
     - **Services:** a tick box for each of the package's services at this property, with its dates, where it
       stands (its WO number: on the waiting list, scheduled, done…) and its price; the season's total at the bottom
       follows the tick boxes. **Untick a service to skip it at this property**, then **Save**:

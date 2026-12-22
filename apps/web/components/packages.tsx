@@ -966,6 +966,13 @@ function EditPackage({ e, today, onClose, onChanged }: { e: Enrollment; today: s
   const [tab, setTab] = useState<EditTab>("services");
   // What the last save of the Services tab changed (kept here: the tab starts again from the saved package).
   const [said, setSaid] = useState<string | null>(null);
+  // Which tabs hold changes that haven't been saved. Every tab stays in memory while the pop-up is open, so
+  // what was typed on one is still there after a look at another; closing the pop-up is what drops it.
+  const [unsaved, setUnsaved] = useState<Record<EditTab, boolean>>({ services: false, notes: false, settings: false });
+  const mark = useMemo(() => {
+    const one = (k: EditTab) => (on: boolean) => setUnsaved((u) => (u[k] === on ? u : { ...u, [k]: on }));
+    return { services: one("services"), notes: one("notes"), settings: one("settings") };
+  }, []);
   const notes = useApi<PackageNotes>(`/packages/enrollments/${e.id}/tech-notes`);
   const count = notes.data?.notes.length ?? e.techNotes ?? 0;
   useEffect(() => {
@@ -989,11 +996,16 @@ function EditPackage({ e, today, onClose, onChanged }: { e: Enrollment; today: s
           <button type="button" className="btn" aria-label="Close" onClick={onClose}>×</button>
         </div>
         <div className="tabs" role="tablist" aria-label="Edit package">
-          {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>)}
+          {tabs.map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} title={unsaved[k] ? "Has changes that aren't saved yet" : undefined}>
+              {l}{unsaved[k] && <span className="tab-unsaved" aria-label="not saved yet"> ●</span>}
+            </button>
+          ))}
         </div>
-        {tab === "services" && <PackageServices key={roundsKey} e={e} today={today} said={said} onSaid={setSaid} onChanged={onChanged} />}
-        {tab === "notes" && <PackageTechNotes e={e} info={notes} onChanged={() => onChanged()} />}
-        {tab === "settings" && <PackageSettings e={e} today={today} onChanged={onChanged} />}
+        {/* All three stay mounted (the others hidden), so switching tabs doesn't lose what was typed. */}
+        <div role="tabpanel" data-edit-tab="services" style={{ display: tab === "services" ? undefined : "none" }}><PackageServices key={roundsKey} e={e} today={today} said={said} onSaid={setSaid} onChanged={onChanged} onUnsaved={mark.services} /></div>
+        <div role="tabpanel" data-edit-tab="notes" style={{ display: tab === "notes" ? undefined : "none" }}><PackageTechNotes e={e} info={notes} onChanged={() => onChanged()} onUnsaved={mark.notes} /></div>
+        <div role="tabpanel" data-edit-tab="settings" style={{ display: tab === "settings" ? undefined : "none" }}><PackageSettings e={e} today={today} onChanged={onChanged} onUnsaved={mark.settings} /></div>
       </div>
     </div>
   );
@@ -1017,7 +1029,7 @@ function roundsChangedText(c: RoundsChanged, running: boolean) {
  * Done, started or invoiced ones can't be skipped. One with a date asks first. Skipping is for this season and the
  * renewals (until it's ticked again), or this season only.
  */
-function PackageServices({ e, today, said, onSaid, onChanged }: { e: Enrollment; today: string; said: string | null; onSaid: (text: string | null) => void; onChanged: (msg?: string) => void }) {
+function PackageServices({ e, today, said, onSaid, onChanged, onUnsaved }: { e: Enrollment; today: string; said: string | null; onSaid: (text: string | null) => void; onChanged: (msg?: string) => void; onUnsaved?: (on: boolean) => void }) {
   const running = e.status === "active" || e.status === "paused";
   const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(e.rounds.map((r) => [r.roundId, r.included])));
   const [dated, setDated] = useState<Record<string, "remove" | "keep">>({});
@@ -1028,6 +1040,8 @@ function PackageServices({ e, today, said, onSaid, onChanged }: { e: Enrollment;
   const scheduled = (r: RoundOnProperty) => r.included && r.visit?.status === "open" && !!r.visit.date;
   const unpriced = (r: RoundOnProperty) => !r.included && r.unitPriceCents == null;
   const changes = e.rounds.filter((r) => isOn(r) !== r.included);
+  const anyChanges = changes.length > 0;
+  useEffect(() => { onUnsaved?.(anyChanges); return () => onUnsaved?.(false); }, [anyChanges, onUnsaved]);
   const unticking = changes.filter((r) => !isOn(r));
   const asks = unticking.filter(scheduled);
   const unanswered = asks.filter((r) => !dated[r.roundId]);
@@ -1134,8 +1148,10 @@ const blankNote = (): NoteDraft => ({ body: "", scope: "package", roundIds: [], 
  * Edit package → Notes for the tech: the package's own notes at this property. Each is for every service (Master)
  * or only some of them, ongoing or between dates. They pop up for the tech on Arrived, on the work orders they're for.
  */
-function PackageTechNotes({ e, info, onChanged }: { e: Enrollment; info: ReturnType<typeof useApi<PackageNotes>>; onChanged: () => void }) {
+function PackageTechNotes({ e, info, onChanged, onUnsaved }: { e: Enrollment; info: ReturnType<typeof useApi<PackageNotes>>; onChanged: () => void; onUnsaved?: (on: boolean) => void }) {
   const [draft, setDraft] = useState<NoteDraft | null>(null);
+  const drafting = !!draft;
+  useEffect(() => { onUnsaved?.(drafting); return () => onUnsaved?.(false); }, [drafting, onUnsaved]);
   const act = useAction();
   const d = info.data;
   const url = `/packages/enrollments/${e.id}/tech-notes`;
@@ -1227,7 +1243,7 @@ function PackageTechNotes({ e, info, onChanged }: { e: Enrollment; info: ReturnT
 }
 
 /** Edit package → Settings: crew, what happens when the season ends, notes for the office, prices and level billing. */
-function PackageSettings({ e, today, onChanged }: { e: Enrollment; today: string; onChanged: (msg?: string) => void }) {
+function PackageSettings({ e, today, onChanged, onUnsaved }: { e: Enrollment; today: string; onChanged: (msg?: string) => void; onUnsaved?: (on: boolean) => void }) {
   const [renewal, setRenewal] = useState<PackageRenewal>(e.renewal);
   const [crewId, setCrewId] = useState(e.crew?.id ?? "");
   const [notes, setNotes] = useState(e.notes ?? "");
@@ -1236,6 +1252,7 @@ function PackageSettings({ e, today, onChanged }: { e: Enrollment; today: string
   const save = useAction();
   const running = e.status === "active" || e.status === "paused";
   const changed = renewal !== e.renewal || crewId !== (e.crew?.id ?? "") || notes !== (e.notes ?? "");
+  useEffect(() => { onUnsaved?.(changed); return () => onUnsaved?.(false); }, [changed, onUnsaved]);
   const yard = e.yard === "front" || e.yard === "back" ? YARD_LABELS[e.yard] : e.yard === "mixed" ? "Some rounds on part of the yard" : YARD_LABELS.whole;
   return (
     <div className="stack" data-package-settings>
