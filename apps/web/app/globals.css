@@ -1854,6 +1854,8 @@ label.check.switch input:focus-visible { outline: 2px solid var(--primary); outl
 .pkg-card-actions { flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .pkg-card .package-fold > summary { color: var(--text); }
 .edit-package .tabs { border-bottom: 1px solid var(--border); width: 100%; }
+/* A tab with changes that haven't been saved yet. */
+.edit-package .tabs .tab-unsaved { color: var(--warn, #b45309); font-size: 0.8em; }
 .pkg-svcs { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .pkg-svc { padding: 10px 14px; background: var(--surface); }
 .pkg-svc + .pkg-svc { border-top: 1px solid var(--border); }
