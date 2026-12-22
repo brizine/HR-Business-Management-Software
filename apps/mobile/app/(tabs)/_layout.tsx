@@ -104,6 +104,10 @@ export default function TabsLayout() {
       {/* Everyone clocks in and out, so the Time Clock has its own tab (and the app opens on it when you're clocked out). */}
       <Tabs.Screen name="clock" options={{ title: "Clock", tabBarIcon: icon("⏱️") }} />
       <Tabs.Screen name="customers" options={{ title: "Customers", tabBarIcon: icon("🏠") }} />
+      {/* Measuring a lawn, for Customers & billing managers: on the tablet rail (phones have it on More). */}
+      {/* Measure opens the map where you are straight away (Search on it finds an address or a customer). */}
+      <Tabs.Screen name="measure" options={{ title: "Measure", tabBarIcon: icon("📐"), href: office && rail ? undefined : null }}
+        listeners={{ tabPress: (e) => { e.preventDefault(); router.push("/measure/here" as never); } }} />
       {/* Office: Crewdesk's website in the browser (it does everything on a tablet), for Customers & billing managers.
           On the tablet rail only; phones have it on More, so the bottom bar keeps room. */}
       <Tabs.Screen name="office" options={{ title: "Office", tabBarIcon: icon("🖥️"), href: office && rail ? undefined : null }}

@@ -3,20 +3,20 @@
     "name": "ProSpray",
     "slug": "crewdesk",
     "scheme": "crewdesk",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "runtimeVersion": {
       "policy": "appVersion"
     },
     "updates": {
       "url": "https://u.expo.dev/6af1de0c-3800-4a5a-bc73-83425b579167"
     },
-    "orientation": "portrait",
+    "orientation": "default",
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "net.prospray.crewdesk",
-      "supportsTablet": false,
+      "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "ProSpray records your location when you clock in and out, and every few minutes while you are clocked in with the app open, to verify job-site attendance. It is not recorded when you are off the clock.",
+        "NSLocationWhenInUseUsageDescription": "ProSpray records your location when you clock in and out, and every few minutes while you are clocked in with the app open, to verify job-site attendance, and saves where each work order photo was taken while you are clocked in. It is not recorded when you are off the clock.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -40,7 +40,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "ProSpray records your location when you clock in and out, and every few minutes while you are clocked in with the app open, to verify job-site attendance. It is not recorded when you are off the clock."
+          "locationWhenInUsePermission": "ProSpray records your location when you clock in and out, and every few minutes while you are clocked in with the app open, to verify job-site attendance, and saves where each work order photo was taken while you are clocked in. It is not recorded when you are off the clock."
         }
       ],
       [
@@ -53,15 +53,15 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "ProSpray uses the camera to scan QR labels on vehicles and equipment, and to photograph documents, fuel receipts and your profile photo.",
+          "cameraPermission": "ProSpray uses the camera to photograph your work on a work order, to scan QR labels on vehicles and equipment, and to photograph documents, fuel receipts and your profile photo.",
           "recordAudioAndroid": false
         }
       ],
       [
         "expo-image-picker",
         {
-          "cameraPermission": "ProSpray uses the camera to scan QR labels on vehicles and equipment, and to photograph documents, fuel receipts and your profile photo.",
-          "photosPermission": "ProSpray lets you choose a photo to upload, such as a document, a fuel receipt or your profile photo.",
+          "cameraPermission": "ProSpray uses the camera to photograph your work on a work order, to scan QR labels on vehicles and equipment, and to photograph documents, fuel receipts and your profile photo.",
+          "photosPermission": "ProSpray lets you choose a photo to upload, such as a photo of your work, a document, a fuel receipt or your profile photo.",
           "microphonePermission": false
         }
       ],
@@ -73,7 +73,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#ffffff"
         }
-      ]
+      ],
+      "./plugins/withStripeCocoaPods"
     ],
     "extra": {
       "eas": {

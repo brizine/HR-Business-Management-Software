@@ -1,11 +1,12 @@
 {
   "about": "The parts of the phone app that only a store build can change, as of this version. Written by scripts/app-native.mjs; don't edit by hand.",
-  "version": "1.1.0",
-  "settings": "12e2758d0f0ddca9",
+  "version": "1.2.0",
+  "settings": "80a440646471a152",
   "packages": {
     "@expo/dom-webview": "58.0.2",
     "@expo/log-box": "58.0.15",
     "@react-native-masked-view/masked-view": "0.3.2",
+    "@stripe/stripe-react-native": "0.81.0",
     "expo": "58.0.25",
     "expo-application": "58.1.2",
     "expo-asset": "58.0.21",
@@ -37,6 +38,7 @@
     "expo-updates": "58.0.22",
     "expo-updates-interface": "58.0.1",
     "react-native": "0.88.1",
+    "react-native-maps": "1.29.11",
     "react-native-safe-area-context": "5.11.1",
     "react-native-screens": "4.30.1"
   }

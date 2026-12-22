@@ -5970,6 +5970,11 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   to open it; **▾ Close** folds it again. Everyone riding a truck that day (its people on the Trucks & Crews page, or
   the day's people when the truck was changed for the day) also sees every stop on that truck, even ones they're not
   on, and can work them. The top of the list says which truck you ride today, its vehicle and who's with you.
+- **Map** (version 1.2.0 on): today's stops in route order, each marked with its stop number (the open stop blue,
+  done ones grey, the rest red), with where you are. On a phone tap **Map of today's stops** to show it; on a tablet
+  it's above the stop list. Tap a number to open that stop. **⤢ Expand** at the map's corner opens it full screen;
+  **⤡ Close** puts it back. iPhones and iPads use Apple Maps; Android shows the map once the company's Google Maps key is in
+  the app (until then, each address still opens directions).
 - **Weather** (top bar, on every tab, as on the website): the hour's weather and temperature at the business
   address, with a red dot when the National Weather Service has a warning out. Tap it for the forecast: warnings, now
   (wind, chance of rain, humidity), the next 12 hours, the days ahead (tap a day for the Weather Service's words), and
@@ -5999,9 +6004,9 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
     goes back to the vehicle), fuel, meter reading and issue report there too.
   - **Text Messages** and **Emails**: the conversations, and the open one beside them.
 
-  Held upright, or on a phone, each opens on its own screen as before. Android tablets get this now, standing upright. iPads show the app in an iPhone-sized
-  window, and turning either sideways stays off, until the next App Store and Google Play version (1.2.0) turns on
-  tablets and rotation.
+  Held upright, or on a phone, each opens on its own screen as before. From version 1.2.0 (App Store and Google
+  Play) the app fills an iPad's screen and turns with the device, phones and tablets alike; on 1.1.0, iPads show an
+  iPhone-sized window and the app stays upright.
 - **Truck tablets:** nothing to set up. Any tablet with the Crewdesk app (an iPad or an Android tablet) works as a
   truck's tablet. Whoever runs the truck (the crew leader when a crew rides together) signs in on it the usual way
   (email, password and, if their role uses it, the two-factor code) and clocks in. **Today** shows their stops and
@@ -6030,7 +6035,10 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   property's card is picked to start), and confirm. It goes on the ticked invoices, oldest first; anything over
   stays on their account for the next invoices, as on the website's Add Payment. **Text pay link** texts the
   customer the link to pay an invoice online, the same text as the invoice's Send. Each payment is recorded as
-  "Taken in the app" by whoever took it. Typing in a new card comes with app version 1.2.0.
+  "Taken in the app" by whoever took it. **New card** (Stripe set up; app version 1.2.0 on): type the card into
+  Stripe's card box (number, expiry, CVC, ZIP; the number goes to Stripe, never to Crewdesk) and charge it. **Keep
+  this card on file for this property** is ticked to start; untick it for a one-time charge. If the bank wants to
+  check the card, its own screen shows first.
 - **+ New Lead** (Manager in **Customers in the app**, and anyone who manages Customers & billing): on the
   **Customers** tab, under Search. Type their name, a cell phone or an email, and the service address (city, state,
   ZIP; how they heard about us; a note for the office). Tick **They said yes to texts about their service** only if
@@ -6047,7 +6055,71 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   not measured, and a size already on the property is never written over. A line the price list can't price stops it
   saving (it would go out at $0.00): finish that one on the website. **Send it** by text, email or both (only the
   ways that work for this customer are offered, with why not), or **Don't send yet** to save it as a draft for the
-  office. Nothing is saved when the way picked can't send. Measuring the lawn on the map comes with app version 1.2.0.
+  office. Nothing is saved when the way picked can't send. With app version 1.2.0 a property with no size also offers
+  **Measure it on the map** (below).
+- **Measure the lawn** (Manager in **Customers in the app**; app version 1.2.0 on iPhone and iPad, and on Android
+  once a Google map key is in place): on a property, under the address, or **Measure it on the map** in New estimate.
+  Also the **Measure** tab (📐 on a tablet's side menu; **More → 📐 Measure a lawn** on a phone), which opens the
+  map straight away where you are (allow location for Crewdesk; without it the map starts in Norman).
+  - **The screen:** the aerial photo fills the screen, with the **same crosshair as the website's Measure page** (red
+    lines, a green box and a green dot) in the middle. Across the top, a see-through bar with **‹ Back**, the
+    **search field** in the middle, and the **Total lawn** in square feet as you measure (cut-outs taken off), with the
+    front, back and cut-outs under it (on a phone, the totals are on a second line). Down the right side, a
+    see-through bar of tools; some do their job at once, others open a small menu beside the bar (tap anywhere else
+    on the map to close it).
+  - **Search** (the field in the middle of the top bar): type an address (Oklahoma's 911 addresses first, as on the
+    website, nearest the shop) or a customer's name; with nothing typed it lists today's stops. Pick one to move the
+    map there, or press Search on the keyboard to look up what's typed (a Google Maps link or "latitude, longitude"
+    work too). The field then shows the address (and the customer's name). Picking a customer's property opens its
+    drawing on file, if it has one. If something is drawn already, it asks first: what's drawn belongs to the old spot
+    and is cleared.
+  - **Photos:** the same aerial photos as the website's Measure page: the newest **Oklahoma leaf-off** photo first
+    (the default; trees bare, 6-inch), the company's own photo sources, the **USDA NAIP** summer photo, and **Apple
+    satellite** (works anywhere, any zoom). **Find more photo dates here (Esri)** lists Esri's older photos of the
+    spot, with when each was taken and **Winter** on the leaf-off ones. What's traced stays put when you switch. The
+    photo's credit shows on the map. A chosen photo comes in piece by piece; Apple's own photo doesn't show under it,
+    so a piece still on its way shows as an empty square (not a summer photo with leaves) until it arrives.
+  - **The house pin:** a red pin marks the property being measured. Opening a customer's property puts it on the
+    property's saved location (the website's Property Info → Pin Location); picking an address from the search puts
+    it on that address. Saving to the Measure list keeps the pin with the measurement. If it's in the wrong spot, fix
+    the property's Pin Location on the website.
+  - **Front, Back, Other, Cut-out:** what you're tracing (the one with the blue ring). Front is blue, back purple,
+    other lawn green and cut-outs red, as on the website.
+  - **Tracing:** move the map until the crosshair sits on a corner and tap **＋ Drop point** (or tap the corner on
+    the map). The corner goes exactly under the centre of the crosshair, and shows as a small ring drawn on the map. Dashed lines run from the last corner to the crosshair and back to the first, and the distance from
+    the last corner shows beside the crosshair. Zoom right in for accuracy. The total counts the area as soon as it
+    has three corners. **✓ Finish** closes it, and so does dropping a corner on the first one. **↶ Undo** takes off
+    the last corner; with no corners placed, it asks, then takes off the last area.
+  - **Snap** (the button under Photos; on to start, and the phone remembers the choice): while it's on, a corner
+    lines up with what's already drawn when it's close: onto a corner already placed (this area's or another
+    area's), a square corner, straight on from the last side, 45°, or the first side running north–south or
+    east–west. The crosshair says which (**on corner**, **square corner**, **90°**, **straight**, **45°**,
+    **N–S / E–W**, or **closes it** on the first corner), and the dashed line shows where the corner will really go.
+    Tap **Snap on** to turn it off for curved beds and odd angles: each corner then goes exactly under the crosshair
+    (one dropped right on the first corner still closes the area).
+  - **Fix a corner:** tap a corner of the area you're tracing to pick it (it turns big and yellow). The bottom shows
+    **Corner N picked** with **Move corner here** (move the map until the crosshair is where the corner belongs,
+    then tap it) and **Remove**. Tap the corner again, or anywhere else on the map, to let go. Tapping the first
+    corner once there are three or more closes the area instead. A moved corner only snaps onto other areas'
+    corners.
+  - **Area numbers:** each finished area has a number (1, 2, 3… in the order they were drawn) in a round badge of its
+    colour in the middle of it on the map, and the same number on its card in **Areas**, so you can tell which is
+    which. Removing one renumbers the rest; a reopened area keeps its number. When you're not tracing, tap a number on
+    the map to open **Areas** at that area (while tracing, a tap there places a corner as usual).
+  - **Areas** (the ☰ button, with how many there are): each finished area with its number, colour and size. Tap an
+    area's name to outline it in yellow on the map (the list lets go when it closes).
+    **Front, Back, Other, Cut-out** under it change what it is. **Reopen to change it** (**Reopen** on a phone)
+    brings it back with all its corners, to add, move or remove corners; **✓ Finish** puts it back in its place,
+    and **Put back as it was** at the top of the list drops the changes. **Remove** takes the area off (it asks
+    first). Finish or undo the area you're tracing before reopening another.
+  - **Save** (the green button at the bottom): a name (the customer or the address to start), and on a customer's
+    property **Put the sizes on the property** (on to start): the drawing goes on the property as Property Info →
+    Measurement does on the website and its sizes become the property's. A property that already has a measurement
+    asks before using the new one (the old drawing stays on the website's Measure list). Off, or for an address
+    that isn't a customer, it goes on the website's **Measure list** under that name, with the photo it was traced
+    on. Saving again after more tracing updates the same one. **Done** goes back; **Keep measuring** carries on.
+    An area still being traced with three corners or more is finished first. Leaving with something not saved asks
+    first.
 - **Updates:** the app updates itself. A new version is downloaded in the background and used the next time
   the app is opened; if the app was left open, a blue **Update** button shows at the top instead (tap it and the
   app restarts on the new version in a few seconds; save what you're in the middle of first). The bottom of the

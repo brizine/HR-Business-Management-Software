@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Platform, Pressable, View } from "react-native";
+import { router, useFocusEffect } from "expo-router";
 import { api } from "@/lib/api";
 import { money } from "@/lib/field";
 import { askAgreement } from "@/lib/confirm";
 import { Chips } from "./chips";
+import { mapAvailable } from "./stop-map";
 import { Button, Divider, ErrorText, Input, Row, Txt, useTheme } from "./ui";
 
 type Yard = "whole" | "front" | "back";
@@ -84,12 +86,15 @@ export function EstimateBox({ propertyId, onDone, onClose }: { propertyId: strin
   const [done, setDone] = useState<string | null>(null);
   const seq = useRef(0);
 
-  useEffect(() => {
+  const first = useRef(true);
+  // Loaded again on coming back to the screen (after measuring the lawn, say), keeping what was picked.
+  useFocusEffect(useCallback(() => {
     api<Options>(`/field/properties/${propertyId}/estimate`).then((r) => {
       setO(r);
-      setSend(r.send.text.ok ? "text" : r.send.email.ok ? "email" : "none");
+      if (first.current) setSend(r.send.text.ok ? "text" : r.send.email.ok ? "email" : "none");
+      first.current = false;
     }, (e) => setError((e as Error).message));
-  }, [propertyId]);
+  }, [propertyId]));
 
   const sizes = o && !o.measured && (toNum(total) || toNum(front) || toNum(back)) ? { lawnSqFt: toNum(total), frontSqFt: toNum(front), backSqFt: toNum(back) } : null;
   const picks = { templateId: templateId || null, packageIds, serviceIds, yard, sizes };
@@ -174,7 +179,8 @@ export function EstimateBox({ propertyId, onDone, onClose }: { propertyId: strin
       ) : (
         <View style={{ gap: 6 }}>
           <Txt style={{ fontWeight: "600" }}>This property has no lawn size yet</Txt>
-          <Txt muted style={{ fontSize: 12 }}>Type it in square feet to price by size. It&apos;s saved on the property with the estimate, marked as typed in the app (the office can measure it later).</Txt>
+          {mapAvailable ? <Button title="📐 Measure it on the map" kind="secondary" onPress={() => router.push(`/measure/${propertyId}` as never)} /> : null}
+          <Txt muted style={{ fontSize: 12 }}>{mapAvailable ? "Or type" : "Type"} it in square feet to price by size. It&apos;s saved on the property with the estimate, marked as typed in the app (the office can measure it later).</Txt>
           <Row>
             <View style={{ flex: 1 }}><Input label="Whole lawn" value={total} onChangeText={setTotal} keyboardType="number-pad" /></View>
             <View style={{ flex: 1 }}><Input label="Front" value={front} onChangeText={setFront} keyboardType="number-pad" /></View>
