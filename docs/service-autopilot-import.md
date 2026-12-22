@@ -84,3 +84,14 @@ links follow too, so a later `import:sa` run lands on the kept package rather th
 Imported packages nobody is on any more are best made **inactive** (Products & Services → package → Edit), not deleted:
 deleting a package also deletes its rounds, which blanks the package name and rounds on the cancelled property packages
 that make up those customers' history. Crewdesk refuses the delete while any property is still on it.
+
+## Texting agreement carried over
+
+Customers who agreed to service texts in SA can be marked as agreed in Crewdesk in one go, with a consent record
+naming the SA agreement (by the office; wording says it was carried over at the migration):
+
+    npm run agree:texts -- --company "Pro Spray Lawn & Pest"            # preview: how many, and why the rest are skipped
+    npm run agree:texts -- --company "Pro Spray Lawn & Pest" --confirm  # record it
+
+Only customers with a Cell Phone, not inactive, not STOP'd, not already agreed. `--offers` also ticks offers by text
+(use only if the SA agreement covered marketing); `--any-number` includes customers whose only number is on Other Phone.
