@@ -36,8 +36,8 @@ sheet is worked through, say): it updates what exists and adds what's new, never
 everything and reports counts without writing.
 
 Review decisions (`review_decisions.csv`, columns `action,a,b`) are applied only before the ledger exists in the
-company (the import refuses them afterwards, since invoices and payments already in Crewdesk would not follow the
-customers). A split-off record takes its own name from its SA record and the contact details of the record it was
+company (the import refuses new or changed ones afterwards, since invoices and payments already in Crewdesk would not
+follow the customers; the same file keeps working on later runs once its splits and merges are in place). A split-off record takes its own name from its SA record and the contact details of the record it was
 merged with.
 
 Format:
@@ -95,3 +95,34 @@ naming the SA agreement (by the office; wording says it was carried over at the 
 
 Only customers with a Cell Phone, not inactive, not STOP'd, not already agreed. `--offers` also ticks offers by text
 (use only if the SA agreement covered marketing); `--any-number` includes customers whose only number is on Other Phone.
+
+## What was run for Pro Spray Lawn & Pest (21 December 2026)
+
+A record of the cutover, for whoever next looks at this data. Crewdesk runs on DigitalOcean App Platform; every
+command below ran in the app's **Console** (Apps → Crewdesk → Console, `DATABASE_URL` preset), with the CSV bundle
+fetched into `/tmp` from a temporary Google Drive share (`curl -L -o sa.tgz 'https://drive.google.com/uc?export=download&id=…' && tar xzf sa.tgz`).
+A redeploy replaces the container and empties `/tmp`, so the download was repeated after each one. Service Autopilot
+was frozen from the morning export onwards, so the export is SA's final state and no delta was needed.
+
+1. `purge:customers --numbers 1001,1002,1008 --properties "7615 Landsaw" --confirm`: the four test records.
+2. `import:sa --decisions review_decisions.csv --dry-run`, then the real run (`NODE_OPTIONS=--max-old-space-size=450`,
+   the 1 GB container's headroom): 2,055 customers (3 splits: First Christian Church, Johnson Mark, Williams David),
+   2,375 properties, 16 packages (2 matched to existing), 2,082 property packages / 11,818 rounds, 54,893 invoices /
+   66,448 lines, 43,009 payments / 52,536 allocations, 614 credit memos, 62 unapplied-payment credits.
+   **Open balance $8,680.65 in SA and in Crewdesk; 0 invoices below SA's balance**; adjustments $293.37 over 10
+   invoices; 7 card refunds ($473). SA issued 9 invoice numbers twice (mostly Jan 2013): the second copies came in
+   without a number.
+3. Fix-ups, each a code change deployed then `import:sa --only customers,packages` (idempotent): autopay off and no card
+   on file for everyone (SA's AUTOPAY bill type kept in the `SA Bill Type` custom field: 1,287 customers to re-enrol);
+   SA cell → Cell Phone, home/work → Other Phone (162 customers had only a home or work line); route sheet notes →
+   notes for the tech, 953 package-wide + 159 for one round + 9 for a round SA no longer names; card on file not
+   required on every imported customer and property (reason names the import); Customer since from SA's Client Since.
+4. `merge:packages`: Grub Control Program → Grub Control (63 properties), Flea & Tick 5 Application Program → Flea &
+   Tick (62). The 9 imported packages nobody is on any more were made inactive in the app (not deleted: history).
+5. `agree:texts --offers --confirm`: service and offer texts agreed for the imported, active customers with a cell
+   phone, with a consent record naming the SA agreement.
+
+Still with the office afterwards: map-code areas; the card re-entry campaign (filter `SA Bill Type` = AUTOPAY, turn
+autopay on and lift the card exemption per customer as cards arrive); the $6,597 of open customer credit; renewing the
+2027 season on the packages; cancelling SA once the spot checks are done. Every imported row keeps its SA id in
+`import_links` if anything ever needs tracing back.
