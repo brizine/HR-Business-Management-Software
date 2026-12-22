@@ -228,8 +228,11 @@ export function filterSql(r: CustomerFilter, cols: ListColumns, custom: { id: st
   return null;
 }
 
-/** The name as the list shows it (customerName), lower-cased, for sorting. */
-const PERSON = sql`nullif(trim(coalesce("customers"."first_name", '') || ' ' || coalesce("customers"."last_name", '')), '')`;
+/**
+ * The Customers list's name order, lower-cased: a person by last name, then first ("Adams Zoe"; first name alone when
+ * there's no last name), a business or HOA by its company name (also a person with no name, only a company).
+ */
+const PERSON = sql`nullif(trim(coalesce("customers"."last_name", '') || ' ' || coalesce("customers"."first_name", '')), '')`;
 const COMPANY = sql`nullif(trim(coalesce("customers"."company_name", '')), '')`;
 export const CUSTOMER_NAME_SORT = sql`lower(coalesce(case when "customers"."kind" <> 'residential' or ${PERSON} is null then ${COMPANY} end, ${PERSON}, ${COMPANY}, ''))`;
 
@@ -237,8 +240,7 @@ export const CUSTOMER_NAME_SORT = sql`lower(coalesce(case when "customers"."kind
 export function sortSql(key: string, cols: ListColumns): SQL | null {
   switch (key) {
     case "number": return sql`"customers"."number"`;
-    // A to Z by the name the list shows: a person's "First Last" (their company name only when they have no name), a
-    // business's or HOA's company name. It used to go by last name, which next to "First Last" didn't look alphabetical.
+    // A to Z by last name (then first) for a person, by company name for a business or HOA.
     case "name": return CUSTOMER_NAME_SORT;
     case "type": return sql`"customers"."kind"`;
     case "status": return sql`"customers"."status"`;

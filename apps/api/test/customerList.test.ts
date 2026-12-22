@@ -179,11 +179,11 @@ describe("customer list", () => {
     expect((await list({ status: "all" })).counts).toMatchObject({ active: 1, cancelled: 3 });
   });
 
-  it("the Customer column sorts A to Z by the name as shown (first name first for a person), # by number", async () => {
-    // Zoe Adams comes after Lia Lead by the name shown, though "Adams" would put her first by last name.
+  it("the Customer column sorts A to Z by last name (a business by its name), # by number", async () => {
+    // Zoe Adams comes first by last name, though "Zoe" would put her last by the name as shown.
     await call("POST", "/customers", "office", { firstName: "Zoe", lastName: "Adams", email: "zoe@example.com" });
     const az = names(await list({ status: "all", sort: "name" }));
-    expect(az).toEqual(["Ann Apple", "Bob Berry", "Cedar Park HOA", "Lia Lead", "Zoe Adams"]);
+    expect(az).toEqual(["Zoe Adams", "Ann Apple", "Bob Berry", "Cedar Park HOA", "Lia Lead"]);
     expect(names(await list({ status: "all", sort: "name", dir: "desc" }))).toEqual([...az].reverse());
     // # sorts by customer number, either way.
     const byNumber = (await list({ status: "all", sort: "number" })).rows.map((c: any) => c.number);

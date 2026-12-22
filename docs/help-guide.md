@@ -862,8 +862,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       Columns boxes on the Waiting list and Dispatch pages do the same.)
     - Your choice is kept for you in this browser.
   - **Sorting:** click a column heading to sort by it, and again to reverse. Headings that sort show a faint **↕**;
-    the one sorted by shows **▲** or **▼**. **Customer** sorts A to Z by the name as it's shown (a person by first
-    name, then last; a business or HOA by its name), and **#** sorts by customer number.
+    the one sorted by shows **▲** or **▼**. **Customer** sorts A to Z by last name (then first name; a business or
+    HOA by its name), and **#** sorts by customer number.
   - **Selecting:** tick customers (or the box at the top for the whole page) to **Add tag**, **Remove tag**,
     **Change status**, **Export selected** or **Print selected**.
     - When the whole page is ticked and more customers match, **Select all N matching** picks every customer the
