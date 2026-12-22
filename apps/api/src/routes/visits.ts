@@ -16,7 +16,7 @@ import {
   type NotifyBefore,
 } from "@crewdesk/shared";
 import { db } from "../db";
-import type { Tx } from "../lib/crm";
+import { propertyInService, type Tx } from "../lib/crm";
 import { cancellations, companies, techNoteViews, techNotes, crewMembers, crews, crmTags, customers, employees, estimates, invoiceLines, invoicePayments, invoices, properties, propertyAssignments, propertyContacts, propertyPackages, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
 import { followTruckDay, myTruckOn } from "../lib/truckDays";
 import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, entryPdf, formHistory, formsByVisit, formsFor, formsLocked, formsStillNeeded, syncVisitForms } from "../lib/visitForms";
@@ -581,6 +581,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const custom = await newRecordCustom(companyId, "workorder", (req.body as { custom?: unknown })?.custom, await jobSources(companyId, body.propertyId, body.customerId));
     const created = await db.transaction(async (tx) => {
       let number = await nextVisitNumber(tx, companyId);
+      // Work booked there: a Lead property is being serviced now.
+      await propertyInService(tx, body.propertyId);
       const rows: Visit[] = [];
       for (const date of dates) {
         const [v] = await tx.insert(visits).values({

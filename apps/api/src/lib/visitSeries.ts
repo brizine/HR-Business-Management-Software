@@ -8,7 +8,7 @@ import { db } from "../db";
 import { customers, holidays, visitAssignees, visitFormEntries, visitForms, visitLines, visitSeries, visits, properties } from "../db/schema";
 import { followTruckDay } from "./truckDays";
 import { withTreatedAreas } from "./treatedAreas";
-import type { Tx } from "./crm";
+import { propertyInService, type Tx } from "./crm";
 import { HttpError } from "./errors";
 import { tripChargeCents } from "./mapCodes";
 import { liveAgreement } from "./levelBilling";
@@ -101,6 +101,7 @@ export async function makeFromTemplate(tx: Tx, o: { companyId: string; seriesId:
   const billing = { billing: t.fields.billing === "level" && !level ? "invoice" : t.fields.billing, levelAgreementId: level };
   const [{ n }] = await tx.select({ n: max(visits.number) }).from(visits).where(eq(visits.companyId, o.companyId));
   let number = (n ?? 1000) + 1;
+  if (o.dates.length) await propertyInService(tx, t.fields.propertyId);
   const rows: Visit[] = [];
   for (const date of o.dates) {
     const [v] = await tx.insert(visits).values({

@@ -4,7 +4,7 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { customers, estimateLines, estimates, invoices, prepayments } from "../db/schema";
-import { leadAccepted, type Tx } from "./crm";
+import { leadAccepted, propertyInService, type Tx } from "./crm";
 import { HttpError } from "./errors";
 import { billingSettings } from "./invoices";
 import { notify, staffWithRole } from "./notify";
@@ -87,6 +87,8 @@ export async function recordResponse(e: Estimate, r: EstimateResponse, by: { cus
   if (status === "accepted") {
     becameCustomer = await db.transaction((tx) => leadAccepted(tx, { companyId: e.companyId, customerId: e.customerId, byId: "employeeId" in by ? by.employeeId : null }))
       .catch((err) => { console.error("making an accepted lead a customer failed", (err as Error).message); return false; });
+    // They signed up for service at that address: a Lead property is Active now.
+    await propertyInService(db, e.propertyId).catch((err) => console.error("making an accepted estimate's property active failed", (err as Error).message));
   }
   // A prepay offer prepaid: the customer gets the offer's tag (e.g. PrePay2027).
   if (status === "accepted" && o.depositPaid && e.prepayOfferId) {

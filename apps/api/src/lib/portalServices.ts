@@ -17,7 +17,7 @@ export async function portalPlaces(companyId: string, customerIds: string[]): Pr
   if (!customerIds.length) return [];
   const rows = await db.select({ a: propertyAssignments, p: properties }).from(propertyAssignments)
     .innerJoin(properties, eq(properties.id, propertyAssignments.propertyId))
-    .where(and(eq(propertyAssignments.companyId, companyId), inArray(propertyAssignments.customerId, customerIds), isNull(propertyAssignments.endDate), eq(properties.status, "active")))
+    .where(and(eq(propertyAssignments.companyId, companyId), inArray(propertyAssignments.customerId, customerIds), isNull(propertyAssignments.endDate), ne(properties.status, "cancelled")))
     .orderBy(asc(properties.street));
   const by = new Map<string, PortalPlace>();
   for (const { a, p } of rows) {

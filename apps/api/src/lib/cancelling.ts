@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { isAutopayPreference, type CancelEffects, type PreferredPayment } from "@crewdesk/shared";
 import { cancellationReasons, cancellations, customerPaymentMethods, customers, levelBillingAgreements, properties, propertyAssignments, propertyPackages, visitSeries, visits } from "../db/schema";
 import { recordConsent } from "./consents";
@@ -112,10 +112,10 @@ export async function cancelPreview(tx: Tx, s: CancelScope): Promise<CancelEffec
   return (await find(tx, s)).effects;
 }
 
-/** The properties a customer is the current bill-to for and that are still active: they go inactive with them. */
+/** The properties a customer is the current bill-to for and that aren't inactive yet (Active or Lead): they go inactive with them. */
 export async function billedProperties(tx: Tx, customerId: string) {
   const rows = await tx.select({ id: properties.id }).from(propertyAssignments).innerJoin(properties, eq(properties.id, propertyAssignments.propertyId))
-    .where(and(eq(propertyAssignments.customerId, customerId), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate), eq(properties.status, "active")));
+    .where(and(eq(propertyAssignments.customerId, customerId), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate), ne(properties.status, "cancelled")));
   return rows.map((r) => r.id);
 }
 

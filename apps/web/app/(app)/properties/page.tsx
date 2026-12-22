@@ -37,7 +37,7 @@ export default function Properties() {
     const u = new URL(window.location.href);
     const off = u.searchParams.get("automationOff"), on = u.searchParams.get("automationOn");
     if (off || on) { setAuto((off || on)!); setAutoIs(off ? "off" : "on"); }
-    if (["active", "cancelled", "all"].includes(u.searchParams.get("status") ?? "")) setStatus(u.searchParams.get("status")!);
+    if (["active", "lead", "cancelled", "all"].includes(u.searchParams.get("status") ?? "")) setStatus(u.searchParams.get("status")!);
   }, []);
   const [adding, setAdding] = useState(false);
   useNewForm(() => setAdding(true));
@@ -106,6 +106,7 @@ export default function Properties() {
         <label>Status
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="active">Active</option>
+            <option value="lead">Lead</option>
             <option value="cancelled">Inactive</option>
             <option value="all">All</option>
           </select>

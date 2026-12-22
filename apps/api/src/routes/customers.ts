@@ -15,7 +15,7 @@ import { billingSettings } from "../lib/invoices";
 import { cardOnFileCheck } from "../lib/paymentMethods";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
-import { assignCustomer, checkTags, customerInCompany, nextCustomerNumber, recordTagChanges, type Tx } from "../lib/crm";
+import { assignCustomer, checkTags, customerInCompany, nextCustomerNumber, propertiesFollowCustomer, recordTagChanges, type Tx } from "../lib/crm";
 import { offersFollowNumber } from "../lib/texting";
 import { saveCustomerContacts } from "../lib/contactTexting";
 import { offersForNewCustomer, recordConsent } from "../lib/consents";
@@ -181,6 +181,8 @@ const routes: FastifyPluginAsync = async (app) => {
         if (sameTags && nextStatus === c.status) continue;
         await tx.update(customers).set({ tagIds, status: nextStatus, updatedAt: new Date() }).where(eq(customers.id, c.id));
         if (c.status === "lead" && nextStatus === "active") await offersForNewCustomer(tx, { companyId, customerId: c.id });
+        // Their properties follow: a customer's are Active, a lead's are Leads.
+        if (c.status !== nextStatus && (nextStatus === "active" || nextStatus === "lead")) await propertiesFollowCustomer(tx, { customerIds: [c.id], to: nextStatus });
         await recordTagChanges(tx, { companyId, before: c.tagIds, after: tagIds, customerId: c.id, source: "bulk", byId: sub });
         changed++;
       }
@@ -276,6 +278,8 @@ const routes: FastifyPluginAsync = async (app) => {
       let u = (await offersFollowNumber(companyId, c, saved, { source: "office", employeeId: sub }, tx)) ? { ...saved, textOffersAt: null } : saved;
       // A lead made a customer here: offers by text are ticked, as they are when a lead accepts an estimate.
       if (c.status === "lead" && nextStatus === "active" && (await offersForNewCustomer(tx, { companyId, customerId: c.id }))) u = { ...u, textOffersAt: new Date() };
+      // Their properties follow: a customer's are Active, a lead's are Leads.
+      if (c.status !== nextStatus && (nextStatus === "active" || nextStatus === "lead")) await propertiesFollowCustomer(tx, { customerIds: [c.id], to: nextStatus });
       // Each contact still there keeps its id, so its text agreement and STOP stay with it.
       await saveCustomerContacts(tx, companyId, c.id, contacts, { source: "office", employeeId: sub });
       await recordTagChanges(tx, { companyId, before: c.tagIds, after: tagIds, customerId: c.id, source: "hand", byId: sub });
