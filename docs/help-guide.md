@@ -4083,10 +4083,10 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
     is open with a signal. The office sees it then, with a line in the viewer saying when the tech really added
     it ("Added on the phone 12/7/26, 2:14 PM. It waited there for a signal and arrived 12/7/26, 5:02 PM"). A
     photo is added once however many times the phone has to try.
-  - **Where a photo was taken:** from the next version of the phone app in the stores (1.2.0), a photo taken
+  - **Where a photo was taken:** from version 1.2.0 of the phone app (in the App Store from December 2026), a photo taken
     with the camera while the tech is clocked in saves where it was taken. The viewer then has **Where it was
     taken** (opens a map), how far that is from the property's pin, and **Far from the property** when it's
-    more than 300 m away. Photos from the version techs have today (1.1.0) carry no location, and neither do
+    more than 300 m away. Photos from version 1.1.0 carry no location, and neither do
     photos picked from the phone's library or taken off the clock.
 - **Notes from the Field** (Schedule → Notes from the Field): what a tech tells the office from a stop in the
   phone app (**Note for the office**). They're for the office only: nothing a customer sees carries them. (The

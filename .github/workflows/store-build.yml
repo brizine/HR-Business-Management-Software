@@ -1,7 +1,7 @@
 name: Store build
 
 # The "Store build" button: GitHub → Actions → Store build → Run workflow. It builds the phone app on Expo's servers
-# for the App Store and/or Google Play from the branch you name (store-1.2.0 for version 1.2.0) and, if ticked, sends
+# for the App Store and/or Google Play from the branch you name (main; 1.2.0 was built from store-1.2.0) and, if ticked, sends
 # it on when the build is done: iPhone/iPad to App Store Connect (TestFlight), Android to Google Play's closed test as
 # a draft. Nothing reaches the crew until it's released in App Store Connect or Play Console. "Don't build" sends the
 # newest finished build instead, when a build finished but sending it didn't happen.
@@ -21,7 +21,7 @@ on:
       branch:
         description: Build from this branch
         type: string
-        default: store-1.2.0
+        default: main
       submit:
         description: Send it to the store when it's built (not released to the crew)
         type: boolean

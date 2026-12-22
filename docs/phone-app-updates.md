@@ -80,10 +80,13 @@ After a version is raised:
 2. Phones still on the old version keep working with the screens they have, but **get no more
    updates** until they install the new build. Ask the crew to update from the store.
 
-## Version 1.2.0: the store version (branch `store-1.2.0`)
+## Version 1.2.0: the store version (approved, merged into `main`)
 
-Everything that needs a store build is gathered on the `store-1.2.0` branch, so it goes to the stores once.
-It stays off `main` until 1.2.0 is out: `main` keeps sending updates to the phones on 1.1.0 meanwhile.
+Everything that needed a store build was gathered on the `store-1.2.0` branch so it went to the stores once.
+Apple approved 1.2.0 on December 22, 2026, and the branch was merged into `main` the same day: from then on every
+update goes to 1.2.0. Phones and tablets still on 1.1.0 keep working with the screens they have but get no more
+updates until they install 1.2.0 (App Store; on Android, the closed test build until Google Play allows a public
+release). New store builds are made from `main`.
 
 **What's in it** (all in `apps/mobile/app.json` and two new native libraries):
 
@@ -113,14 +116,14 @@ It stays off `main` until 1.2.0 is out: `main` keeps sending updates to the phon
    and the first 1.2.0 build stopped at "Install pods". The plugin adds Stripe's own `$StripeDisableSPM = true` to
    the Podfile.
 
-`apps/mobile/native-parts.json` records these for 1.2.0, so `pnpm typecheck` passes on the branch.
+`apps/mobile/native-parts.json` records these for 1.2.0, so `pnpm typecheck` passes.
 
 ### iPhone and iPad (App Store)
 
 On a computer signed in to Expo (`eas login`), with the repository cloned:
 
 ```bash
-git fetch origin && git switch store-1.2.0 && git pull
+git fetch origin && git switch main && git pull
 ```
 
 ```bash
@@ -143,9 +146,9 @@ own. Then, in App Store Connect:
 2. Add at least one **13-inch iPad** screenshot (2064 × 2752 portrait or 2752 × 2064 landscape; 2048 × 2732
    also works). Apple asks for it now that the app runs on iPads.
 3. Update the review notes (the same page has the new paragraph) and **Submit for Review**.
-4. Once it's approved and released, say so here: `store-1.2.0` is merged into `main`, and from then on
-   updates go to 1.2.0. Ask the crew to update from the App Store; until they do, their app keeps working
-   but gets no more updates.
+4. Done for 1.2.0: approved December 22, 2026, and `store-1.2.0` merged into `main`, so updates now go to
+   1.2.0. Ask the crew to update from the App Store; until they do, their app keeps working but gets no more
+   updates.
 
 ### Android (Google Play, first release)
 
@@ -190,13 +193,14 @@ A store build can be started from the browser instead of a computer: GitHub → 
 **Run workflow** (https://github.com/brizine/HR-Business-Management-Software/actions/workflows/store-build.yml).
 
 - **Which app to build:** iPhone and iPad, Android, or Both.
-- **Build from this branch:** `store-1.2.0` for version 1.2.0 (later, `main`).
+- **Build from this branch:** `main` (1.2.0 was built from `store-1.2.0`, now merged into `main`).
 - **Send it to the store when it's built:** ticked, iPhone/iPad goes to App Store Connect (TestFlight) and Android
   to Google Play's closed test as a draft. Nothing reaches the crew until it's released there.
 - **Don't build: send the newest finished build:** for when a build finished but sending it didn't happen. It sends
   the newest finished build of the chosen app to its store, without building again (and without using a build).
 - **Don't build: send the branch's screens as an update:** sends the branch's screen changes over the air to installed
-  copies of **its** version only (the 1.2.0 build in TestFlight, say), without using a build. Phones on another
+  copies of **its** version only, without using a build. `main`'s own updates already go out after each push, so
+  this is for a branch on another version, such as a future store branch while its build is in TestFlight. Phones on another
   version don't take it, so 1.1.0 phones are untouched. Run it once the website runs the server side of the change.
 - **Expo build ID** (with "Don't build"): sends that one build instead of the newest. A build that isn't finished
   is only reported (its status, Expo's error and, for a failed build, the last lines of the step that failed), and
