@@ -359,8 +359,17 @@ const routes: FastifyPluginAsync = async (app) => {
     return { id: test.id, name: test.name };
   });
 
-  /** Switches into the test company, making this person's test sign-in the first time (owner stays owner; others are admins). */
+  /**
+   * Switches into the test company, making this person's test sign-in the first time (owner stays owner; others are admins).
+   * Asked from inside the test company already (an app whose screens are behind its sign-in), it answers with that same
+   * sign-in, so the app catches up instead of showing an error.
+   */
   app.post("/test-company/open", { preHandler: authenticate }, async (req, reply) => {
+    const [here] = await db.select({ testOf: companies.testOfCompanyId }).from(companies).where(eq(companies.id, req.user.companyId));
+    if (here?.testOf) {
+      const [self] = await db.select().from(employees).where(eq(employees.id, req.user.sub));
+      return session(req, reply, self);
+    }
     if (!canUseTest(req)) throw new HttpError(403, "You don't have access to the test company");
     const test = await testCompanyOf(req.user.companyId);
     if (!test) throw new HttpError(404, "There's no test company yet");
@@ -382,11 +391,16 @@ const routes: FastifyPluginAsync = async (app) => {
     return session(req, reply, linked);
   });
 
-  /** Back from the test company to the real one, as the real person (who must still have access). */
+  /**
+   * Back from the test company to the real one, as the real person (who must still have access). Asked from the real
+   * company already (an app still showing the test company after the switch), it answers with that same sign-in, so the
+   * app catches up instead of saying "You're not in the test company".
+   */
   app.post("/test-company/back", { preHandler: authenticate }, async (req, reply) => {
     const [me] = await db.select().from(employees).where(eq(employees.id, req.user.sub));
     const [company] = await db.select().from(companies).where(eq(companies.id, me.companyId));
-    if (!company.testOfCompanyId || !me.linkedEmployeeId) throw new HttpError(400, "You're not in the test company");
+    if (!company.testOfCompanyId) return session(req, reply, me);
+    if (!me.linkedEmployeeId) throw new HttpError(400, "This test company sign-in has no real sign-in to go back to. Sign out and sign in again.");
     const [real] = await db.select().from(employees).where(eq(employees.id, me.linkedEmployeeId));
     if (!real || real.companyId !== company.testOfCompanyId || isInactive(real.status)) {
       clearSessionCookie(reply);

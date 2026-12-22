@@ -30,8 +30,10 @@ export function loadToken() {
 }
 
 export async function saveToken(t: string | null) {
+  // A fuller session confirmed earlier belongs to the sign-in being replaced (switching into or out of the test
+  // company, say): kept, it would go on answering for the other company for the rest of its 15 minutes.
+  if (t !== token) confirmed = null;
   token = t;
-  if (!t) confirmed = null;
   tokenLoaded = Promise.resolve(t);
   if (t) await SecureStore.setItemAsync(TOKEN_KEY, t);
   else await SecureStore.deleteItemAsync(TOKEN_KEY);

@@ -112,11 +112,20 @@ describe("test company", () => {
     expect((await call("GET", "/employees/layouts", T.testOwner)).body.pages).toEqual({ "/chemical-tracking/products": products, "/crews": kept["/crews"] });
   });
 
-  it("switching back returns the real sign-in; from the real company it's refused", async () => {
+  it("switching back returns the real sign-in; asked again from the real company, it answers with that sign-in", async () => {
     const back = await call("POST", "/auth/test-company/back", T.testOwner);
     expect(back.body.company).toMatchObject({ name: "Real Co", isTest: false });
     expect(back.body.user.email).toBe(email("owner"));
-    expect((await call("POST", "/auth/test-company/back", T.owner)).status).toBe(400);
+    // An app still showing the test company after the switch catches up instead of being told it isn't there.
+    const again = await call("POST", "/auth/test-company/back", T.owner);
+    expect(again.status).toBe(200);
+    expect(again.body.company).toMatchObject({ name: "Real Co", isTest: false });
+    expect(again.body.user.id).toBe(back.body.user.id);
+    // The same the other way: going in from inside the test company answers with the test sign-in.
+    const inAgain = await call("POST", "/auth/test-company/open", T.testOwner);
+    expect(inAgain.status).toBe(200);
+    expect(inAgain.body.company).toMatchObject({ isTest: true });
+    expect(inAgain.body.user.email).not.toBe(email("owner"));
   });
 
   it("setting up test books is refused in the real company (and needs Bigcapital connected in the test one)", async () => {
