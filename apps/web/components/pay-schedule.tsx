@@ -155,9 +155,15 @@ export function PaySchedule() {
 
 /** Ended pay periods and whether they're approved. `onUse` fills the export dates. A calendar narrows the list to a period. */
 export function PayPeriodList({ onUse }: { onUse?: (start: string, end: string) => void }) {
-  const list = useApi<{ periods: any[]; schedule: { frequency: PayFrequency | null; anchorDate: string | null; paydayOffsetDays: number } }>("/pay-periods");
+  const list = useApi<{ periods: any[]; canRemove?: boolean; removed?: { id: string; periodStart: string; periodEnd: string; payday: string; removedAt: string | null; removedBy: string | null }[]; schedule: { frequency: PayFrequency | null; anchorDate: string | null; paydayOffsetDays: number } }>("/pay-periods");
   const [range, setRange] = useState<{ start: string; end: string } | null>(null);
+  const act = useAction();
   if (!list.data) return <ErrorBox error={list.error} />;
+  const gone = list.data.removed ?? [];
+  // Takes a pending period off the list (one from testing, say). Nobody's hours are touched, and it can be put back.
+  const remove = (p: any) => confirm(`Remove the pay period ${fmtDate(p.periodStart)} – ${fmtDate(p.periodEnd)} from the list?\n\nUse this for a period left over from testing. Nobody's hours or time entries are deleted, and you can put it back from Removed, below the list.`)
+    && act.run(async () => { await api(`/pay-periods/${p.id}/remove`, { method: "POST" }); await list.reload(); });
+  const restore = (id: string) => act.run(async () => { await api(`/pay-periods/${id}/restore`, { method: "POST" }); await list.reload(); });
   const all = list.data.periods;
   const shown = range ? all.filter((p) => p.periodStart <= range.end && p.periodEnd >= range.start) : all;
   return (
@@ -174,12 +180,29 @@ export function PayPeriodList({ onUse }: { onUse?: (start: string, end: string) 
           <tr key={p.id}>
             <td><Link href={`/pay-periods/${p.id}`}>{fmtDate(p.periodStart)} – {fmtDate(p.periodEnd)}</Link><div className="muted">Payday {fmtDate(p.payday)}</div></td>
             <td><Badge value={p.status === "approved" ? "approved" : "pending"} />{p.approvedBy && <div className="muted" style={{ fontSize: 12 }}>by {p.approvedBy}</div>}</td>
-            <td style={{ textAlign: "right" }}>{onUse && <button className="btn sm" onClick={() => onUse(p.periodStart, p.periodEnd)}>Use dates</button>}</td>
+            <td style={{ textAlign: "right" }}>
+              {onUse && <button className="btn sm" onClick={() => onUse(p.periodStart, p.periodEnd)}>Use dates</button>}
+              {list.data!.canRemove && p.status === "pending" && <button type="button" className="btn sm" style={{ marginLeft: 6 }} disabled={act.busy} title="Take this pay period off the list (one left over from testing, say). Nobody's hours are deleted, and it can be put back." onClick={() => remove(p)}>Remove</button>}
+            </td>
           </tr>
         ))}</tbody></table>
       ) : range ? (
         <Empty>No pay period on record for {rangeLabel(range.start, range.end)}. Periods are recorded once they end.</Empty>
       ) : <Empty>Pay periods show up here once the first one ends.</Empty>}
+      <ErrorBox error={act.error} />
+      {gone.length > 0 && (
+        <details style={{ marginTop: 10 }} data-removed-periods>
+          <summary className="muted" style={{ cursor: "pointer" }}>Removed ({gone.length})</summary>
+          <p className="muted" style={{ margin: "6px 0", fontSize: 13 }}>Taken off the list. They aren&apos;t waiting for approval and aren&apos;t counted; the hours in them are untouched.</p>
+          <table><tbody>{gone.map((p) => (
+            <tr key={p.id}>
+              <td><Link href={`/pay-periods/${p.id}`}>{fmtDate(p.periodStart)} – {fmtDate(p.periodEnd)}</Link><div className="muted">Payday {fmtDate(p.payday)}</div></td>
+              <td className="muted" style={{ fontSize: 13 }}>Removed {fmtDate(p.removedAt)}{p.removedBy ? ` by ${p.removedBy}` : ""}</td>
+              <td style={{ textAlign: "right" }}>{list.data!.canRemove && <button type="button" className="btn sm" disabled={act.busy} onClick={() => restore(p.id)}>Put back</button>}</td>
+            </tr>
+          ))}</tbody></table>
+        </details>
+      )}
     </div>
   );
 }

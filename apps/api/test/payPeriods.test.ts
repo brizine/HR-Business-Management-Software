@@ -84,4 +84,39 @@ describe("pay periods", () => {
     expect((await call("POST", `/pay-periods/${ID.period}/reopen`, "lead")).status).toBe(403);
     expect((await call("POST", `/pay-periods/${ID.period}/reopen`, "owner")).body.status).toBe("pending");
   });
+
+  it("a payroll admin takes a pending period off the list (one from testing) and can put it back", async () => {
+    expect((await call("GET", "/pay-periods/me", "book")).body.pending).toBe(1);
+    // Not a manager's or an employee's to remove; an approved one is reopened first.
+    expect((await call("POST", `/pay-periods/${ID.period}/remove`, "lead")).status).toBe(403);
+    expect((await call("POST", `/pay-periods/${ID.period}/remove`, "crew")).status).toBe(403);
+    await call("POST", `/pay-periods/${ID.period}/approve`, "book", {});
+    const approved = await call("POST", `/pay-periods/${ID.period}/remove`, "book");
+    expect(approved.status).toBe(409);
+    expect(approved.body.error).toMatch(/Reopen it first/);
+    await call("POST", `/pay-periods/${ID.period}/reopen`, "owner");
+    const list0 = (await call("GET", "/pay-periods", "book")).body;
+    expect(list0).toMatchObject({ canRemove: true, removed: [] });
+    expect((await call("POST", `/pay-periods/${ID.period}/remove`, "book")).body).toEqual({ id: ID.period, status: "removed" });
+    // Off the list and out of the count; kept under Removed with who took it off.
+    const list = (await call("GET", "/pay-periods", "book")).body;
+    expect(list.periods.some((p: any) => p.id === ID.period)).toBe(false);
+    expect(list.removed).toEqual([expect.objectContaining({ id: ID.period, periodStart: "2026-11-02", periodEnd: "2026-11-08", removedBy: "book Person" })]);
+    expect((await call("GET", "/pay-periods/me", "book")).body.pending).toBe(0);
+    expect((await call("GET", `/pay-periods/${ID.period}`, "book")).body).toMatchObject({ status: "removed", removedBy: "book Person" });
+    // It can't be approved or reopened while removed, and removing it again changes nothing.
+    expect((await call("POST", `/pay-periods/${ID.period}/approve`, "owner", {})).body.error).toMatch(/was removed/);
+    expect((await call("POST", `/pay-periods/${ID.period}/reopen`, "owner")).status).toBe(409);
+    expect((await call("POST", `/pay-periods/${ID.period}/remove`, "owner")).body).toEqual({ id: ID.period, status: "removed" });
+    // The daily check doesn't record the same period again.
+    await runScheduledChecks(new Date("2026-11-10T18:00:00Z"));
+    const after = (await call("GET", "/pay-periods", "book")).body;
+    expect(after.periods.some((p: any) => p.periodStart === "2026-11-02")).toBe(false);
+    expect(after.removed).toHaveLength(1);
+    // Put back: waiting for approval again.
+    expect((await call("POST", `/pay-periods/${ID.period}/restore`, "lead")).status).toBe(403);
+    expect((await call("POST", `/pay-periods/${ID.period}/restore`, "book")).body).toEqual({ id: ID.period, status: "pending" });
+    expect((await call("POST", `/pay-periods/${ID.period}/restore`, "book")).status).toBe(404);
+    expect((await call("GET", "/pay-periods", "book")).body).toMatchObject({ removed: [], periods: expect.arrayContaining([expect.objectContaining({ id: ID.period, status: "pending" })]) });
+  });
 });

@@ -713,8 +713,13 @@ export const payPeriods = pgTable(
     periodStart: date("period_start").notNull(),
     periodEnd: date("period_end").notNull(),
     payday: date("payday").notNull(),
-    /** pending | approved */
+    /**
+     * pending | approved | removed. Removed takes a period off the lists (one left over from testing, say). Its row
+     * stays, so the daily check doesn't record the period again; nobody's hours are touched.
+     */
     status: text("status").notNull().default("pending"),
+    removedById: uuid("removed_by_id").references(() => employees.id, { onDelete: "set null" }),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
     approvedById: uuid("approved_by_id").references(() => employees.id, { onDelete: "set null" }),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     approvalNote: text("approval_note"),

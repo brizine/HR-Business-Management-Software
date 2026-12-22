@@ -5872,6 +5872,13 @@ template, and one-click hire.
 - **Approved pay periods are locked:** their figures are saved when approved, so a later raise or
   correction doesn't change them (you'll see a 🔒 note). To recalculate one, an admin clicks
   **Reopen for approval**, then it's approved again.
+- **Removing a pay period** (owners and payroll admins): a pending period you don't want on the list, such as
+  one left over from testing or recorded before the pay schedule was right, has a **Remove** button on its row in
+  **Pay Periods** and at the top of its own page. It comes off the list, stops waiting for approval and is no
+  longer counted. **Nobody's hours or time entries are deleted**, and Crewdesk doesn't record that period again.
+  Removed periods are kept under **Removed** below the list, each with who removed it and when; **Put back**
+  returns one to the list, waiting for approval. An approved period is reopened first (**Reopen for approval**),
+  then removed.
 
 ## Accounting
 

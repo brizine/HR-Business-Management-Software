@@ -24,10 +24,19 @@ export default function PayPeriodApproval() {
   return (
     <>
       <PageHead title={`Pay Period ${fmtDate(d.periodStart)} – ${fmtDate(d.periodEnd)}`} sub={`Payday ${fmtDate(d.payday)}`}>
-        <Badge value={d.status === "approved" ? "approved" : "pending"} />
+        {d.status === "removed" ? <span className="badge">removed</span> : <Badge value={d.status === "approved" ? "approved" : "pending"} />}
+        {d.canRemove && d.status === "pending" && (
+          <button className="btn" disabled={busy} title="Take this pay period off the list (one left over from testing, say). Nobody's hours are deleted, and it can be put back."
+            onClick={() => confirm("Remove this pay period from the list?\n\nUse this for a period left over from testing. Nobody's hours or time entries are deleted, and you can put it back.") && run(async () => { await api(`/pay-periods/${id}/remove`, { method: "POST" }); await p.reload(); })}>Remove</button>
+        )}
         {can("admin", "payroll") && <Link className="btn" href="/payroll">Payroll</Link>}
       </PageHead>
-      {d.status === "approved" ? (
+      {d.status === "removed" ? (
+        <div className="card" data-period-removed>
+          <strong>Removed</strong> from the list{d.removedAt ? ` on ${fmtDateTime(d.removedAt)}` : ""}{d.removedBy ? ` by ${d.removedBy}` : ""}. It isn&apos;t waiting for approval; the hours below are untouched.
+          {d.canRemove && <div style={{ marginTop: 10 }}><button className="btn sm" disabled={busy} onClick={() => run(async () => { await api(`/pay-periods/${id}/restore`, { method: "POST" }); await p.reload(); })}>Put back</button></div>}
+        </div>
+      ) : d.status === "approved" ? (
         <div className="card">
           <strong>Approved</strong> by {d.approvedBy ?? "someone no longer here"} on {fmtDateTime(d.approvedAt)}.
           {d.approvalNote && <p style={{ margin: "6px 0 0", whiteSpace: "pre-wrap" }}>“{d.approvalNote}”</p>}

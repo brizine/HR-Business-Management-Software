@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
-import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { INACTIVE_STATUSES, hasRole, isInactive, payScheduleSchema, upcomingPeriods, type PayFrequency } from "@crewdesk/shared";
 import { trackDefaults } from "../lib/companyDefaults";
@@ -87,13 +88,25 @@ const routes: FastifyPluginAsync = async (app) => {
       .select({ period: payPeriods, approver: { firstName: employees.firstName, lastName: employees.lastName } })
       .from(payPeriods)
       .leftJoin(employees, eq(employees.id, payPeriods.approvedById))
-      .where(eq(payPeriods.companyId, req.user.companyId))
+      .where(and(eq(payPeriods.companyId, req.user.companyId), ne(payPeriods.status, "removed")))
       .orderBy(desc(payPeriods.periodStart))
       .limit(26);
+    // Periods taken off the list (left over from testing, say), for putting back.
+    const remover = alias(employees, "remover");
+    const gone = await db
+      .select({ id: payPeriods.id, periodStart: payPeriods.periodStart, periodEnd: payPeriods.periodEnd, payday: payPeriods.payday, removedAt: payPeriods.removedAt, first: remover.firstName, last: remover.lastName })
+      .from(payPeriods)
+      .leftJoin(remover, eq(remover.id, payPeriods.removedById))
+      .where(and(eq(payPeriods.companyId, req.user.companyId), eq(payPeriods.status, "removed")))
+      .orderBy(desc(payPeriods.periodStart))
+      .limit(52);
     const isApprover = (await approverIds(req.user.companyId)).includes(req.user.sub);
     const [c] = await db.select({ frequency: companies.payFrequency, anchorDate: companies.payPeriodAnchor, paydayOffsetDays: companies.paydayOffsetDays }).from(companies).where(eq(companies.id, req.user.companyId));
     return {
       canApprove: isApprover || hasRole(roleIn(req, AREA), "owner"),
+      /** Payroll admins can take a pending period off the list, and put it back. */
+      canRemove: hasRole(roleIn(req, AREA), "admin"),
+      removed: gone.map(({ first, last, ...g }) => ({ ...g, removedBy: first ? `${first} ${last}` : null })),
       /** For the calendar that shades each pay period. */
       schedule: { frequency: c.frequency as PayFrequency | null, anchorDate: c.anchorDate, paydayOffsetDays: c.paydayOffsetDays },
       // The saved figures stay out of the list (the period's own page shows them).
@@ -117,8 +130,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const lines = await linesForPayPeriod(db, req.user.companyId, row.period);
     const isApprover = (await approverIds(req.user.companyId)).includes(req.user.sub);
     const { approvedLines, ...periodInfo } = row.period;
+    const [remover] = row.period.removedById ? await db.select({ first: employees.firstName, last: employees.lastName }).from(employees).where(eq(employees.id, row.period.removedById)) : [];
     return {
       ...periodInfo,
+      removedBy: remover ? `${remover.first} ${remover.last}` : null,
+      canRemove: hasRole(roleIn(req, AREA), "admin"),
       /** Approved periods show the figures saved at approval. */
       locked: row.period.status === "approved" && !!approvedLines,
       approvedBy: row.approver?.firstName ? `${row.approver.firstName} ${row.approver.lastName}` : null,
@@ -135,6 +151,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const [period] = await db.select().from(payPeriods).where(and(eq(payPeriods.id, req.params.id), eq(payPeriods.companyId, req.user.companyId)));
     if (!period) notFound("Pay period");
     if (period.status === "approved") throw new HttpError(409, "This pay period is already approved");
+    if (period.status === "removed") throw new HttpError(409, "This pay period was removed. Put it back before approving it");
     // Save the figures as approved, so a later raise or rate correction can't change them.
     const approvedLines = await buildPayrollLines(db, req.user.companyId, { periodStart: period.periodStart, periodEnd: period.periodEnd });
     const [updated] = await db
@@ -162,9 +179,13 @@ const routes: FastifyPluginAsync = async (app) => {
     const [updated] = await db
       .update(payPeriods)
       .set({ status: "pending", approvedById: null, approvedAt: null, approvalNote: null, approvedLines: null })
-      .where(and(eq(payPeriods.id, req.params.id), eq(payPeriods.companyId, req.user.companyId)))
+      .where(and(eq(payPeriods.id, req.params.id), eq(payPeriods.companyId, req.user.companyId), ne(payPeriods.status, "removed")))
       .returning();
-    if (!updated) notFound("Pay period");
+    if (!updated) {
+      const [there] = await db.select({ id: payPeriods.id }).from(payPeriods).where(and(eq(payPeriods.id, req.params.id), eq(payPeriods.companyId, req.user.companyId)));
+      if (there) throw new HttpError(409, "This pay period was removed. Put it back first");
+      notFound("Pay period");
+    }
     notify(req.user.companyId, (await approverIds(req.user.companyId)).filter((id) => id !== req.user.sub), {
       kind: "payroll.reopened",
       title: `Pay period ${updated.periodStart} – ${updated.periodEnd} needs approval again`,
@@ -172,6 +193,28 @@ const routes: FastifyPluginAsync = async (app) => {
       link: { screen: "pay-period", id: updated.id },
     });
     return updated;
+  });
+
+  /**
+   * Takes a pending pay period off the lists: one left over from testing, or recorded before the schedule was right.
+   * Nobody's hours or time entries are touched, and it can be put back. An approved one is reopened first.
+   */
+  app.post<{ Params: { id: string } }>("/:id/remove", { preHandler: requireRole("admin", AREA) }, async (req) => {
+    const mine = and(eq(payPeriods.id, req.params.id), eq(payPeriods.companyId, req.user.companyId));
+    const [updated] = await db.update(payPeriods).set({ status: "removed", removedById: req.user.sub, removedAt: new Date() }).where(and(mine, eq(payPeriods.status, "pending"))).returning();
+    if (updated) return { id: updated.id, status: updated.status };
+    const [there] = await db.select({ status: payPeriods.status }).from(payPeriods).where(mine);
+    if (!there) notFound("Pay period");
+    if (there.status === "approved") throw new HttpError(409, "This pay period is approved. Reopen it first, then remove it");
+    return { id: req.params.id, status: there.status };
+  });
+
+  /** Puts a removed pay period back, waiting for approval. */
+  app.post<{ Params: { id: string } }>("/:id/restore", { preHandler: requireRole("admin", AREA) }, async (req) => {
+    const [updated] = await db.update(payPeriods).set({ status: "pending", removedById: null, removedAt: null })
+      .where(and(eq(payPeriods.id, req.params.id), eq(payPeriods.companyId, req.user.companyId), eq(payPeriods.status, "removed"))).returning();
+    if (!updated) notFound("Removed pay period");
+    return { id: updated.id, status: updated.status };
   });
 };
 
