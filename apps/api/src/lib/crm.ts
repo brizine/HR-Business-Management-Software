@@ -71,6 +71,7 @@ export async function leadAccepted(tx: Tx, o: { companyId: string; customerId: s
   const [c] = await tx.update(customers).set({ status: "active", updatedAt: new Date() })
     .where(and(eq(customers.id, o.customerId), eq(customers.companyId, o.companyId), eq(customers.status, "lead"))).returning({ id: customers.id });
   if (!c) return false;
+  await propertiesFollowCustomer(tx, { customerIds: [o.customerId], to: "active" });
   await offersForNewCustomer(tx, o);
   const tagId = await namedTag(tx, o.companyId, NEW_CUSTOMER_TAG);
   if (tagId) await tagCustomer(tx, { companyId: o.companyId, customerId: o.customerId, tagId, on: true, source: "accepted estimate", byId: o.byId });
@@ -129,5 +130,45 @@ export async function assignCustomer(tx: Tx, o: { companyId: string; propertyId:
     if (current.length) await tx.update(properties).set({ billingEmail: null, paymentMethodId: null, preferredPayment: null, cardExemptReason: null, cardExemptById: null, cardExemptAt: null, automationOffIds: [], updatedAt: new Date() }).where(eq(properties.id, o.propertyId));
   }
   const [row] = await tx.insert(propertyAssignments).values(o).returning();
+  // A lead's property isn't being serviced yet: it's a Lead too (unless it already has work on it).
+  if (o.role === "bill_to") {
+    const [c] = await tx.select({ status: customers.status }).from(customers).where(eq(customers.id, o.customerId));
+    if (c?.status === "lead") await tx.update(properties).set({ status: "lead", updatedAt: new Date() })
+      .where(and(eq(properties.id, o.propertyId), eq(properties.status, "active"), NO_OPEN_WORK));
+  }
   return row;
+}
+
+/*
+ * A property is Active (being serviced), a Lead (not serviced yet: an address someone asked about) or cancelled
+ * (Inactive), like customers. A lead's properties are Leads; they become Active when the lead becomes a customer, or
+ * when work is booked there, whoever the bill-to is.
+ */
+
+/** No work order waiting, on site or on hold at the property (finished, skipped and cancelled ones don't count). */
+const NO_OPEN_WORK = sql`not exists (select 1 from visits v where v.property_id = ${properties.id} and v.status in ('open', 'on_site', 'held'))`;
+const billedTo = (customerIds: string[]) =>
+  inArray(properties.id, sql`(select pa.property_id from property_assignments pa where pa.customer_id in (${sql.join(customerIds.map((id) => sql`${id}`), sql`, `)}) and pa.role = 'bill_to' and pa.end_date is null)`);
+
+/** Work was booked at these properties, so they're being serviced: any that were Leads become Active. */
+export async function propertyInService(tx: Tx, propertyIds: string | null | undefined | (string | null | undefined)[]) {
+  const ids = [...new Set([propertyIds].flat().filter((x): x is string => !!x))];
+  if (ids.length) await tx.update(properties).set({ status: "active", updatedAt: new Date() }).where(and(inArray(properties.id, ids), eq(properties.status, "lead")));
+}
+
+/**
+ * The customers turned from a lead into a customer (or back): the properties they're the bill-to for follow. A lead's
+ * properties become Leads only where no work is open there; inactive (cancelled) ones stay as they are.
+ */
+export async function propertiesFollowCustomer(tx: Tx, o: { customerIds: string[]; to: "active" | "lead" }) {
+  if (!o.customerIds.length) return;
+  if (o.to === "active") await tx.update(properties).set({ status: "active", updatedAt: new Date() }).where(and(billedTo(o.customerIds), eq(properties.status, "lead")));
+  else await tx.update(properties).set({ status: "lead", updatedAt: new Date() }).where(and(billedTo(o.customerIds), eq(properties.status, "active"), NO_OPEN_WORK));
+}
+
+/** After a property is made active again: a Lead if its bill-to is still a lead and nothing is booked there. */
+export async function leadIfBillToIsLead(tx: Tx, propertyId: string) {
+  const [c] = await tx.select({ status: customers.status }).from(propertyAssignments).innerJoin(customers, eq(customers.id, propertyAssignments.customerId))
+    .where(and(eq(propertyAssignments.propertyId, propertyId), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate)));
+  if (c?.status === "lead") await tx.update(properties).set({ status: "lead", updatedAt: new Date() }).where(and(eq(properties.id, propertyId), eq(properties.status, "active"), NO_OPEN_WORK));
 }

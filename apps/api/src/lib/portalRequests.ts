@@ -16,6 +16,7 @@ import { billToOf } from "./paymentMethods";
 import { autoFormIds, formsFor, syncVisitForms } from "./visitForms";
 import { storage } from "./storage";
 import { localParts } from "./tz";
+import { propertyInService } from "./crm";
 
 type Request = typeof websiteRequests.$inferSelect;
 /** The same ceiling as the office's own uploads to a customer's photos and documents. */
@@ -136,6 +137,8 @@ export async function workOrderFromRequest(companyId: string, requestId: string,
       if (was) return { id: was.id, number: was.number, label: visitNumber(was.number), made: false };
     }
     const number = await nextVisitNumber(tx, companyId);
+    // Work asked for there: a Lead property is being serviced now.
+    await propertyInService(tx, p.id);
     // On the property's assigned truck, with its usual people.
     const crewId = await assignedTruckOf(tx, companyId, p.id);
     const [v] = await tx.insert(visits).values({

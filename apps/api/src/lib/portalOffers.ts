@@ -171,7 +171,7 @@ export async function offerAudience(companyId: string, offer: Narrowing & { serv
   const rows = await db.selectDistinct({ id: properties.id, tagIds: properties.tagIds, mapCode: properties.mapCode }).from(properties)
     .innerJoin(propertyAssignments, and(eq(propertyAssignments.propertyId, properties.id), eq(propertyAssignments.role, "bill_to"), isNull(propertyAssignments.endDate)))
     .innerJoin(customers, and(eq(customers.id, propertyAssignments.customerId), eq(customers.status, "active")))
-    .where(and(eq(properties.companyId, companyId), eq(properties.status, "active")));
+    .where(and(eq(properties.companyId, companyId), ne(properties.status, "cancelled")));
   if (!rows.length) return 0;
   let onPackage: Set<string> | null = null;
   if (offer.packageIds.length) {

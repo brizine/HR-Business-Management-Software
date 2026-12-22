@@ -9,6 +9,7 @@ import { tripChargeCents } from "./mapCodes";
 import { autoFormIds, formsFor, syncVisitForms } from "./visitForms";
 import { companyToday } from "./payRates";
 import { VERIFY_FIRST, waitsForVerifying } from "./instantStart";
+import { propertyInService } from "./crm";
 
 /**
  * An accepted estimate with a package on it, started: the property goes on the package at the quoted prices (each
@@ -87,6 +88,7 @@ export async function startFromEstimate(companyId: string, estimateId: string, m
         const amount = lineAmount(l);
         const custom = await newRecordCustom(companyId, "workorder", undefined, await jobSources(companyId, propertyId, e.customerId));
         const forms = await formsFor(companyId, await autoFormIds(companyId, l.serviceTypeId ? [l.serviceTypeId] : []));
+        await propertyInService(tx, propertyId);
         for (let k = 0; k < Math.max(1, l.visits); k++) {
           const [v] = await tx.insert(visits).values({
             companyId, number: number++, title: l.visits > 1 ? `${l.description} (${k + 1} of ${l.visits})` : l.description, customerId: e.customerId, propertyId,

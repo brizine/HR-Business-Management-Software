@@ -8,7 +8,7 @@ import { contactColumns } from "../lib/propertyContacts";
 import { propertyContactNumberChanged, setContactTextService } from "../lib/contactTexting";
 import { locateAddress } from "../lib/dispatch";
 import { assignMapCode, placeProperty } from "../lib/mapCodes";
-import { automations, cancellationReasons, cancellations, customers, measurements, properties, propertyAssignments, propertyContacts } from "../db/schema";
+import { automations, cancellationReasons, cancellations, customers, measurements, properties, propertyAssignments, propertyContacts, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { cancelPreview, cancelProperty, cancelReasonFor } from "../lib/cancelling";
 import { refreshRoutes } from "../lib/dispatch";
@@ -17,7 +17,7 @@ import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { billingSettings } from "../lib/invoices";
 import { cardOnFileCheck } from "../lib/paymentMethods";
-import { assignCustomer, checkTags, customerInCompany, propertyInCompany, recordTagChanges, type Tx } from "../lib/crm";
+import { assignCustomer, checkTags, customerInCompany, leadIfBillToIsLead, propertyInCompany, recordTagChanges, type Tx } from "../lib/crm";
 import { idList } from "./customers";
 
 const AREA = "customers" as const;
@@ -33,7 +33,7 @@ const billToJoin = and(eq(propertyAssignments.propertyId, properties.id), eq(pro
 export function propertyListWhere(companyId: string, query: PropertyListQuery): SQL[] {
   const where: SQL[] = [eq(properties.companyId, companyId)];
   const status = query.status ?? "active";
-  if (status === "active" || status === "cancelled") where.push(eq(properties.status, status));
+  if (status === "active" || status === "lead" || status === "cancelled") where.push(eq(properties.status, status));
   const q = (query.q ?? "").trim().slice(0, 100);
   if (q) {
     const like = `%${q}%`;
@@ -428,9 +428,27 @@ const routes: FastifyPluginAsync = async (app) => {
       const p = await propertyInCompany(tx, companyId, req.params.id);
       if (p.status !== "cancelled") throw new HttpError(400, "That property isn't inactive");
       await tx.update(properties).set({ status: "active", updatedAt: new Date() }).where(eq(properties.id, p.id));
+      // Back as a Lead while its bill-to is still a lead and nothing is booked there.
+      await leadIfBillToIsLead(tx, p.id);
       await tx.update(cancellations).set({ reactivatedAt: new Date(), reactivatedById: sub }).where(and(eq(cancellations.propertyId, p.id), isNull(cancellations.propertyPackageId), isNull(cancellations.reactivatedAt)));
       return { ok: true };
     });
+  });
+
+  /**
+   * Active (being serviced) or Lead (not serviced yet), set by hand: say an existing customer asks about a second
+   * address. Inactive is Make inactive's job, with its reason; a Lead with work booked there can't be one.
+   */
+  app.post<{ Params: { id: string } }>("/:id/status", async (req) => {
+    const { status } = parse(z.object({ status: z.enum(["active", "lead"]) }), req.body);
+    const p = await propertyInCompany(db, req.user.companyId, req.params.id);
+    if (p.status === "cancelled") throw new HttpError(400, "That property is inactive; reactivate it first");
+    if (status === "lead") {
+      const [open] = await db.select({ n: sql<number>`count(*)::int` }).from(visits).where(and(eq(visits.propertyId, p.id), inArray(visits.status, ["open", "on_site", "held"])));
+      if (open.n > 0) throw new HttpError(400, `It has ${open.n === 1 ? "a work order" : `${open.n} work orders`} booked, so it's being serviced. Cancel ${open.n === 1 ? "it" : "them"} first to make it a lead`);
+    }
+    if (p.status !== status) await db.update(properties).set({ status, updatedAt: new Date() }).where(eq(properties.id, p.id));
+    return { ok: true, status };
   });
 
   /** What was cancelled at this property (whoever it was for) and hasn't come back, each with its old price and today's. */

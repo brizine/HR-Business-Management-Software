@@ -234,7 +234,7 @@ const ENDPOINTS: Endpoint[] = [
   },
   {
     method: "GET", path: "/properties", group: "Properties", summary: "List properties", scope: "customers:read",
-    query: z.object({ q: z.string().max(100).optional().describe("Street, city or property name."), status: z.enum(["active", "cancelled", "all"]).default("active"), ...page }),
+    query: z.object({ q: z.string().max(100).optional().describe("Street, city or property name."), status: z.enum(["active", "lead", "cancelled", "all"]).default("active").describe("active: being serviced. lead: not serviced yet. cancelled: inactive."), ...page }),
     example: { data: [{ id: "77b2…", name: null, address: "1201 Bluestem Dr, Norman, OK 73069", status: "active", mapCode: "N1", lawnSqFt: 8000, billTo: { id: "3f0c…", name: "Jane Example" } }], total: 1 },
     run: async (ctx, { query }) => {
       const r = await ctx.call("GET", "/properties", { query: { q: query.q, status: query.status, limit: query.limit, offset: query.offset } });

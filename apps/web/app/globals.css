@@ -2016,6 +2016,9 @@ body.drag-sorting, body.drag-sorting * { cursor: grabbing !important; user-selec
 .cl-table tr.picked td { background: var(--info-bg); }
 .cl-sort { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .cl-sort:hover { color: var(--primary); }
+/* Every column that sorts shows it: a faint ↕ until it's the one sorted by (then ▲ or ▼). */
+.cl-sort-hint { opacity: .45; font-size: .9em; }
+.cl-sort:hover .cl-sort-hint { opacity: .8; }
 .cl-notes { display: inline-block; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .cl-pager { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 10px; }
 .cl-pager select { width: auto; }

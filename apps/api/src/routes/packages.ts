@@ -15,7 +15,7 @@ import { assignedTruckOf, truckPeopleOn } from "../lib/truckDays";
 import { authenticate, requireRole } from "../lib/auth";
 import { cancelReasonFor, cancelVisits, holdVisits } from "../lib/cancelling";
 import { refreshRoutes } from "../lib/dispatch";
-import { propertyInCompany, type Tx } from "../lib/crm";
+import { propertyInCompany, propertyInService, type Tx } from "../lib/crm";
 import { fieldsFor, jobSources, newRecordCustom } from "../lib/customFields";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { billingSettings } from "../lib/invoices";
@@ -487,6 +487,8 @@ export async function enrollPackage(companyId: string, me: string | null, body: 
       companyId, propertyId: property.id, customerId: billTo.customerId, packageId: pkg.id, packageName: pkg.name, renewal: body.renewal, crewId: body.crewId ?? null,
       notes: body.notes ?? null, startedOn: today, createdById: me, renewedFromId: from, status: o.pending ? "pending" : "active",
     }).returning();
+    // A package started there: a Lead property is being serviced now.
+    await propertyInService(tx, property.id);
     if (waiting) await tx.update(propertyPackages).set({ callToRenew: false, updatedAt: new Date() }).where(eq(propertyPackages.id, waiting.id));
     await tx.insert(propertyPackageRounds).values(picks.map(({ round, pick }) => ({
       propertyPackageId: e.id, roundId: round.id, included: !!pick?.include, quantity: pick?.quantity ?? 1, unitPriceCents: pick?.unitPriceCents ?? null, budgetedHours: pick?.budgetedHours ?? round.budgetedHours ?? null,

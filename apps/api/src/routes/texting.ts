@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
-import { aliasedTable, and, arrayOverlaps, asc, desc, eq, ilike, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { aliasedTable, and, arrayOverlaps, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   INACTIVE_STATUSES, TEXT_FILTERS, TEXT_HISTORY_DAYS, TEXT_MAX, TEXT_MEDIA_MAX_BYTES, TEXT_MEDIA_TYPES, TEXT_SKIP_REASONS, TEXT_THREAD_STATUSES, customerName, formatPhone, textBodySchema, textGroupSchema,
@@ -367,7 +367,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const ids = [...new Set(rows.map((r) => r.c?.id).filter((x): x is string => !!x))];
     const places = ids.length ? await db.select({ customerId: propertyAssignments.customerId, street: properties.street, city: properties.city }).from(propertyAssignments)
       .innerJoin(properties, eq(properties.id, propertyAssignments.propertyId))
-      .where(and(inArray(propertyAssignments.customerId, ids), isNull(propertyAssignments.endDate), eq(properties.status, "active"))).orderBy(asc(properties.createdAt)) : [];
+      .where(and(inArray(propertyAssignments.customerId, ids), isNull(propertyAssignments.endDate), ne(properties.status, "cancelled"))).orderBy(asc(properties.createdAt)) : [];
     return {
       on, now,
       calls: rows.map(({ p, c, e }) => {
@@ -633,12 +633,12 @@ const routes: FastifyPluginAsync = async (app) => {
     return { total, rows: rows.map(customerPick) };
   });
 
-  /** Active properties by address, city, ZIP or bill-to name, Map Code, property tags and the bill-to's tags (any of each). A property adds its bill-to customer. */
+  /** Active and lead properties (not inactive ones) by address, city, ZIP or bill-to name, Map Code, property tags and the bill-to's tags (any of each). A property adds its bill-to customer. */
   app.get<{ Querystring: { q?: string; mapCode?: string; tags?: string; customerTags?: string; offset?: string; all?: string } }>("/pick/properties", manager, async (req) => {
     const { companyId } = req.user;
     const billTo = aliasedTable(customers, "bill_to");
     const ids = (v?: string) => (v ?? "").split(",").filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 50);
-    const where: SQL[] = [eq(properties.companyId, companyId), eq(properties.status, "active")];
+    const where: SQL[] = [eq(properties.companyId, companyId), ne(properties.status, "cancelled")];
     const q = (req.query.q ?? "").trim().slice(0, 100);
     if (q) {
       const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;

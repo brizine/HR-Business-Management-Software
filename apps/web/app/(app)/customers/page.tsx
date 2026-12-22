@@ -314,7 +314,7 @@ function Customers() {
                 <th className="no-print cl-check"><input type="checkbox" aria-label="Select all on this page" checked={allPicked || allMatching} onChange={(e) => { setAllMatching(false); setPicked(e.target.checked ? rows.map((r) => r.id) : []); }} /></th>
                 {visible.map((c) => (
                   <th key={c.key} className={c.align === "right" ? "num" : undefined} aria-sort={sort === c.key ? (dir === "asc" ? "ascending" : "descending") : undefined}>
-                    {c.sort ? <button type="button" className="cl-sort" onClick={() => sortBy(c.key)}>{c.label}{sort === c.key ? (dir === "asc" ? " ▲" : " ▼") : ""}</button> : c.label}
+                    {c.sort ? <button type="button" className="cl-sort" onClick={() => sortBy(c.key)} title={`Sort by ${c.key === "number" ? "customer number" : c.key === "name" ? "name, A to Z" : c.label.toLowerCase()}; click again to turn the order around`}>{c.label}{sort === c.key ? (dir === "asc" ? " ▲" : " ▼") : <span className="cl-sort-hint" aria-hidden> ↕</span>}</button> : c.label}
                   </th>
                 ))}
               </tr>

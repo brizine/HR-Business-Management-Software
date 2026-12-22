@@ -96,7 +96,9 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   // On a property as both its bill-to and its resident: one row, saying both (the bill-to's comes first).
   const current = c.properties.filter((p: any) => !p.endDate).reduce((list: any[], p: any) => { const had = list.find((x) => x.id === p.id); if (had) had.both = had.role !== p.role; else list.push({ ...p }); return list; }, []);
   const past = c.properties.filter((p: any) => p.endDate);
-  const propCounts: Record<PropTab, any[]> = { all: current, active: current.filter((p: any) => p.status !== "cancelled"), inactive: current.filter((p: any) => p.status === "cancelled") };
+  const propCounts: Record<PropTab, any[]> = {
+    all: current, active: current.filter((p: any) => p.status === "active"), lead: current.filter((p: any) => p.status === "lead"), inactive: current.filter((p: any) => p.status === "cancelled"),
+  };
   const shownProps = propCounts[propTab] ?? current;
   const toggle = (k: string) => (o: boolean) => setOpen(o ? k : null);
   const reload = () => { customer.reload(); setVersion((v) => v + 1); };
@@ -249,7 +251,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
                 </div>
               )}
               {shownProps.length ? <PropertyTable rows={shownProps} tags={tags} autoCodes={autoCodes} />
-                : <Empty>{!current.length ? "Not on any property yet." : propTab === "active" ? "No active properties." : "No inactive properties."}</Empty>}
+                : <Empty>{!current.length ? "Not on any property yet." : `No ${PROP_TAB_LABELS[propTab].toLowerCase()} properties.`}</Empty>}
               {past.length > 0 && (
                 <>
                   <button className="btn" onClick={() => setShowPast(!showPast)}>{showPast ? "Hide" : "Show"} past properties ({past.length})</button>
@@ -296,9 +298,9 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
 }
 
 /** The Properties box's filter: every property they're on now, or only the active (or inactive) ones. */
-const PROP_TABS = ["all", "active", "inactive"] as const;
+const PROP_TABS = ["all", "active", "lead", "inactive"] as const;
 type PropTab = (typeof PROP_TABS)[number];
-const PROP_TAB_LABELS: Record<PropTab, string> = { all: "All", active: "Active", inactive: "Inactive" };
+const PROP_TAB_LABELS: Record<PropTab, string> = { all: "All", active: "Active", lead: "Lead", inactive: "Inactive" };
 
 function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any[]; past?: boolean; /** Map Codes come from the outlines: a property without one is flagged. */ autoCodes?: boolean }) {
   return (

@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { forecastIcon, windTopMph, type Forecast, type ForecastAlert, type ForecastHour, type ForecastPeriod, type WeatherLink } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, properties } from "../db/schema";
@@ -184,7 +184,7 @@ export async function forecastSpot(companyId: string, real = true): Promise<Fore
   }
   const [mid] = await db.select({
     lat: sql<number | null>`percentile_cont(0.5) within group (order by ${properties.lat})`, lng: sql<number | null>`percentile_cont(0.5) within group (order by ${properties.lng})`,
-  }).from(properties).where(and(eq(properties.companyId, companyId), eq(properties.status, "active"), isNotNull(properties.lat), isNotNull(properties.lng)));
+  }).from(properties).where(and(eq(properties.companyId, companyId), ne(properties.status, "cancelled"), isNotNull(properties.lat), isNotNull(properties.lng)));
   if (mid?.lat != null && mid.lng != null) return { lat: Number(mid.lat), lng: Number(mid.lng), from: "properties" };
   // A ZIP code or a town on its own is enough to go on.
   if (co.zip || (co.city && co.state)) {

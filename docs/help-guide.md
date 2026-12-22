@@ -45,7 +45,8 @@ The small rounded status labels (pills) on every page use the same colours:
   or gets invoices.
 
 So a customer's or property's page says **Lead** (solid blue), **Active** (green) or **Inactive** (red) beside its
-name, and the Customers and Properties lists show the same in their Status column. Tags are different: each tag
+name, and the Customers and Properties lists show the same in their Status column. For a property, **Active** means
+it's being serviced and **Lead** means it isn't yet (see **Lead properties** below). Tags are different: each tag
 has its own colour, picked when the tag is made. The dispatch board's map has its own key for **Color events by…**
 (see Dispatch Boards).
 
@@ -860,7 +861,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       On a window too short to hold it, it uses the window's full height and only then do its lists scroll. (The
       Columns boxes on the Waiting list and Dispatch pages do the same.)
     - Your choice is kept for you in this browser.
-  - **Sorting:** click a column heading to sort by it, and again to reverse.
+  - **Sorting:** click a column heading to sort by it, and again to reverse. Headings that sort show a faint **↕**;
+    the one sorted by shows **▲** or **▼**. **Customer** sorts A to Z by the name as it's shown (a person by first
+    name, then last; a business or HOA by its name), and **#** sorts by customer number.
   - **Selecting:** tick customers (or the box at the top for the whole page) to **Add tag**, **Remove tag**,
     **Change status**, **Export selected** or **Print selected**.
     - When the whole page is ticked and more customers match, **Select all N matching** picks every customer the
@@ -1029,9 +1032,9 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       - **Coming up:** a work order a prepayment will pay for says **Prepaid (PP-3)** (a prepayment with money left,
         for its property or any, and for a service on it or any); one on level billing says **Level billing LB-2**.
       - The tab you were on is remembered for you, on every customer's page.
-    - **Properties**, with when each was last serviced and next scheduled. **All**, **Active** and **Inactive** at
-      the top (with how many of each) show every property they're on, or only the active or inactive ones; Crewdesk
-      remembers the choice for you. Properties they're no longer on are under **Show past properties**.
+    - **Properties**, with when each was last serviced and next scheduled. **All**, **Active**, **Lead** and
+      **Inactive** at the top (with how many of each) show every property they're on, or only those with that
+      status; Crewdesk remembers the choice for you. Properties they're no longer on are under **Show past properties**.
     - **Estimates**.
     - **Invoices:** tabs for **All**, **Open** (still owed), **Paid**, **Drafts** and **Not invoiced yet**, each
       with how many it holds; the heading says how many invoices they have and how many are open. Each invoice
@@ -1060,7 +1063,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     "30 days (your usual terms)" or "8.25% (your usual rate)", and the box shows it too while it's blank. New invoices use their days to pay and notes. Invoices made from work orders also
     get their discount. The invoice and estimate forms start with their discount filled in.
 - **Properties** (Operations → Properties): search by address, ZIP, label or customer; filter by **Map Code
-  starts with** (e.g. 80 for 800–809; type **none** for properties without one), status, property tags, and the
+  starts with** (e.g. 80 for 800–809; type **none** for properties without one), **Status** (**Active**, **Lead**,
+  **Inactive** or **All**; Active is where it starts), property tags, and the
   bill-to customer's tags (e.g. properties whose customer is tagged Commercial). **Cell phone** shows only the
   properties whose bill-to customer has a cell phone on file (**With a cell phone**), or doesn't (**Without a cell
   phone**, which includes a property with no bill-to). **Select all that match** uses it too. **Automation** finds the
@@ -1226,6 +1230,18 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     hidden, like the items in any other box.
 - **Adding or editing a property** (the **Edit** button, or **Add a property** on a customer): the address, the
   sales tax rate, **Add image**, the same **Property details** fields and the tags.
+- **Lead properties:** a property is **Active** (being serviced), a **Lead** (not serviced yet) or **Inactive**,
+  like a customer.
+  - **Who's a Lead:** a lead's properties are Leads, including any added later and the ones they had when this came
+    in. A property with work booked there (a work order waiting, on site or on hold) stays Active.
+  - **Becoming Active by itself:** when the lead becomes a customer (they accept an estimate, or you change their
+    status), when an estimate for that property is accepted, or when work is booked there (a work order, a package,
+    a recurring series, or a request from the customer portal), whoever the bill-to is.
+  - **By hand:** on the property's page, **Make it a lead** beside the status (say an existing customer asks about a
+    second address) or **Make active**. A property with work booked can't be made a Lead: cancel the work first.
+  - **Back to a lead:** marking a customer a lead again makes their properties Leads, except those with work booked.
+    Reactivating an inactive property brings it back as a Lead while its bill-to is still a lead.
+  - Leads still get everything a property gets: estimates, texts and emails, the customer portal, Make inactive.
 - **Inactive customers and properties:** **Make inactive** (the **power button** ⏻ at the top right of a
   customer's or a property's page) asks for a reason from the list, an effective date and a comment (required for some reasons, such as
   Other). Making a customer inactive also makes the properties they're the bill-to for inactive; properties

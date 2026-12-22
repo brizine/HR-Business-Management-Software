@@ -1636,7 +1636,7 @@ export const properties = pgTable(
     cardExemptAt: timestamp("card_exempt_at", { withTimezone: true }),
     accessNotes: text("access_notes"),
     notes: text("notes"),
-    /** "active" or "cancelled". */
+    /** "active" (being serviced), "lead" (not serviced yet: a lead's address, or one asked about) or "cancelled" (inactive). */
     status: text("status").notNull().default("active"),
     tagIds: uuid("tag_ids").array().notNull().default(sql`ARRAY[]::uuid[]`),
     /** Automations turned off for this property (its page → Automations): ones about a work order, estimate, invoice, payment or to-do here. */
