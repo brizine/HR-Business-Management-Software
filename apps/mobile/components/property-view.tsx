@@ -6,6 +6,7 @@ import { askAgreement } from "@/lib/confirm";
 import { money, type FieldPhone, type FieldProperty, type FieldVisit } from "@/lib/field";
 import { openMap } from "./my-work-orders";
 import { EstimateBox } from "./estimate-box";
+import { LawnThumb } from "./lawn-picture";
 import { PaymentBox } from "./payment-box";
 import { Badge, Button, Card, Divider, ErrorText, Input, Row, Txt, useTheme } from "./ui";
 
@@ -76,17 +77,23 @@ export function PropertyView({ data, onChanged, startEstimate = false }: {
   return (
     <View style={{ gap: 12 }}>
       <Card>
-        <Row>
-          <Txt style={{ fontSize: 20, fontWeight: "700", flex: 1 }}>{customer?.name ?? "No customer"}</Txt>
-          {p.inactive ? <Badge value="inactive" /> : null}
-        </Row>
-        <Pressable onPress={() => openMap(p.address, p.lat, p.lng)} accessibilityRole="link" accessibilityLabel={`Directions to ${p.address}`}>
-          <Txt style={{ color: t.primary }}>{p.address}</Txt>
-        </Pressable>
-        {p.tags.length ? <Txt muted>Tags: {p.tags.map((x) => x.name).join(", ")}</Txt> : null}
-        {p.lawnSqft ? <Txt muted>Lawn: {p.lawnSqft.toLocaleString()} sq ft</Txt> : null}
-        {customer?.prefersCall ? <Txt style={{ fontWeight: "600" }}>Prefers a phone call</Txt> : null}
-        {p.hasLawnPicture || data.photoCount ? (
+        {/* The customer's info, with the lawn picture (when the property is measured) at the right: tap it to see it full size. */}
+        <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Row>
+              <Txt style={{ fontSize: 20, fontWeight: "700", flex: 1 }}>{customer?.name ?? "No customer"}</Txt>
+              {p.inactive ? <Badge value="inactive" /> : null}
+            </Row>
+            <Pressable onPress={() => openMap(p.address, p.lat, p.lng)} accessibilityRole="link" accessibilityLabel={`Directions to ${p.address}`}>
+              <Txt style={{ color: t.primary }}>{p.address}</Txt>
+            </Pressable>
+            {p.tags.length ? <Txt muted>Tags: {p.tags.map((x) => x.name).join(", ")}</Txt> : null}
+            {p.lawnSqft ? <Txt muted>Lawn: {p.lawnSqft.toLocaleString()} sq ft</Txt> : null}
+            {customer?.prefersCall ? <Txt style={{ fontWeight: "600" }}>Prefers a phone call</Txt> : null}
+          </View>
+          {p.hasLawnPicture ? <LawnThumb propertyId={p.id} /> : null}
+        </View>
+        {data.photoCount ? (
           <Row style={{ justifyContent: "flex-start", gap: 16 }}>
             {data.photoCount ? (
               <Pressable onPress={() => router.push({ pathname: "/property-photos/[id]", params: { id: p.id, address: p.address } } as never)} accessibilityRole="link">

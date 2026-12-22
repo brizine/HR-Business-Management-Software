@@ -22,7 +22,7 @@ export interface AuthUser {
   role: Role;
   /** employees.token_version when issued; bumping it signs the person out everywhere. */
   ver?: number;
-  purpose?: TokenPurpose | "view" | "portal" | "label" | "lawn";
+  purpose?: TokenPurpose | "view" | "portal" | "label" | "lawn" | "lawn-overlay";
   /**
    * "pin": the app was reopened with a PIN on a truck tablet. Such a session reaches everyday field work only; anything
    * else answers "confirm_needed" until the person confirms with their two-factor code or password.
@@ -32,7 +32,7 @@ export interface AuthUser {
   doc?: string;
   /** For "label" tokens: the one product label it opens. */
   label?: string;
-  /** A lawn-picture link: the property whose measurement it opens. */
+  /** A lawn-picture link (or its outlines image, "lawn-overlay"): the property whose measurement it opens. */
   property?: string;
   /** For "portal" tokens (customers, where sub is their email): set when staff use "View as customer". */
   staff?: string;
