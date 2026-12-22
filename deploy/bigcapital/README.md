@@ -15,8 +15,10 @@ This folder installs it with Bigcapital's **official** Docker setup, and adds
 
 - **A small Linux server (VPS)** running Ubuntu 22.04 or 24.04, with 4 GB of memory and 2 CPUs (8 GB if
   you'll have many users), and 40 GB+ of disk. Examples: DigitalOcean, Hetzner, Linode, or Amazon
-  Lightsail, at roughly $15–25 a month. SiteGround shared hosting can't run it (no Docker).
-- **A web address** for it, e.g. `books.prospray.net`. You can keep the domain at SiteGround.
+  Lightsail, at roughly $15–25 a month. Shared web hosting can't run it (no Docker), and neither can
+  App Platform alongside Crewdesk.
+- **A web address** for it, e.g. `books.prospray.net`, on a domain whose DNS you can change (prospray.net's DNS is
+  at Cloudflare).
 - **The email address** you'll sign up with. Only this address can create an account; you invite
   everyone else from inside Bigcapital.
 - **(Optional) An outgoing email account (SMTP)** so Bigcapital can send invoices and invitations,
@@ -25,8 +27,9 @@ This folder installs it with Bigcapital's **official** Docker setup, and adds
 ## Step by step
 
 1. **Create the server.** Pick Ubuntu 24.04 with 4 GB of memory. Note its IP address.
-2. **Point the web address at it.** In SiteGround: *Site Tools → Domain → DNS Zone Editor*, add an
-   **A record**: name `books`, value the server's IP address. It can take a few minutes to an hour
+2. **Point the web address at it.** In Cloudflare: the domain → *DNS → Records → Add record*, add an
+   **A record**: name `books`, value the server's IP address, **Proxy status: DNS only** (grey cloud) so
+   the server can get its own HTTPS certificate. It can take a few minutes to an hour
    to take effect.
 3. **Open the firewall** for web traffic (most providers allow it by default; if yours has a
    firewall panel, allow ports **80** and **443**, and **22** for SSH).

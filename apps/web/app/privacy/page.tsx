@@ -8,7 +8,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = { title: "Privacy Policy · Crewdesk" };
 
 const COMPANY = "ProSpray Lawn & Pest";
-const EFFECTIVE = "November 17, 2026";
+const EFFECTIVE = "December 22, 2026";
 /** Where people send privacy questions and requests. */
 const CONTACT_EMAIL = process.env.NEXT_PUBLIC_PRIVACY_EMAIL || "info@prospraylawns.com";
 
@@ -69,7 +69,7 @@ export default function Privacy() {
         help us run Crewdesk, under obligations to protect it, or when required by law:
       </p>
       <ul>
-        <li>Website and database hosting (SiteGround) and encrypted backups.</li>
+        <li>Website and database hosting (DigitalOcean), file storage (Cloudflare) and encrypted backups.</li>
         <li>Email delivery, and text-message delivery (Twilio) for people who opt in to texts.</li>
         <li>Push notifications through Expo, Apple and Google.</li>
         <li>Payroll and accounting services we use to pay you and keep our books.</li>

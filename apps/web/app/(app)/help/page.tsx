@@ -113,7 +113,7 @@ function HelpPage() {
           <h2>Help Assistant Not Set Up Yet</h2>
           <p style={{ margin: 0 }}>
             {me?.user.role === "owner" || me?.user.role === "admin"
-              ? "To turn it on, add an Anthropic API key as ANTHROPIC_API_KEY in the server's environment variables (on SiteGround: Node.js → Environment variables), then Save and deploy."
+              ? "To turn it on, add an Anthropic API key as ANTHROPIC_API_KEY in the server's environment variables (on DigitalOcean: App Platform → the Crewdesk app → Settings → the service → Environment Variables → Edit, tick Encrypt), then Save. The app redeploys by itself in a few minutes."
               : "Ask your Crewdesk admin to turn it on."}
             {" "}Meanwhile, the <a href="#" onClick={(e) => { e.preventDefault(); setTab("manual"); }}>User Manual</a> has everything the assistant knows.
           </p>
