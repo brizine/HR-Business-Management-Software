@@ -106,7 +106,8 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   tick them off, add one (**+ New to-do**) or open the To-dos page (**View all**).
 - **Search:** click it before typing for quick links (Customers, Team, Shifts and Account settings). Then type and
   the matches drop down under the box, grouped:
-  - **Customers** (name, email, phone or customer number) and **Properties** (street, property name or ZIP);
+  - **Customers** (name, email, phone or customer number) and **Properties** (street, property name or ZIP), each
+    with its **Active**, **Lead** or **Inactive** badge at the end of the row (inactive ones come last);
     **» See all customers…** opens the Customers list already searching for what you typed.
   - **Invoices** by number (**1043**, **#1043** or **inv 1043**) or PO number, with the customer, total and status.
   - **Payments** by check or reference number (**4417** finds "Check 4417", the invoice it paid and who paid it).

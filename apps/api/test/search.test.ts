@@ -44,6 +44,19 @@ describe("search", () => {
     expect((await call("GET", "/search?q=p", "owner")).body.results).toEqual([]);
   });
 
+  it("customers and properties carry their status for the badge at the end of the row", async () => {
+    const prairie = (await call("GET", "/search?q=prairie", "owner")).body.results.find((h: { kind: string }) => h.kind === "customer");
+    expect(prairie).toMatchObject({ title: "Prairie Property Management", status: "active" });
+    expect(prairie.sub).not.toMatch(/active|lead|inactive/);
+    const lead = (await call("GET", "/search?q=faraway", "owner")).body.results.find((h: { kind: string }) => h.kind === "customer");
+    expect(lead).toMatchObject({ title: "Pat Faraway", status: "lead" });
+    const elm = (await call("GET", "/search?q=elm%20st", "owner")).body.results.filter((h: { kind: string }) => h.kind === "property");
+    expect(elm.length).toBeGreaterThan(0);
+    for (const h of elm) expect(["active", "lead", "cancelled"]).toContain(h.status);
+    // Other kinds of result have no status badge.
+    expect((await call("GET", "/search?q=terry", "owner")).body.results[0].status).toBeUndefined();
+  });
+
   it("techs don't see customers or properties", async () => {
     const r = await call("GET", "/search?q=prairie", "tech");
     expect(r.body.results.map((h: { kind: string }) => h.kind)).toEqual(["asset"]);

@@ -10,6 +10,8 @@ import { visitVisibility } from "./visits";
 export interface SearchHit {
   kind: "customer" | "property" | "visit" | "invoice" | "payment" | "service" | "employee" | "asset" | "workOrder" | "todo";
   id: string; title: string; sub: string | null; href: string;
+  /** Customers and properties: active, lead or cancelled (shown as an "Inactive" badge at the end of the row). */
+  status?: string;
 }
 
 const money = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -44,23 +46,23 @@ const routes: FastifyPluginAsync = async (app) => {
       const cs = await db.select({ id: customers.id, number: customers.number, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName, status: customers.status, email: customers.email })
         .from(customers).where(and(eq(customers.companyId, companyId), or(...match)))
         .orderBy(sql`${customers.status} = 'cancelled'`, asc(customers.lastName)).limit(6);
-      for (const c of cs) out.push({ kind: "customer", id: c.id, title: customerName(c), sub: [`#${c.number}`, c.status !== "active" ? c.status : null, c.email].filter(Boolean).join(" · "), href: `/customers/${c.id}` });
+      for (const c of cs) out.push({ kind: "customer", id: c.id, title: customerName(c), sub: [`#${c.number}`, c.email].filter(Boolean).join(" · "), href: `/customers/${c.id}`, status: c.status });
 
       const ps = await db.select({ id: properties.id, name: properties.name, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip, status: properties.status })
         .from(properties).where(and(eq(properties.companyId, companyId), or(ilike(properties.street, like), ilike(properties.name, like), ilike(properties.zip, like))))
         .orderBy(sql`${properties.status} = 'cancelled'`, asc(properties.street)).limit(6);
-      for (const p of ps) out.push({ kind: "property", id: p.id, title: p.street, sub: [p.name, formatAddress({ city: p.city, state: p.state, zip: p.zip }), p.status === "cancelled" ? "inactive" : null].filter(Boolean).join(" · "), href: `/properties/${p.id}` });
+      for (const p of ps) out.push({ kind: "property", id: p.id, title: p.street, sub: [p.name, formatAddress({ city: p.city, state: p.state, zip: p.zip })].filter(Boolean).join(" · "), href: `/properties/${p.id}`, status: p.status });
 
       // A tenant or other contact on a property (not a customer): their name, email or phone finds the property.
       const kMatch = [ilike(propertyContacts.name, like), ilike(propertyContacts.nickname, like), ilike(propertyContacts.email, like)];
       if (digits.length >= 4) kMatch.push(sql`regexp_replace(concat_ws(' ', ${propertyContacts.cellPhone}, ${propertyContacts.homePhone}, ${propertyContacts.workPhone}, ${propertyContacts.otherPhone}), '\\D', '', 'g') like ${`%${digits}%`}`);
-      const ks = await db.select({ id: properties.id, street: properties.street, city: properties.city, name: propertyContacts.name, relation: propertyContacts.relation, phone: propertyContacts.phone, endDate: propertyContacts.endDate })
+      const ks = await db.select({ id: properties.id, street: properties.street, city: properties.city, status: properties.status, name: propertyContacts.name, relation: propertyContacts.relation, phone: propertyContacts.phone, endDate: propertyContacts.endDate })
         .from(propertyContacts).innerJoin(properties, eq(properties.id, propertyContacts.propertyId))
         .where(and(eq(propertyContacts.companyId, companyId), or(...kMatch)))
         .orderBy(sql`${propertyContacts.endDate} is not null`, asc(propertyContacts.name)).limit(6);
       for (const k of ks) {
         if (out.some((h) => h.kind === "property" && h.id === k.id)) continue;
-        out.push({ kind: "property", id: k.id, title: k.street, sub: [`${k.relation}: ${k.name}${k.endDate ? " (moved out)" : ""}`, k.phone, k.city].filter(Boolean).join(" · "), href: `/properties/${k.id}` });
+        out.push({ kind: "property", id: k.id, title: k.street, sub: [`${k.relation}: ${k.name}${k.endDate ? " (moved out)" : ""}`, k.phone, k.city].filter(Boolean).join(" · "), href: `/properties/${k.id}`, status: k.status });
       }
 
       const who = { kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName };

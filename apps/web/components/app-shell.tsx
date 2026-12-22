@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatTodoTime, hoursLabel } from "@crewdesk/shared";
+import { formatTodoTime, hoursLabel, statusWord } from "@crewdesk/shared";
 import { API_URL, api, fmtDateTime } from "@/lib/api";
 import { hrefFor } from "@/lib/links";
 import { useAuth } from "@/lib/auth";
@@ -11,6 +11,7 @@ import { Icon } from "@/components/icons";
 import { TextsButton } from "./texting";
 import { EmailButton, PhoneButton, WeatherButton } from "./topbar-extras";
 import { useHelp } from "./help-window";
+import { Badge } from "./ui";
 import { ClockActions, clockWords, useClockPunch } from "@/components/clock-card";
 import { TestBadge, backToRealCompany, openTestCompany } from "@/components/test-company";
 import { THEME_CHOICES, setTheme, useTheme } from "@/lib/theme";
@@ -365,7 +366,8 @@ function ProfileMenu() {
   );
 }
 
-type Hit = { kind: string; id: string; title: string; sub: string | null; href: string };
+/** `status` (customers and properties): shown as the Active / Lead / Inactive badge at the end of the row. */
+type Hit = { kind: string; id: string; title: string; sub: string | null; href: string; status?: string };
 const KIND_LABELS: Record<string, string> = {
   page: "Pages", customer: "Customers", property: "Properties", visit: "Work Orders", invoice: "Invoices", payment: "Payments", service: "Price List",
   employee: "People", asset: "Fleet", workOrder: "Repair Orders", todo: "To-dos", quick: "Quick Links", account: "Account",
@@ -430,7 +432,12 @@ function ResultList({ list, active, setActive, go, empty }: { list: Hit[]; activ
             {heading}
             <button type="button" role="option" aria-selected={i === active} className={`${i === active ? "active" : ""}${h.id === "see-all" ? " see-all" : ""}`}
               onMouseEnter={() => setActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => go(h)}>
-              {h.id === "see-all" ? <span>» {h.title}</span> : <><strong>{h.title}</strong>{h.sub && <span className="muted"> · {h.sub}</span>}</>}
+              {h.id === "see-all" ? <span>» {h.title}</span> : (
+                <span className="search-hit">
+                  <span className="search-hit-text"><strong>{h.title}</strong>{h.sub && <span className="muted"> · {h.sub}</span>}</span>
+                  {h.status && <Badge value={h.status} text={statusWord(h.status)} />}
+                </span>
+              )}
             </button>
           </div>
         );
