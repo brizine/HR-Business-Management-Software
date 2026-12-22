@@ -236,6 +236,8 @@ if (ONLY.has("customers")) {
         termsDays: /net\s*(\d+)/i.test(c["Billing Terms (SA)"] ?? "") ? Number(/net\s*(\d+)/i.exec(c["Billing Terms (SA)"])![1]) : null,
         custom: { ...(c["Bill Type (SA)"] ? { [customFieldIds["customer:SA Bill Type"]]: c["Bill Type (SA)"] } : {}) } as Record<string, string>,
         updatedAt: new Date(),
+        // "Customer since" on their page is the record's creation date: SA's Client Since (a lead's Lead Since) when known.
+        ...(blank(c["Client Since"]) || blank(c["Lead Since"]) ? { createdAt: new Date(`${blank(c["Client Since"]) ?? blank(c["Lead Since"])}T12:00:00Z`) } : {}),
       };
       const had = linked("customer", key);
       if (had) { if (!DRY) await tx.update(customers).set(values).where(eq(customers.id, had)); bump("customers updated"); }
