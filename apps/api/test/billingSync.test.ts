@@ -18,6 +18,8 @@ const calls: Call[] = [];
 let failInvoices = false;
 /** A Bigcapital that answers 404 to every DELETE (a wrong request), or just to the paths in `lost` (already gone). */
 let noDeleteRoute = false;
+/** How many of the next DELETEs Bigcapital answers with "too many requests" (and a 7-second Retry-After). */
+let tooMany = 0;
 const lost = new Set<string>();
 let failJournals = false;
 let taxFeatureOff = true;
@@ -65,6 +67,7 @@ function fake() {
       }
       if (req.method === "POST" && path === "/customers") return send(201, { id: nextId++, displayName: body.displayName });
       if (req.method === "PUT" && path.startsWith("/customers/")) return send(200, { id: Number(path.split("/")[2]) });
+      if (req.method === "DELETE" && tooMany > 0) { tooMany--; res.setHeader("Retry-After", "7"); return send(429, { message: "ThrottlerException: Too Many Requests" }); }
       if (req.method === "DELETE" && (noDeleteRoute || lost.has(path))) return send(404, { message: `Cannot DELETE ${path}` });
       if (path.startsWith("/sale-invoices")) {
         if (failInvoices) return send(500, { message: "Bigcapital is restarting" });
@@ -594,5 +597,24 @@ describe("Bigcapital billing sync", () => {
     expect(finished).toMatchObject({ halted: "", alreadyGone: 1, unconfirmed: [], failed: [] });
     expect(finished.removed.invoices).toBe(6);
     for (const id of made) expect(await bcIdOf(id)).toBeNull();
+  });
+  it("when Bigcapital says too many requests, the clean-up waits as long as it asks and carries on", async () => {
+    const [{ companyId }] = await db.select({ companyId: customers.companyId }).from(customers).where(eq(customers.id, ID.rita));
+    const made: string[] = [];
+    for (let n = 0; n < 2; n++) {
+      const [inv] = await db.insert(invoices).values({ companyId, number: 883001 + n, customerId: ID.rita, status: "sent", issueDate: "2016-06-01", dueDate: "2016-06-01", subtotalCents: 3000, discountCents: 0, taxCents: 0, totalCents: 3000 }).returning();
+      await db.insert(invoiceLines).values({ invoiceId: inv.id, description: "Round 4", quantity: 1, unitPriceCents: 3000, amountCents: 3000, serviceDate: "2016-06-01" });
+      await db.insert(importLinks).values({ companyId, source: "service-autopilot", kind: "invoice", externalId: `t-${n}-${suffix}`, localId: inv.id });
+      expect(await syncInvoice(companyId, inv.id)).toBe("posted");
+      made.push(inv.id);
+    }
+    tooMany = 3;
+    const waits: number[] = []; const lines: string[] = [];
+    const done = await unpostImported(companyId, { confirm: true, gapMs: 0, sleep: async (ms) => { waits.push(ms); }, log: (l) => lines.push(l) });
+    expect(waits).toEqual([8000, 8000, 8000]);
+    expect(done).toMatchObject({ pauses: 3, failed: [], halted: "" });
+    expect(done.removed.invoices).toBe(2);
+    for (const id of made) expect((await db.select().from(invoices).where(eq(invoices.id, id)))[0].bigcapitalInvoiceId).toBeNull();
+    expect(lines.join("\n")).toMatch(/asked for a pause: waiting 8s/);
   });
 });

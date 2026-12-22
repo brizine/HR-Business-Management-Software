@@ -8,7 +8,8 @@
  * - Amounts are in the organization's currency units (dollars, not cents).
  */
 export class BigcapitalError extends Error {
-  constructor(message: string, readonly status?: number) {
+  /** `retryAfter`: the seconds Bigcapital asked us to wait (its Retry-After header) when it says "too many requests". */
+  constructor(message: string, readonly status?: number, readonly retryAfter?: number) {
     super(message);
   }
 }
@@ -53,7 +54,7 @@ export function bigcapital(baseUrl: string, apiKey: string, timeoutMs = 15_000) 
       const errs = (data?.errors ?? []) as { type?: string; message?: string }[];
       const detail = errs.map((e) => e.message || e.type).filter(Boolean).join("; ") || data?.message || text.slice(0, 200) || res.statusText;
       if (res.status === 401 || res.status === 403) throw new BigcapitalError(`Bigcapital refused the API key (${detail}). Make a new key in Bigcapital under Preferences → API keys.`, res.status);
-      throw new BigcapitalError(`Bigcapital said: ${detail}`, res.status);
+      throw new BigcapitalError(`Bigcapital said: ${detail}`, res.status, Number(res.headers.get("retry-after")) || undefined);
     }
     return data;
   }

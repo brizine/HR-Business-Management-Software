@@ -149,6 +149,10 @@ protects the books from a wrong answer: if Bigcapital says it can't find a recor
 record until a real removal of the same kind has worked in the same run, and it stops altogether after five
 not-founds with no success or 25 failures in a row.
 
+Bigcapital limits how fast it may be asked (the first real run was refused with "Too Many Requests" after about
+300 removals). The command spaces its requests out and, when Bigcapital still asks for a pause, waits as long as it
+says and carries on. With about 21,000 records, allow an hour and a half.
+
 Still with the office afterwards: map-code areas; the card re-entry campaign (filter `SA Bill Type` = AUTOPAY, turn
 autopay on and lift the card exemption per customer as cards arrive); the $6,597 of open customer credit; renewing the
 2027 season on the packages; cancelling SA once the spot checks are done. Every imported row keeps its SA id in

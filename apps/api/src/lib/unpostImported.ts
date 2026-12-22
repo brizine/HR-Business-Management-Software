@@ -15,10 +15,12 @@ import { IMPORTED_CREDIT, IMPORTED_INVOICE, IMPORTED_PAYMENT } from "./billingSy
 const WHY = "Imported history: kept out of the books";
 const usd = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const NOT_FOUND = /\b404\b|not[ _-]?found|doesn.?t exist|no longer exists/i;
+const TOO_MANY = /too many requests|throttl|rate limit/i;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** Stops the whole run, leaving everything not yet done as it is. */
 class Halt extends Error {}
 
-export async function unpostImported(companyId: string, o: { confirm?: boolean; limit?: number; log?: (line: string) => void } = {}) {
+export async function unpostImported(companyId: string, o: { confirm?: boolean; limit?: number; log?: (line: string) => void; gapMs?: number; sleep?: (ms: number) => Promise<void> } = {}) {
   const log = o.log ?? (() => {});
   const pays = await db.select().from(invoicePayments).where(and(eq(invoicePayments.companyId, companyId), IMPORTED_PAYMENT,
     or(isNotNull(invoicePayments.bigcapitalPaymentId), isNotNull(invoicePayments.bigcapitalJournalId), isNotNull(invoicePayments.bigcapitalCreditNoteId), isNotNull(invoicePayments.bigcapitalApplicationId))));
@@ -45,7 +47,7 @@ export async function unpostImported(companyId: string, o: { confirm?: boolean; 
     payments: goPays.length, paymentCents: goPays.reduce((s, p) => s + p.amountCents, 0),
     credits: postedCredits.length, creditApplications: goApps.length,
     kept: kept.map((i) => ({ number: i.number, issueDate: i.issueDate, totalCents: i.totalCents })),
-    removed: { invoices: 0, payments: 0, credits: 0, creditApplications: 0 }, alreadyGone: 0, unconfirmed: [] as string[], failed: [] as string[], halted: "", left: 0,
+    removed: { invoices: 0, payments: 0, credits: 0, creditApplications: 0 }, alreadyGone: 0, pauses: 0, unconfirmed: [] as string[], failed: [] as string[], halted: "", left: 0,
   };
   log(`In Bigcapital from the import: ${report.invoices} invoices (${usd(report.invoiceCents)}, dated ${report.from ?? "-"} to ${report.to ?? "-"}), ${report.payments} payments (${usd(report.paymentCents)}), ${report.credits} credits, ${report.creditApplications} credit applications.`);
   if (kept.length) log(`Left in the books (a payment was taken on them in Crewdesk): ${kept.length} invoices: ${kept.slice(0, 20).map((i) => i.number ?? "no number").join(", ")}${kept.length > 20 ? ", ..." : ""}`);
@@ -61,10 +63,29 @@ export async function unpostImported(companyId: string, o: { confirm?: boolean; 
   // also be the answer if the request itself were wrong, and then clearing Crewdesk's note of the id would strand the
   // record in the books. So a not-found is only believed once a real removal of the same kind has worked in this run;
   // until then the record is set aside untouched, and five of them with no success stops the run.
+  // Bigcapital limits how fast it may be asked (about 300 requests, then "too many requests"). Requests are spaced
+  // out to stay under that, and if it still says "too many" the same request is tried again after the pause it asks
+  // for: a busy spell is waited out, never counted as a failure.
+  const gapMs = o.gapMs ?? 220; const nap = o.sleep ?? sleep; let lastAt = 0;
+  const paced = async (fn: () => Promise<unknown>) => {
+    for (let tries = 0; ; tries++) {
+      const wait = lastAt + gapMs - Date.now();
+      if (wait > 0) await sleep(wait);
+      lastAt = Date.now();
+      try { return await fn(); }
+      catch (e) {
+        const err = e as { status?: number; retryAfter?: number; message?: string };
+        if ((err.status !== 429 && !TOO_MANY.test(err.message ?? "")) || tries >= 20) throw e;
+        const secs = Math.min(120, Math.max(2, (err.retryAfter ?? 20) + 1));
+        if (++report.pauses <= 3 || report.pauses % 10 === 0) log(`  Bigcapital asked for a pause: waiting ${secs}s, then carrying on...`);
+        await nap(secs * 1000);
+      }
+    }
+  };
   const okOn: Record<string, number> = {}; const missingOn: Record<string, number> = {};
   const aside: { what: string; kinds: string[]; finish: () => Promise<void>; count: () => void }[] = [];
   const del = async (kind: string, fn: () => Promise<unknown>) => {
-    try { await fn(); okOn[kind] = (okOn[kind] ?? 0) + 1; return null; }
+    try { await paced(fn); okOn[kind] = (okOn[kind] ?? 0) + 1; return null; }
     catch (e) {
       if ((e as { status?: number }).status !== 404 && !NOT_FOUND.test((e as Error).message)) throw e;
       missingOn[kind] = (missingOn[kind] ?? 0) + 1;
