@@ -16,6 +16,9 @@ import { flushNotifications, setPushTransport } from "../src/lib/notify";
 type Call = { method: string; path: string; body: any };
 const calls: Call[] = [];
 let failInvoices = false;
+/** A Bigcapital that answers 404 to every DELETE (a wrong request), or just to the paths in `lost` (already gone). */
+let noDeleteRoute = false;
+const lost = new Set<string>();
 let failJournals = false;
 let taxFeatureOff = true;
 const taxRates: { id: number; name: string; code: string; rate: number }[] = [];
@@ -62,6 +65,7 @@ function fake() {
       }
       if (req.method === "POST" && path === "/customers") return send(201, { id: nextId++, displayName: body.displayName });
       if (req.method === "PUT" && path.startsWith("/customers/")) return send(200, { id: Number(path.split("/")[2]) });
+      if (req.method === "DELETE" && (noDeleteRoute || lost.has(path))) return send(404, { message: `Cannot DELETE ${path}` });
       if (path.startsWith("/sale-invoices")) {
         if (failInvoices) return send(500, { message: "Bigcapital is restarting" });
         if (req.method === "POST") return send(201, { id: nextId++, invoiceNo: body.invoiceNo });
@@ -561,5 +565,34 @@ describe("Bigcapital billing sync", () => {
     await retryBillingSyncs(200);
     expect((await row(history.id)).bigcapitalInvoiceId).toBeNull();
     expect((await unpostImported(companyId, { confirm: true })).removed).toMatchObject({ invoices: 0, payments: 0 });
+  });
+  it("a not-found from Bigcapital is only believed once a real removal has worked; otherwise nothing is cleared", async () => {
+    const [{ companyId }] = await db.select({ companyId: customers.companyId }).from(customers).where(eq(customers.id, ID.rita));
+    const made: string[] = [];
+    for (let n = 0; n < 6; n++) {
+      const [inv] = await db.insert(invoices).values({ companyId, number: 882001 + n, customerId: ID.rita, status: "sent", issueDate: "2017-06-01", dueDate: "2017-06-01", subtotalCents: 3000, discountCents: 0, taxCents: 0, totalCents: 3000 }).returning();
+      await db.insert(invoiceLines).values({ invoiceId: inv.id, description: "Round 4", quantity: 1, unitPriceCents: 3000, amountCents: 3000, serviceDate: "2017-06-01" });
+      await db.insert(importLinks).values({ companyId, source: "service-autopilot", kind: "invoice", externalId: `g-${n}-${suffix}`, localId: inv.id });
+      expect(await syncInvoice(companyId, inv.id)).toBe("posted");
+      made.push(inv.id);
+    }
+    const bcIdOf = async (id: string) => (await db.select().from(invoices).where(eq(invoices.id, id)))[0].bigcapitalInvoiceId;
+    // Every DELETE answers 404, as a wrong request would: the run stops and Crewdesk's ids are all still there.
+    noDeleteRoute = true;
+    const lines: string[] = [];
+    const stopped = await unpostImported(companyId, { confirm: true, log: (l) => lines.push(l) });
+    noDeleteRoute = false;
+    expect(stopped.halted).toMatch(/could not find any of the first 5 invoices/);
+    expect(stopped.removed.invoices).toBe(0);
+    expect(stopped.unconfirmed.length).toBe(4);
+    for (const id of made) expect(await bcIdOf(id)).not.toBeNull();
+    expect(lines.join("\n")).toMatch(/Stopped: Bigcapital could not find/);
+    // One that really is gone already (a run cut off part way) is cleared once another invoice has been removed for real.
+    lost.add(`/sale-invoices/${await bcIdOf(made[0])}`);
+    const finished = await unpostImported(companyId, { confirm: true });
+    lost.clear();
+    expect(finished).toMatchObject({ halted: "", alreadyGone: 1, unconfirmed: [], failed: [] });
+    expect(finished.removed.invoices).toBe(6);
+    for (const id of made) expect(await bcIdOf(id)).toBeNull();
   });
 });

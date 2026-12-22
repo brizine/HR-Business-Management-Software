@@ -14,10 +14,9 @@ import { IMPORTED_CREDIT, IMPORTED_INVOICE, IMPORTED_PAYMENT } from "./billingSy
 
 const WHY = "Imported history: kept out of the books";
 const usd = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-/** Already gone from Bigcapital counts as removed. */
-async function gone(fn: () => Promise<unknown>) {
-  try { await fn(); } catch (e) { if ((e as { status?: number }).status !== 404 && !/\b404\b|not[ _-]?found|doesn.?t exist|no longer exists/i.test((e as Error).message)) throw e; }
-}
+const NOT_FOUND = /\b404\b|not[ _-]?found|doesn.?t exist|no longer exists/i;
+/** Stops the whole run, leaving everything not yet done as it is. */
+class Halt extends Error {}
 
 export async function unpostImported(companyId: string, o: { confirm?: boolean; limit?: number; log?: (line: string) => void } = {}) {
   const log = o.log ?? (() => {});
@@ -46,57 +45,90 @@ export async function unpostImported(companyId: string, o: { confirm?: boolean; 
     payments: goPays.length, paymentCents: goPays.reduce((s, p) => s + p.amountCents, 0),
     credits: postedCredits.length, creditApplications: goApps.length,
     kept: kept.map((i) => ({ number: i.number, issueDate: i.issueDate, totalCents: i.totalCents })),
-    removed: { invoices: 0, payments: 0, credits: 0, creditApplications: 0 }, failed: [] as string[], left: 0,
+    removed: { invoices: 0, payments: 0, credits: 0, creditApplications: 0 }, alreadyGone: 0, unconfirmed: [] as string[], failed: [] as string[], halted: "", left: 0,
   };
   log(`In Bigcapital from the import: ${report.invoices} invoices (${usd(report.invoiceCents)}, dated ${report.from ?? "-"} to ${report.to ?? "-"}), ${report.payments} payments (${usd(report.paymentCents)}), ${report.credits} credits, ${report.creditApplications} credit applications.`);
   if (kept.length) log(`Left in the books (a payment was taken on them in Crewdesk): ${kept.length} invoices: ${kept.slice(0, 20).map((i) => i.number ?? "no number").join(", ")}${kept.length > 20 ? ", ..." : ""}`);
   if (!o.confirm) { log("Preview only: nothing was changed. Add --confirm to remove them from Bigcapital."); return report; }
   const { bc } = await clientFor(companyId);
-  let budget = o.limit ?? Infinity; let done = 0;
+  const trial = (o.limit ?? Infinity) <= 50;
+  let budget = o.limit ?? Infinity; let done = 0; let streak = 0;
   const mark = async (kind: string, sourceId: string, amountCents: number) => {
     await db.delete(accountingPostings).where(and(eq(accountingPostings.kind, kind), eq(accountingPostings.sourceId, sourceId)));
     await db.insert(accountingPostings).values({ companyId, kind, sourceId, status: "skipped", amountCents, error: WHY });
   };
-  const step = async (what: string, fn: () => Promise<void>) => {
-    if (budget <= 0) { report.left++; return false; }
-    budget--;
-    try { await fn(); if (++done % 100 === 0) log(`  ${done} removed so far...`); return true; }
-    catch (e) { report.failed.push(`${what}: ${(e as Error).message}`.slice(0, 200)); return false; }
+  // "Not found" from Bigcapital normally means the record is already gone (a run that was cut off part way). It would
+  // also be the answer if the request itself were wrong, and then clearing Crewdesk's note of the id would strand the
+  // record in the books. So a not-found is only believed once a real removal of the same kind has worked in this run;
+  // until then the record is set aside untouched, and five of them with no success stops the run.
+  const okOn: Record<string, number> = {}; const missingOn: Record<string, number> = {};
+  const aside: { what: string; kinds: string[]; finish: () => Promise<void>; count: () => void }[] = [];
+  const del = async (kind: string, fn: () => Promise<unknown>) => {
+    try { await fn(); okOn[kind] = (okOn[kind] ?? 0) + 1; return null; }
+    catch (e) {
+      if ((e as { status?: number }).status !== 404 && !NOT_FOUND.test((e as Error).message)) throw e;
+      missingOn[kind] = (missingOn[kind] ?? 0) + 1;
+      if (!okOn[kind] && missingOn[kind] >= 5) throw new Halt(`Stopped: Bigcapital could not find any of the first ${missingOn[kind]} ${kind} it was asked to remove. Nothing was cleared for them and nothing after them was touched. Send this line.`);
+      return kind;
+    }
   };
+  const step = async (what: string, count: () => void, remove: () => Promise<(string | null)[]>, finish: () => Promise<void>) => {
+    if (report.halted || budget <= 0) { report.left++; return; }
+    budget--;
+    try {
+      const missing = (await remove()).filter((k): k is string => !!k);
+      if (missing.some((k) => !okOn[k])) { aside.push({ what, kinds: missing, finish, count }); return; }
+      await finish(); count(); streak = 0;
+      if (missing.length) report.alreadyGone++;
+      if (trial) log(`  removed: ${what}`);
+      if (++done % 100 === 0) log(`  ${done} removed so far...`);
+    } catch (e) {
+      if (e instanceof Halt) { report.halted = e.message; return; }
+      report.failed.push(`${what}: ${(e as Error).message}`.slice(0, 200));
+      if (++streak >= 25) report.halted = "Stopped: 25 in a row could not be removed. Nothing after them was touched. Send the lines below.";
+    }
+  };
+  const numberOf = new Map(invs.map((i) => [i.id, i.number]));
   for (const p of goPays) {
-    if (await step(`payment of ${usd(p.amountCents)} on ${p.receivedOn}`, async () => {
-      if (p.bigcapitalApplicationId) await gone(() => bc.deleteCreditApplication(p.bigcapitalApplicationId!));
-      if (p.bigcapitalCreditNoteId) await gone(() => bc.deleteCreditNote(p.bigcapitalCreditNoteId!));
-      if (p.bigcapitalJournalId) await gone(() => bc.deleteJournal(p.bigcapitalJournalId!));
-      if (p.bigcapitalPaymentId) await gone(() => bc.deletePayment(p.bigcapitalPaymentId!));
+    await step(`payment of ${usd(p.amountCents)} received ${p.receivedOn} on invoice ${numberOf.get(p.invoiceId) ?? "?"}`, () => report.removed.payments++, async () => {
+      const r: (string | null)[] = [];
+      if (p.bigcapitalApplicationId) r.push(await del("credit applications", () => bc.deleteCreditApplication(p.bigcapitalApplicationId!)));
+      if (p.bigcapitalCreditNoteId) r.push(await del("credit notes", () => bc.deleteCreditNote(p.bigcapitalCreditNoteId!)));
+      if (p.bigcapitalJournalId) r.push(await del("journal entries", () => bc.deleteJournal(p.bigcapitalJournalId!)));
+      if (p.bigcapitalPaymentId) r.push(await del("payments", () => bc.deletePayment(p.bigcapitalPaymentId!)));
+      return r;
+    }, async () => {
       await db.update(invoicePayments).set({ bigcapitalPaymentId: null, bigcapitalJournalId: null, bigcapitalCreditNoteId: null, bigcapitalApplicationId: null }).where(eq(invoicePayments.id, p.id));
       await mark("payment", p.id, p.amountCents);
-    })) report.removed.payments++;
+    });
   }
   for (const a of goApps) {
-    if (await step(`credit applied ${a.appliedOn}`, async () => {
-      await gone(() => bc.deleteCreditApplication(a.bigcapitalApplicationId!));
-      await db.update(creditApplications).set({ bigcapitalApplicationId: null }).where(eq(creditApplications.id, a.id));
-    })) report.removed.creditApplications++;
+    await step(`credit applied ${a.appliedOn} to invoice ${numberOf.get(a.invoiceId) ?? "?"}`, () => report.removed.creditApplications++,
+      async () => [await del("credit applications", () => bc.deleteCreditApplication(a.bigcapitalApplicationId!))],
+      async () => { await db.update(creditApplications).set({ bigcapitalApplicationId: null }).where(eq(creditApplications.id, a.id)); });
   }
   // A credit still applied to an invoice that stays in the books stays too.
   const stillApplied = new Set(apps.filter((a) => keepInv.has(a.invoiceId)).map((a) => a.creditId));
   for (const c of postedCredits.filter((c) => !stillApplied.has(c.id))) {
-    if (await step(`credit ${c.number}`, async () => {
-      await gone(() => bc.deleteCreditNote(c.bigcapitalCreditNoteId!));
-      await db.update(customerCredits).set({ bigcapitalCreditNoteId: null }).where(eq(customerCredits.id, c.id));
-      await mark("credit", c.id, c.amountCents);
-    })) report.removed.credits++;
+    await step(`credit ${c.number} of ${usd(c.amountCents)}`, () => report.removed.credits++,
+      async () => [await del("credit notes", () => bc.deleteCreditNote(c.bigcapitalCreditNoteId!))],
+      async () => { await db.update(customerCredits).set({ bigcapitalCreditNoteId: null }).where(eq(customerCredits.id, c.id)); await mark("credit", c.id, c.amountCents); });
   }
   for (const i of goInvs) {
-    if (await step(`invoice ${i.number ?? ""} of ${i.issueDate}`, async () => {
-      await gone(() => bc.deleteInvoice(i.bigcapitalInvoiceId!));
-      await db.update(invoices).set({ bigcapitalInvoiceId: null }).where(eq(invoices.id, i.id));
-      await mark("invoice", i.id, i.totalCents);
-    })) report.removed.invoices++;
+    await step(`invoice ${i.number ?? ""} of ${i.issueDate} for ${usd(i.totalCents)}`, () => report.removed.invoices++,
+      async () => [await del("invoices", () => bc.deleteInvoice(i.bigcapitalInvoiceId!))],
+      async () => { await db.update(invoices).set({ bigcapitalInvoiceId: null }).where(eq(invoices.id, i.id)); await mark("invoice", i.id, i.totalCents); });
   }
-  log(`Removed from Bigcapital: ${report.removed.invoices} invoices, ${report.removed.payments} payments, ${report.removed.credits} credits, ${report.removed.creditApplications} credit applications.`);
-  if (report.left) log(`${report.left} more to go (the --limit was reached): run it again.`);
+  // Set-aside records: believed gone only if a removal of the same kind worked in this run.
+  for (const d of aside) {
+    if (!report.halted && d.kinds.every((k) => okOn[k])) {
+      try { await d.finish(); d.count(); report.alreadyGone++; } catch (e) { report.failed.push(`${d.what}: ${(e as Error).message}`.slice(0, 200)); }
+    } else report.unconfirmed.push(d.what);
+  }
+  log(`Removed from Bigcapital: ${report.removed.invoices} invoices, ${report.removed.payments} payments, ${report.removed.credits} credits, ${report.removed.creditApplications} credit applications.${report.alreadyGone ? ` (${report.alreadyGone} of them were already gone.)` : ""}`);
+  if (report.halted) log(report.halted);
+  if (report.unconfirmed.length) { log(`${report.unconfirmed.length} left exactly as they are, because Bigcapital says it can't find them and that couldn't be checked:`); report.unconfirmed.slice(0, 15).forEach((f) => log(`  ${f}`)); }
   if (report.failed.length) { log(`${report.failed.length} could not be removed (run it again; if they stay, send these lines):`); report.failed.slice(0, 15).forEach((f) => log(`  ${f}`)); }
+  if (report.left) log(report.halted ? `${report.left} not attempted.` : `${report.left} more to go (the --limit was reached): run it again.`);
   return report;
 }

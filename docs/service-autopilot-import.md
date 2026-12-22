@@ -144,6 +144,11 @@ marked as sent are touched, each is then marked "kept out of the books" so it is
 invoice that had a payment taken in Crewdesk stays (it is listed). It is safe to run again: it carries on where it
 stopped.
 
+Add `--limit 20` to the second command for a small trial: it removes the first 20 and lists each one. The command
+protects the books from a wrong answer: if Bigcapital says it can't find a record, Crewdesk keeps its note of that
+record until a real removal of the same kind has worked in the same run, and it stops altogether after five
+not-founds with no success or 25 failures in a row.
+
 Still with the office afterwards: map-code areas; the card re-entry campaign (filter `SA Bill Type` = AUTOPAY, turn
 autopay on and lift the card exemption per customer as cards arrive); the $6,597 of open customer credit; renewing the
 2027 season on the packages; cancelling SA once the spot checks are done. Every imported row keeps its SA id in
