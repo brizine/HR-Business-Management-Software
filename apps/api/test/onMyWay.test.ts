@@ -317,6 +317,14 @@ describe("one automation off or on for many properties at once", () => {
     // Every property: off for all five.
     expect((await bulk(ID.omw, { on: false, match: { status: "all" } })).body).toMatchObject({ total: 5, changed: 5 });
     expect((await bulk(ID.omw, { on: true, match: { status: "all" } })).body).toMatchObject({ total: 5, changed: 5 });
+    // The Cell phone filter: the bill-to's cell phone on file or not, in the list and in "all that match" (Tia and Cal have one).
+    const cell = async (v: string) => (await call("GET", `/properties?status=all&cell=${v}`, "office")).body.rows.map((p: any) => p.street);
+    expect(await cell("with")).toEqual(["30 Text St", "40 Call Ct"]);
+    expect(await cell("without")).toEqual(["10 Home St", "20 Rental Rd", "50 Tenant Trl"]);
+    expect((await bulk(ID.omw, { on: false, match: { status: "all", cell: "with" } })).body).toMatchObject({ total: 2, changed: 2 });
+    expect(await off(ID.tiaHome)).toEqual([ID.omw]);
+    expect(await off(ID.patHome)).toEqual([]);
+    expect((await bulk(ID.omw, { on: true, match: { status: "all", cell: "with" } })).body).toMatchObject({ total: 2, changed: 2 });
   });
 
   it("what was waiting at those properties is stopped; the rest carries on", async () => {

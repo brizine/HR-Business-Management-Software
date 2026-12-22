@@ -98,6 +98,11 @@ describe("customer list", () => {
   it("filters by contact, address, tags, type and custom fields; rules add up (all must match)", async () => {
     expect(names(await list({ filters: [{ f: "name", op: "starts", v: "ce" }] }))).toEqual(["Cedar Park HOA"]);
     expect(names(await list({ filters: [{ f: "phone", op: "contains", v: "0202" }] }))).toEqual(["Bob Berry"]);
+    // With or without a cell phone (Ann and Bob have one), and with or without an other phone (nobody has one).
+    expect(names(await list({ filters: [{ f: "cellPhone", op: "with" }], sort: "name" }))).toEqual(["Ann Apple", "Bob Berry"]);
+    expect(names(await list({ filters: [{ f: "cellPhone", op: "without" }], sort: "name" }))).toEqual(["Cedar Park HOA", "Lia Lead"]);
+    expect(names(await list({ filters: [{ f: "otherPhone", op: "with" }] }))).toEqual([]);
+    expect(names(await list({ filters: [{ f: "otherPhone", op: "without" }], sort: "name" }))).toEqual(["Ann Apple", "Bob Berry", "Cedar Park HOA", "Lia Lead"]);
     expect(names(await list({ filters: [{ f: "zip", op: "equals", v: "73160" }] }))).toEqual(["Bob Berry"]);
     expect(names(await list({ filters: [{ f: "city", op: "equals", v: "norman" }], sort: "name" }))).toEqual(["Ann Apple", "Cedar Park HOA"]);
     expect(names(await list({ filters: [{ f: "address", op: "contains", v: "cedar" }] }))).toEqual(["Cedar Park HOA"]);

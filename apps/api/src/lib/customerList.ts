@@ -113,6 +113,9 @@ export function filterSql(r: CustomerFilter, cols: ListColumns, custom: { id: st
       const both = sql`(regexp_replace(coalesce("customers"."phone", ''), '\\D', '', 'g') || ' ' || regexp_replace(coalesce("customers"."alt_phone", ''), '\\D', '', 'g'))`;
       return r.op === "starts" ? sql`(regexp_replace(coalesce("customers"."phone", ''), '\\D', '', 'g') like ${`${digits}%`})` : sql`${both} like ${`%${digits}%`}`;
     }
+    // With or without a cell phone (or an other phone) on file.
+    case "cellPhone":
+    case "otherPhone": return textOp(r.f === "cellPhone" ? sql`"customers"."phone"` : sql`"customers"."alt_phone"`, r.op === "with" ? "notblank" : "blank", null);
     case "address": {
       if (r.op === "blank") return sql`${cols.properties} = 0`;
       if (r.op === "notblank") return sql`${cols.properties} > 0`;

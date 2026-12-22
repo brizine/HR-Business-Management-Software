@@ -22,7 +22,7 @@ import { idList } from "./customers";
 
 const AREA = "customers" as const;
 
-export type PropertyListQuery = { q?: string; status?: string; mapCode?: string; tags?: string; anyTags?: string; notTags?: string; customerTags?: string; automationOff?: string; automationOn?: string; truck?: string };
+export type PropertyListQuery = { q?: string; status?: string; mapCode?: string; tags?: string; anyTags?: string; notTags?: string; customerTags?: string; automationOff?: string; automationOn?: string; truck?: string; cell?: string };
 type ListQuery = PropertyListQuery & { limit?: string; offset?: string };
 
 // The bill-to now, joined in for the search and the bill-to's tags.
@@ -60,6 +60,10 @@ export function propertyListWhere(companyId: string, query: PropertyListQuery): 
   const truck = (query.truck ?? "").trim();
   if (truck === "none") where.push(isNull(properties.preferredCrewId));
   else if (/^[0-9a-f-]{36}$/i.test(truck)) where.push(eq(properties.preferredCrewId, truck));
+  // Its bill-to customer's cell phone: on file ("with"), or not (also a property with no bill-to).
+  const cell = (query.cell ?? "").trim();
+  if (cell === "with") where.push(sql`coalesce(${billTo.phone}, '') <> ''`);
+  else if (cell === "without") where.push(sql`coalesce(${billTo.phone}, '') = ''`);
   return where;
 }
 
