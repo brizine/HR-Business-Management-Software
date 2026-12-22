@@ -1211,8 +1211,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     property**: its name and address are already filled in and the aerial photo is already on the house (at
     the property's pin, or found from the address), so you can start tracing. When you save, the drawing
     becomes this property's image and its sizes go onto the property; **Back to the property** returns you.
-    Once a property has an image, the crew can open it from the stop in the phone app (**Lawn picture →**), with
-    the property's sizes above it.
+    Once a property has an image, the phone app shows it small to the right of the customer's info (on the stop
+    and on the property's screen under Customers); tapping it opens it full size, with the property's sizes.
   - **Photos:** near the bottom of the page, every photo and short video from the property's work orders in one
     place, newest first (the newest 200). Each tile says which work order and day it's from and, when it has
     one, its label; buttons above show one kind at a time. Click one to see it full size, with its caption and a
@@ -6134,10 +6134,12 @@ inspections, issue reports, repair orders, work orders, to-dos, training, onboar
   or choose several), and **▶ Start**, **■ Stop** and **Skip** (with a reason). **Add photo** first
   asks what the photo shows: tap **Before**, **After**, **Problem** or **Proof of service** (or none), then **Take
   photo** or **Choose photos**. Under the work order's own tags, **Property tags** lists the tags on the property
-  itself (a dog, a locked gate). When the office has put a measurement on the property, **Lawn picture →** under
-  the address opens it in the phone's browser: the lawn's outlines over the aerial photo, with the front, back
-  and total square feet. Pinch to zoom and drag to move. The link works for 15 minutes, with no sign-in; tap it
-  again on the stop for a fresh one. **Note for the office** opens a box to tell the office something from the stop:
+  itself (a dog, a locked gate). When the office has put a measurement on the property, its **lawn picture** (the
+  lawn's outlines over the aerial photo) shows small to the right of the customer's info, on the stop and on the
+  property's screen under **Customers**. **Tap it** to see it full size, with the front, back and total square feet
+  and what each color means; pinch to zoom on an iPhone or iPad, and **Close ✕** to go back. **Open in browser**
+  (under the full-size picture) opens the same picture in the phone's browser, where it can be pinched and dragged
+  on any phone; that link works for 15 minutes, with no sign-in. **Note for the office** opens a box to tell the office something from the stop:
   type it, choose **This visit** or **Every visit here**, and **Send to the office**. Only the office sees it; it
   never goes to the customer. Your own notes show under the stop as sent, read, or added to the property's notes.
   **Photos at this property (N) →** opens every photo from the work orders there, newest first, with buttons to

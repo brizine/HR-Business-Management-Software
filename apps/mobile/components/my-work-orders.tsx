@@ -4,7 +4,7 @@ import { Alert, Linking, Platform, Pressable, RefreshControl, ScrollView, View }
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import { FIELD_NOTE_SCOPES, FIELD_NOTE_SCOPE_LABELS, NOTIFY_BEFORE_LABELS, PHOTO_LABELS, PHOTO_LABEL_NAMES, STOP_ACTION_WORDS, VISIT_STOPPED_LABEL, formatTodoTime, stopWithQueue, treatWords, treatedAreaLabel, visitStopped, visitWorkedMinutes, type FieldNoteScope, type NotifyBefore, type PhotoLabel } from "@crewdesk/shared";
-import { WEB_URL, api } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useSavedApi } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { doStopAction, dropAction, retryAction, sendWaitingActions, useActionQueue } from "@/lib/action-queue";
@@ -13,6 +13,7 @@ import { CustomLines, useCustomFieldDefs } from "./custom-values";
 import { ChemicalsStep, type ChemicalOptions, type ChemicalsRecord } from "./chemicals-step";
 import { VisitFormLines } from "./visit-forms";
 import { Chips } from "./chips";
+import { LawnThumb } from "./lawn-picture";
 import { addPhotos, dropPhoto, retryPhoto, sendWaitingPhotos, usePhotoQueue } from "@/lib/photo-queue";
 import { photoSpot } from "@/lib/photo-spot";
 import { photoQueueCounts } from "@crewdesk/shared";
@@ -252,14 +253,6 @@ export function MyWorkOrdersCard({ refreshKey, compact, split, onRefresh }: { re
     setBusy(null);
   };
 
-  /** The property's measured lawn over the aerial photo, in the phone's browser (the link works for a few minutes). */
-  const openLawn = async (propertyId: string) => {
-    try {
-      const r = await api<{ path: string }>(`/lawn-picture/${propertyId}/link`, { method: "POST", body: {} });
-      await Linking.openURL(WEB_URL + r.path);
-    } catch (e) { Alert.alert("Couldn't open the lawn picture", (e as Error).message); }
-  };
-
   /**
    * Arrived (or Start again), Stop for now, Completed or Skip: kept on the phone first, then sent. With no signal it
    * waits there and goes by itself later, recorded at the time it was tapped.
@@ -417,39 +410,40 @@ export function MyWorkOrdersCard({ refreshKey, compact, split, onRefresh }: { re
                   </Row>
                 </View>
               ))}
-              {/* The customer: their name opens the property (its customer, history and contacts). */}
-              <Row style={{ justifyContent: "flex-start", gap: 6, flexWrap: "wrap" }}>
-                {p ? (
-                  <Pressable onPress={() => router.push({ pathname: "/property/[id]", params: { id: p.id } } as never)} accessibilityRole="link" accessibilityLabel={`Open ${v.customer.name}`}>
-                    <Txt style={{ color: t.primary, fontWeight: "700", fontSize: 17 }}>{v.customer.name} ›</Txt>
-                  </Pressable>
-                ) : <Txt style={{ fontWeight: "700", fontSize: 17 }}>{v.customer.name}</Txt>}
-                {v.customer.phone ? <Txt muted>{v.customer.phone}</Txt> : null}
-              </Row>
-              {noticeOf(v) ? (
-                <View style={{ padding: 8, borderRadius: 8, borderWidth: 2, borderColor: t.primary }}>
-                  <Txt style={{ fontWeight: "700" }}>📞 {noticeOf(v)} before the visit{v.notifyBefore === "text" && v.canOnMyWay ? ": tap On my way to text them" : ""}</Txt>
+              {/* The customer's info, with the lawn picture (when the property is measured) at the right: tap it to see it full size. */}
+              <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
+                <View style={{ flex: 1, gap: 3 }}>
+                  {/* The customer: their name opens the property (its customer, history and contacts). */}
+                  <Row style={{ justifyContent: "flex-start", gap: 6, flexWrap: "wrap" }}>
+                    {p ? (
+                      <Pressable onPress={() => router.push({ pathname: "/property/[id]", params: { id: p.id } } as never)} accessibilityRole="link" accessibilityLabel={`Open ${v.customer.name}`}>
+                        <Txt style={{ color: t.primary, fontWeight: "700", fontSize: 17 }}>{v.customer.name} ›</Txt>
+                      </Pressable>
+                    ) : <Txt style={{ fontWeight: "700", fontSize: 17 }}>{v.customer.name}</Txt>}
+                    {v.customer.phone ? <Txt muted>{v.customer.phone}</Txt> : null}
+                  </Row>
+                  {noticeOf(v) ? (
+                    <View style={{ padding: 8, borderRadius: 8, borderWidth: 2, borderColor: t.primary }}>
+                      <Txt style={{ fontWeight: "700" }}>📞 {noticeOf(v)} before the visit{v.notifyBefore === "text" && v.canOnMyWay ? ": tap On my way to text them" : ""}</Txt>
+                    </View>
+                  ) : v.customer.prefersCall && v.status === "open" ? <Txt style={{ fontWeight: "600" }}>Prefers a phone call: call ahead</Txt> : null}
+                  {v.onTheWay && v.status === "open" ? <Txt muted>On the way since {new Date(v.onTheWay.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{v.onTheWay.by ? ` (${v.onTheWay.by})` : ""}</Txt> : null}
+                  {v.crew ? <Txt muted>Truck: {v.crew.name}</Txt> : null}
+                  {v.tags?.length ? <Txt muted>Tags: {v.tags.map((t: any) => t.name).join(", ")}</Txt> : null}
+                  {p?.tags?.length ? <Txt muted>Property tags: {p.tags.map((t: any) => t.name).join(", ")}</Txt> : null}
+                  {p ? (
+                    <Pressable onPress={() => openMap(p.address, p.lat, p.lng)} accessibilityRole="link" accessibilityLabel={`Directions to ${p.address}`}>
+                      <Txt style={{ color: t.primary }}>{p.address}</Txt>
+                    </Pressable>
+                  ) : null}
+                  {p?.gateCode ? <Txt muted>Gate code {p.gateCode}</Txt> : null}
+                  <CustomLines defs={fieldDefs.data} target="property" values={p?.custom} />
+                  <CustomLines defs={fieldDefs.data} target="workorder" values={v.custom} />
+                  {p?.pets ? <Txt muted>Pets: {p.pets}</Txt> : null}
+                  {p?.accessNotes ? <Txt muted>{p.accessNotes}</Txt> : null}
                 </View>
-              ) : v.customer.prefersCall && v.status === "open" ? <Txt style={{ fontWeight: "600" }}>Prefers a phone call: call ahead</Txt> : null}
-              {v.onTheWay && v.status === "open" ? <Txt muted>On the way since {new Date(v.onTheWay.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{v.onTheWay.by ? ` (${v.onTheWay.by})` : ""}</Txt> : null}
-              {v.crew ? <Txt muted>Truck: {v.crew.name}</Txt> : null}
-              {v.tags?.length ? <Txt muted>Tags: {v.tags.map((t: any) => t.name).join(", ")}</Txt> : null}
-              {p?.tags?.length ? <Txt muted>Property tags: {p.tags.map((t: any) => t.name).join(", ")}</Txt> : null}
-              {p ? (
-                <Pressable onPress={() => openMap(p.address, p.lat, p.lng)} accessibilityRole="link" accessibilityLabel={`Directions to ${p.address}`}>
-                  <Txt style={{ color: t.primary }}>{p.address}</Txt>
-                </Pressable>
-              ) : null}
-              {p?.hasLawnPicture ? (
-                <Pressable onPress={() => openLawn(p.id)} accessibilityRole="link" accessibilityLabel={`Lawn picture for ${p.address}`}>
-                  <Txt style={{ color: t.primary }}>{"Lawn picture →"}</Txt>
-                </Pressable>
-              ) : null}
-              {p?.gateCode ? <Txt muted>Gate code {p.gateCode}</Txt> : null}
-              <CustomLines defs={fieldDefs.data} target="property" values={p?.custom} />
-              <CustomLines defs={fieldDefs.data} target="workorder" values={v.custom} />
-              {p?.pets ? <Txt muted>Pets: {p.pets}</Txt> : null}
-              {p?.accessNotes ? <Txt muted>{p.accessNotes}</Txt> : null}
+                {p?.hasLawnPicture ? <LawnThumb propertyId={p.id} width={104} /> : null}
+              </View>
               {/* What to treat: hard to miss, a part of the lawn in red capitals. */}
               {v.lines.length ? (
                 <View style={{ gap: 4, padding: 10, borderRadius: 8, borderWidth: 2, borderColor: treatOf(v).some((x: { only: boolean }) => x.only) ? t.bad : t.primary, backgroundColor: t.surface }} accessibilityLabel="What to treat">
