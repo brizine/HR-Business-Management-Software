@@ -130,9 +130,28 @@ export async function unpostImported(companyId: string, o: { confirm?: boolean; 
   }
   // A credit still applied to an invoice that stays in the books stays too.
   const stillApplied = new Set(apps.filter((a) => keepInv.has(a.invoiceId)).map((a) => a.creditId));
+  // Bigcapital's ids of the imported invoices that are going: an application onto one of these goes with it.
+  const goingInBooks = new Set(goInvs.map((i) => String(i.bigcapitalInvoiceId)));
   for (const c of postedCredits.filter((c) => !stillApplied.has(c.id))) {
+    const noteId = c.bigcapitalCreditNoteId!;
     await step(`credit ${c.number} of ${usd(c.amountCents)}`, () => report.removed.credits++,
-      async () => [await del("credit notes", () => bc.deleteCreditNote(c.bigcapitalCreditNoteId!))],
+      async () => {
+        try { return [await del("credit notes", () => bc.deleteCreditNote(noteId))]; }
+        catch (e) {
+          if (!/HAS_APPLIED_INVOICES/i.test((e as Error).message)) throw e;
+          // Bigcapital has this credit applied to an invoice and Crewdesk kept no note of that application. Ask
+          // Bigcapital where it is applied, and take those applications off first, but only when every one is onto
+          // an imported invoice that is going too; applied to anything that stays, the credit stays.
+          const where = (await paced(() => bc.creditNoteApplications(noteId))) as { id: string; invoiceId: number; amount: number }[];
+          const staying = where.filter((a) => !goingInBooks.has(String(a.invoiceId)));
+          if (!where.length) throw e;
+          if (staying.length) throw new Error(`it is applied in Bigcapital to ${staying.length === 1 ? "an invoice" : `${staying.length} invoices`} that stay${staying.length === 1 ? "s" : ""} in the books, so it stays too`);
+          const r: (string | null)[] = [];
+          for (const a of where) r.push(await del("credit applications", () => bc.deleteCreditApplication(a.id)));
+          r.push(await del("credit notes", () => bc.deleteCreditNote(noteId)));
+          return r;
+        }
+      },
       async () => { await db.update(customerCredits).set({ bigcapitalCreditNoteId: null }).where(eq(customerCredits.id, c.id)); await mark("credit", c.id, c.amountCents); });
   }
   for (const i of goInvs) {

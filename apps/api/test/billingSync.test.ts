@@ -20,6 +20,8 @@ let failInvoices = false;
 let noDeleteRoute = false;
 /** How many of the next DELETEs Bigcapital answers with "too many requests" (and a 7-second Retry-After). */
 let tooMany = 0;
+/** Refuse to delete a credit note that is still applied to an invoice, as the real Bigcapital does. */
+let strictCredits = false;
 const lost = new Set<string>();
 let failJournals = false;
 let taxFeatureOff = true;
@@ -51,6 +53,9 @@ function fake() {
         if (req.method === "POST" && seg.length === 2) return send(201, { id: nextId++ });
         if (req.method === "POST" && seg[3] === "apply-invoices") { for (const e of body.entries) applied.push({ id: nextId++, creditNoteId: Number(seg[2]), invoiceId: e.invoiceId, amount: e.amount }); return send(200, {}); }
         if (req.method === "GET" && seg[3] === "applied-invoices") return send(200, applied.filter((a) => a.creditNoteId === Number(seg[2])).map((a) => ({ id: a.id, invoice_id: a.invoiceId, amount: a.amount })));
+        // As Bigcapital does: an application is removed by its own id, and a credit note still applied to an invoice can't be deleted.
+        if (req.method === "DELETE" && seg[2] === "applied-invoices") { const at = applied.findIndex((a) => a.id === Number(seg[3])); if (at < 0) return send(404, { message: "Not found" }); applied.splice(at, 1); return send(200, {}); }
+        if (req.method === "DELETE" && strictCredits && applied.some((a) => a.creditNoteId === Number(seg[2]))) return send(400, { errors: [{ type: "CREDIT_NOTE_HAS_APPLIED_INVOICES" }] });
         return send(200, {});
       }
       if (req.method === "GET" && path.startsWith("/items")) return send(200, { items });
@@ -616,5 +621,42 @@ describe("Bigcapital billing sync", () => {
     expect(done.removed.invoices).toBe(2);
     for (const id of made) expect((await db.select().from(invoices).where(eq(invoices.id, id)))[0].bigcapitalInvoiceId).toBeNull();
     expect(lines.join("\n")).toMatch(/asked for a pause: waiting 8s/);
+  });
+  it("a credit Bigcapital has applied to an imported invoice, with no note of it in Crewdesk, comes off with that invoice", async () => {
+    const [{ companyId }] = await db.select({ companyId: customers.companyId }).from(customers).where(eq(customers.id, ID.rita));
+    const mk = async (number: number, linked: boolean) => {
+      const [inv] = await db.insert(invoices).values({ companyId, number, customerId: ID.rita, status: "sent", issueDate: "2023-05-31", dueDate: "2023-05-31", subtotalCents: 5035, discountCents: 0, taxCents: 0, totalCents: 5035 }).returning();
+      await db.insert(invoiceLines).values({ invoiceId: inv.id, description: "Round 3", quantity: 1, unitPriceCents: 5035, amountCents: 5035, serviceDate: "2023-05-31" });
+      if (linked) await db.insert(importLinks).values({ companyId, source: "service-autopilot", kind: "invoice", externalId: `c-${number}-${suffix}`, localId: inv.id });
+      expect(await syncInvoice(companyId, inv.id)).toBe("posted");
+      return (await db.select().from(invoices).where(eq(invoices.id, inv.id)))[0];
+    };
+    const credit = async (number: number, bcInvoiceId: string) => {
+      const noteId = nextId++;
+      const [c] = await db.insert(customerCredits).values({ companyId, number, customerId: ID.rita, amountCents: 15175, reason: "other", description: "Account credit", note: "Service Autopilot credit memo", issuedOn: "2023-05-01", status: "open", bigcapitalCreditNoteId: String(noteId) }).returning();
+      // Applied in Bigcapital; Crewdesk has no application id for it.
+      applied.push({ id: nextId++, creditNoteId: noteId, invoiceId: Number(bcInvoiceId), amount: 50.35 });
+      return c;
+    };
+    const old = await mk(884001, true); const ours = await mk(884002, false);
+    const goes = await credit(994001, old.bigcapitalInvoiceId!);
+    const stays = await credit(994002, ours.bigcapitalInvoiceId!);
+    strictCredits = true;
+    const before = calls.length;
+    const done = await unpostImported(companyId, { confirm: true, gapMs: 0 });
+    strictCredits = false;
+    // The one on the imported invoice: its application is taken off, then the credit, then the invoice.
+    const deleted = calls.slice(before).filter((c) => c.method === "DELETE").map((c) => c.path);
+    const at = (p: string) => deleted.findIndex((d) => d.startsWith(p));
+    expect(at("/credit-notes/applied-invoices/")).toBeGreaterThanOrEqual(0);
+    expect(deleted.lastIndexOf(`/credit-notes/${goes.bigcapitalCreditNoteId}`)).toBeGreaterThan(at("/credit-notes/applied-invoices/"));
+    expect(at(`/sale-invoices/${old.bigcapitalInvoiceId}`)).toBeGreaterThan(deleted.lastIndexOf(`/credit-notes/${goes.bigcapitalCreditNoteId}`));
+    expect((await db.select().from(customerCredits).where(eq(customerCredits.id, goes.id)))[0].bigcapitalCreditNoteId).toBeNull();
+    expect((await db.select().from(invoices).where(eq(invoices.id, old.id)))[0].bigcapitalInvoiceId).toBeNull();
+    // The one applied to an invoice made in Crewdesk stays, with its application, and says why.
+    expect((await db.select().from(customerCredits).where(eq(customerCredits.id, stays.id)))[0].bigcapitalCreditNoteId).not.toBeNull();
+    expect(applied.some((a) => a.invoiceId === Number(ours.bigcapitalInvoiceId))).toBe(true);
+    expect(done.failed).toEqual([expect.stringMatching(/credit 994002.*applied in Bigcapital to an invoice that stays in the books/)]);
+    await db.update(customerCredits).set({ bigcapitalCreditNoteId: null }).where(eq(customerCredits.id, stays.id));
   });
 });
