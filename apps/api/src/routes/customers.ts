@@ -243,7 +243,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .select({
         assignmentId: propertyAssignments.id, role: propertyAssignments.role, startDate: propertyAssignments.startDate, endDate: propertyAssignments.endDate,
         id: properties.id, name: properties.name, propertyType: properties.propertyType, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip,
-        mapCode: properties.mapCode, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, custom: properties.custom, status: properties.status, tagIds: properties.tagIds, taxRate: properties.taxRate, cardExemptAt: properties.cardExemptAt, preferredCrewId: properties.preferredCrewId,
+        mapCode: properties.mapCode, lawnSqFt: properties.lawnSqFt, frontSqFt: properties.frontSqFt, backSqFt: properties.backSqFt, otherSqFt: properties.otherSqFt, custom: properties.custom, status: properties.status, tagIds: properties.tagIds, taxRate: properties.taxRate, cardExemptAt: properties.cardExemptAt, preferredCrewId: properties.preferredCrewId, lawnArea: properties.lawnArea,
         lastService: sql<string | null>`(select max(v.date)::text from visits v where v.property_id = ${properties.id} and v.status = 'completed')`,
         nextService: sql<string | null>`(select min(v.date)::text from visits v where v.property_id = ${properties.id} and v.status in ('open', 'on_site') and v.date >= current_date)`,
       })

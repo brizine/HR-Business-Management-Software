@@ -22,6 +22,7 @@ import { cardOnFileCheck } from "../lib/paymentMethods";
 import { assignCustomer, checkTags, customerInCompany, leadIfBillToIsLead, propertyInCompany, recordTagChanges, type Tx } from "../lib/crm";
 import { idList } from "./customers";
 import { propertyFilterSql } from "../lib/propertyFilters";
+import { retreatUpcomingWork } from "../lib/whereToTreat";
 import { parsePropertyFilters } from "@crewdesk/shared";
 import { customFields } from "../db/schema";
 
@@ -127,7 +128,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const offset = Math.max(Number(req.query.offset) || 0, 0);
     const base = db.select({
       id: properties.id, name: properties.name, street: properties.street, city: properties.city, state: properties.state, zip: properties.zip,
-      lat: properties.lat, lng: properties.lng, mapCode: properties.mapCode, lawnSqFt: properties.lawnSqFt, status: properties.status,
+      lat: properties.lat, lng: properties.lng, mapCode: properties.mapCode, lawnSqFt: properties.lawnSqFt, lawnArea: properties.lawnArea, status: properties.status,
       tagIds: properties.tagIds, sample: properties.sample, assignedCrewId: properties.preferredCrewId,
       // The automations turned off here, by name (its page → Automations).
       automationsOff: sql<string | null>`(select string_agg(a.name, '; ' order by a.name) from automations a where a.id = any("properties"."automation_off_ids"))`,
@@ -313,8 +314,12 @@ const routes: FastifyPluginAsync = async (app) => {
     if ((lawnArea === "front" || lawnArea === "back") && (lawnArea === "front" ? p.frontSqFt : p.backSqFt) == null) {
       throw new HttpError(400, `This property has no ${lawnArea === "front" ? "Front" : "Back"} Lawn ft yet. Fill it in (or measure it) first, so the work is priced and sized for that yard.`);
     }
-    await db.update(properties).set({ lawnArea: lawnArea === "whole" ? null : lawnArea, updatedAt: new Date() }).where(eq(properties.id, p.id));
-    return { lawnArea };
+    const workOrders = await db.transaction(async (tx) => {
+      await tx.update(properties).set({ lawnArea: lawnArea === "whole" ? null : lawnArea, updatedAt: new Date() }).where(eq(properties.id, p.id));
+      // The work orders still to come here that inherited their area follow; lines set by hand and work already started don't.
+      return retreatUpcomingWork(tx, req.user.companyId, { propertyId: p.id });
+    });
+    return { lawnArea, workOrders };
   });
 
   /** How the customer hears about a chemical application here: email, text, printed or none. */

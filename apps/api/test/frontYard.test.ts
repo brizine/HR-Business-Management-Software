@@ -132,3 +132,44 @@ describe("front yard only", () => {
     expect(yardOf([])).toBeNull();
   });
 });
+
+describe("where to treat: the property's master and the package's own area", () => {
+  it("a property set to the front yard puts its package's whole-lawn rounds there, and a master change reaches the work still to come", async () => {
+    const h = await addProperty("Hal", "9 Master Ave", { lawn: 9000, front: 4000, back: 5000 });
+    await ok(call("PUT", `/properties/${h.prop}/lawn-area`, "office", { lawnArea: "front" }));
+    const pp = await ok(call("POST", "/packages/enrollments", "office", { propertyId: h.prop, packageId: ID.pkg, renewal: "auto", rounds: rounds.map((x) => ({ roundId: x.id, include: true, unitPriceCents: 4000 })) }));
+    // Nothing chosen on this customer's package: it follows the property (front yard); flea and tick keeps the back yard.
+    expect(pp.yard).toBe("inherit");
+    expect(pp.inherited).toEqual({ lawnArea: "front", source: "property" });
+    expect((await roundLines(pp.id)).map((x) => [x.area, x.description])).toEqual([
+      ["front", "Lawn round (front yard only)"], ["front", "Lawn round (front yard only)"], ["back", "Flea and tick (back yard only)"],
+    ]);
+    expect((await q(`select distinct l.lawn_area_source as s from visit_lines l join visits v on v.id = l.visit_id where v.property_package_id = '${pp.id}' and l.service_type_id = '${ID.round}'`)).map((r) => r.s)).toEqual(["property"]);
+    // One line set by hand to the back yard stays put when the master moves back to the entire lawn.
+    const [first] = await q(`select l.id from visit_lines l join visits v on v.id = l.visit_id where v.property_package_id = '${pp.id}' and l.service_type_id = '${ID.round}' order by v.release_on limit 1`);
+    await q(`update visit_lines set lawn_area = 'back', lawn_area_source = 'line' where id = '${first.id}'`);
+    const r = await ok(call("PUT", `/properties/${h.prop}/lawn-area`, "office", { lawnArea: "whole" }));
+    expect(r.workOrders).toBe(1);
+    expect((await roundLines(pp.id)).map((x) => x.area)).toEqual(["back", "whole", "back"]);
+    // A front yard the property has no size for is refused, as on a package.
+    const g = await addProperty("Gail", "10 Master Ave", { lawn: 6000, front: null, back: null });
+    expect((await call("PUT", `/properties/${g.prop}/lawn-area`, "office", { lawnArea: "front" })).status).toBe(400);
+    // Part of the lawn: priced from the total, and the tech is told to read the notes.
+    await ok(call("PUT", `/properties/${g.prop}/lawn-area`, "office", { lawnArea: "partial" }));
+    const gp = await ok(call("POST", "/packages/enrollments", "office", { propertyId: g.prop, packageId: ID.pkg, renewal: "auto", rounds: rounds.slice(0, 1).map((x) => ({ roundId: x.id, include: true, unitPriceCents: 4000 })) }));
+    expect((await roundLines(gp.id)).map((x) => [x.area, x.description])).toEqual([["partial", "Lawn round (part of the lawn, see notes)"]]);
+  });
+
+  it("a package's own area beats the service and the property; changing it reaches the work still to come", async () => {
+    const b = await addProperty("Bea", "11 Master Ave", { lawn: 7000, front: 3000, back: 4000 });
+    const pkg = await ok(call("POST", "/packages", "owner", { name: "Back yard program", lawnArea: "back", renewalDate: plus(today, 200), rounds: [{ name: "Only round", serviceTypeId: ID.round, startDate: plus(today, 5), endDate: plus(today, 40), minDays: 20 }] }));
+    expect(pkg.lawnArea).toBe("back");
+    const pp = await ok(call("POST", "/packages/enrollments", "office", { propertyId: b.prop, packageId: pkg.id, renewal: "auto", rounds: pkg.rounds.map((x: any) => ({ roundId: x.id, include: true, unitPriceCents: 3000 })) }));
+    expect(pp.inherited).toEqual({ lawnArea: "back", source: "package" });
+    expect((await roundLines(pp.id)).map((x) => x.area)).toEqual(["back"]);
+    // The package drops its own area: the round goes by the property (entire lawn here).
+    const r = await ok(call("PUT", `/packages/${pkg.id}`, "owner", { name: pkg.name, lawnArea: null, renewalDate: pkg.renewalDate, active: true, rounds: pkg.rounds.map((x: any) => ({ id: x.id, name: x.name, serviceTypeId: x.serviceTypeId, startDate: x.startDate, endDate: x.endDate, minDays: x.minDays })) }));
+    expect(r.retreatedWorkOrders).toBe(1);
+    expect((await roundLines(pp.id)).map((x) => x.area)).toEqual(["whole"]);
+  });
+});

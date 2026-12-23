@@ -86,6 +86,8 @@ export const visitLineSchema = z.object({
   taxRate: taxRateSchema.default(0),
   /** The part of the lawn the line is for: its price, time and product amounts come from that size. */
   ...lawnAreaFields,
+  /** Who decided that part: "line" when set on this line by hand, else where it was inherited from (LawnAreaSource). */
+  lawnAreaSource: z.enum(["line", "property_package", "package", "service", "property", "default"]).nullable().optional(),
   /** What it treats (Lawn, Trees & Shrubs, Bare Ground): its chemical record is for that area. */
   ...treatedAreaField,
 });

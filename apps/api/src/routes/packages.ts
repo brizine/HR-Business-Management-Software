@@ -17,6 +17,7 @@ import { cancelReasonFor, cancelVisits, holdVisits } from "../lib/cancelling";
 import { refreshRoutes } from "../lib/dispatch";
 import { propertyInCompany, propertyInService, type Tx } from "../lib/crm";
 import { fieldsFor, jobSources, newRecordCustom } from "../lib/customFields";
+import { retreatUpcomingWork } from "../lib/whereToTreat";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { billingSettings } from "../lib/invoices";
 import { companyToday } from "../lib/payRates";
@@ -208,6 +209,7 @@ export async function makeRoundVisits(tx: Tx, o: {
     const s = services.find((x) => x.id === item.round.serviceTypeId);
     // Priced from the part of the lawn the service covers (front, back…), and the line says so.
     const [line] = packageToLines([{ serviceTypeId: s?.id ?? null, description: s?.name ?? item.round.description, quantity: item.quantity, budgetedHours: item.budgetedHours, unitPriceCents: item.unitPriceCents, lawnArea: item.lawnArea, packageLawnArea: pkg?.lawnArea }], services as never, property);
+    const areaSource = resolveLawnArea({ propertyPackage: item.lawnArea, package: pkg?.lawnArea, service: s?.defaultLawnArea, property: property?.lawnArea }).source;
     const amountCents = lineAmount({ quantity: item.quantity, unitPriceCents: item.unitPriceCents });
     const [v] = await tx.insert(visits).values({
       companyId, number: number++, title: item.round.description, customerId: e.customerId, propertyId: e.propertyId, billing: level ? "level" : "invoice", levelAgreementId: level, crewId: e.crewId,
@@ -217,7 +219,7 @@ export async function makeRoundVisits(tx: Tx, o: {
     }).returning({ id: visits.id });
     await tx.insert(visitLines).values({
       visitId: v.id, serviceTypeId: s?.id ?? null, description: withAreaNote(line.description, line, names), quantity: item.quantity, budgetedHours: item.budgetedHours,
-      unitPriceCents: item.unitPriceCents, amountCents, taxRate: lineTaxRate(s?.taxable, rate), lawnArea: line.lawnArea, lawnAreaSqFt: null,
+      unitPriceCents: item.unitPriceCents, amountCents, taxRate: lineTaxRate(s?.taxable, rate), lawnArea: line.lawnArea, lawnAreaSqFt: null, lawnAreaSource: areaSource,
       treatedArea: isTreatedArea(item.treatedArea) ? item.treatedArea : line.treatedArea, sortOrder: 0,
     });
     if (trip > 0) await tx.insert(visitLines).values({ visitId: v.id, serviceTypeId: null, description: TRIP_CHARGE_LABEL, quantity: 1, budgetedHours: null, unitPriceCents: trip, amountCents: trip, taxRate: 0, sortOrder: 1 });
@@ -408,10 +410,11 @@ async function refreshRound(tx: Tx, companyId: string, packageId: string, old: R
         const mine = own.find((x) => x.id === v.propertyPackageId);
         const area = mine?.treatedArea;
         // The property's own size for the round (front yard only) stays; else the package's, the new service's or the property's master.
-        const lawnArea = resolveLawnArea({ propertyPackage: mine?.lawnArea, package: pkgArea?.lawnArea, service: s.defaultLawnArea, property: props.find((p) => p.id === v.propertyId)?.lawnArea }).lawnArea;
+        const resolved = resolveLawnArea({ propertyPackage: mine?.lawnArea, package: pkgArea?.lawnArea, service: s.defaultLawnArea, property: props.find((p) => p.id === v.propertyId)?.lawnArea });
+        const lawnArea = resolved.lawnArea;
         await tx.update(visitLines).set({
           serviceTypeId: s.id, description: automatic ? withAreaNote(s.name, { lawnArea, lawnAreaSqFt: null }, names) : l.description, taxRate: lineTaxRate(s.taxable, rate),
-          lawnArea, lawnAreaSqFt: null, treatedArea: isTreatedArea(area) ? area : asTreatedArea(s.treatedArea),
+          lawnArea, lawnAreaSqFt: null, lawnAreaSource: resolved.source, treatedArea: isTreatedArea(area) ? area : asTreatedArea(s.treatedArea),
         }).where(eq(visitLines.id, l.id));
         changed.add(v.id);
       }
@@ -762,8 +765,12 @@ const routes: FastifyPluginAsync = async (app) => {
     const [p] = await db.select().from(packages).where(and(eq(packages.id, req.params.id), eq(packages.companyId, req.user.companyId)));
     if (!p) notFound("Package");
     await checkServices(req.user.companyId, body);
+    let retreated = 0;
     const moved = await db.transaction(async (tx) => {
-      await tx.update(packages).set({ name: body.name, description: body.description ?? null, renewalDate: body.renewalDate ?? null, lawnArea: body.lawnArea && body.lawnArea !== "whole" ? body.lawnArea : null, active: body.active }).where(eq(packages.id, p.id));
+      const areaBefore = p.lawnArea ?? null, areaAfter = body.lawnArea && body.lawnArea !== "whole" ? body.lawnArea : null;
+      await tx.update(packages).set({ name: body.name, description: body.description ?? null, renewalDate: body.renewalDate ?? null, lawnArea: areaAfter, active: body.active }).where(eq(packages.id, p.id));
+      // Where its rounds are treated changed: the work orders still to come on every property follow, unless set by hand.
+      if (areaBefore !== areaAfter) retreated = await retreatUpcomingWork(tx, req.user.companyId, { packageId: p.id });
       const have = await tx.select().from(packageLines).where(eq(packageLines.packageId, p.id));
       const kept = new Set(body.rounds.map((r) => r.id).filter((x): x is string => !!x && have.some((h) => h.id === x)));
       const gone = have.filter((h) => !kept.has(h.id)).map((h) => h.id);
@@ -789,7 +796,7 @@ const routes: FastifyPluginAsync = async (app) => {
       return { moved: waiting(moved), updated: waiting(updated) };
     });
     // How many of this season's work orders on the waiting list took the changes (`movedWorkOrders`: new dates).
-    return { ...(await packageList(req.user.companyId, true, p.id))[0], movedWorkOrders: moved.moved, updatedWorkOrders: moved.updated };
+    return { ...(await packageList(req.user.companyId, true, p.id))[0], movedWorkOrders: moved.moved, updatedWorkOrders: moved.updated, retreatedWorkOrders: retreated };
   });
 
   /** A new package with the same rounds, to change into another program. */
@@ -1043,8 +1050,9 @@ const routes: FastifyPluginAsync = async (app) => {
         for (const v of open) {
           const [line] = await tx.select().from(visitLines).where(and(eq(visitLines.visitId, v.id), eq(visitLines.serviceTypeId, s.id))).orderBy(asc(visitLines.sortOrder)).limit(1);
           if (!line) continue;
-          const after = { lawnArea: resolveLawnArea({ propertyPackage: want, package: tpl?.lawnArea, service: s.defaultLawnArea, property: property?.lawnArea }).lawnArea, lawnAreaSqFt: null };
-          await tx.update(visitLines).set({ ...after, description: rewordForArea(line.description, [s.name, s.invoiceDescription], line, after, names) }).where(eq(visitLines.id, line.id));
+          const resolved = resolveLawnArea({ propertyPackage: want, package: tpl?.lawnArea, service: s.defaultLawnArea, property: property?.lawnArea });
+          const after = { lawnArea: resolved.lawnArea, lawnAreaSqFt: null };
+          await tx.update(visitLines).set({ ...after, lawnAreaSource: resolved.source, description: rewordForArea(line.description, [s.name, s.invoiceDescription], line, after, names) }).where(eq(visitLines.id, line.id));
           await tx.update(visits).set({ updatedAt: new Date() }).where(eq(visits.id, v.id));
           workOrders += 1;
         }
