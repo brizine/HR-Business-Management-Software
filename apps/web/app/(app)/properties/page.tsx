@@ -16,6 +16,7 @@ import { Pager } from "@/components/pager";
 
 const TABS = [["active", "Active"], ["lead", "Leads"], ["cancelled", "Inactive"], ["all", "All"]] as const;
 const SIZES = PROPERTY_PAGE_SIZES;
+const SIZE_KEY = "crewdesk.properties.rows";
 type ListResponse = { total: number; rows: any[]; counts: { active: number; lead: number; cancelled: number; all: number } };
 /** A saved view: the tab, quick search and filter rules together. */
 interface PropertyView { name: string; status: string; q: string; filters: PropertyFilter[] }
@@ -43,7 +44,10 @@ function Properties() {
   // The view lives in the address, as on the Customers list: tab, quick search, filter rules, page and rows per page.
   const status = params.get("status") ?? "active";
   const filters = useMemo(() => parsePropertyFilters(params.get("f")), [params]);
-  const size = SIZES.includes(Number(params.get("size")) as never) ? Number(params.get("size")) : 50;
+  // Rows per page: remembered on this browser (a size in the address, from an old link, still wins).
+  const [savedSize, setSavedSize] = useState(50);
+  useEffect(() => { const n = readLocal<number>(SIZE_KEY, 50); if (SIZES.includes(n as never)) setSavedSize(n); }, []);
+  const size = SIZES.includes(Number(params.get("size")) as never) ? Number(params.get("size")) : savedSize;
   const page = Math.max(1, Number(params.get("page")) || 1);
   const [q, setQ] = useState(params.get("q") ?? "");
   const live = useRef(params.toString());
@@ -265,7 +269,7 @@ function Properties() {
           </table>
         ) : list.loading ? <Empty>Loading…</Empty> : <Empty>{filtering ? "No properties match. Change or clear the filters." : status === "lead" ? "No lead properties." : "No properties yet. Add one with Add property."}</Empty>}
         <Pager total={total} page={page} size={size} sizes={SIZES} what="properties"
-          onPage={(n) => setView({ page: n > 1 ? String(n) : null }, true)} onSize={(n) => setView({ size: n === 50 ? null : String(n) })} />
+          onPage={(n) => setView({ page: n > 1 ? String(n) : null }, true)} onSize={(n) => { writeLocal(SIZE_KEY, n); setSavedSize(n); setView({ size: null }); }} />
       </div>
     </>
   );
