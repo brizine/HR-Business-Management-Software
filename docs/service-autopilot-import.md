@@ -97,6 +97,31 @@ naming the SA agreement (by the office; wording says it was carried over at the 
 Only customers with a Cell Phone, not inactive, not STOP'd, not already agreed. `--offers` also ticks offers by text
 (use only if the SA agreement covered marketing); `--any-number` includes customers whose only number is on Other Phone.
 
+## Work-order history from the invoices
+
+Service Autopilot invoiced each visit as it was done: one invoice per stop, its service line named for the round
+("Early Spring", "Flea & Tick"), dated the day of service, with the tech's hours and truck number. The `history`
+phase (not in the default set; run it after the ledger) turns every service line on every imported invoice into a
+**completed work order** on that day:
+
+- tied to its invoice (so nothing reads "not invoiced"), with the line's price;
+- on the truck the line names ("1" → Truck 1), with the tech's time (`timedMinutes`, start and finish around noon
+  that day) when SA had it, so the property's time estimates learn from real visits;
+- its lawn area from the property's **Where to treat** (and the package's, when tied);
+- tied to a package round when the day falls in a season a package at the property covers and the line's name is
+  the round's ("Flea & Tick" matches "Spring Flea & Tick" by its window). The round then reads **done** instead of
+  **missed**, and a work order still waiting for that round is removed. Earlier seasons' visits are plain history.
+
+Discount, finance-charge and refund lines make no work order. Idempotent (`import_links` kind `visit`, keyed by
+SA invoice id and line number), so it can be run again after a fix.
+
+```sh
+NODE_OPTIONS=--max-old-space-size=450 npm run import:sa -- --company "Pro Spray Lawn & Pest" --dir /tmp/sa-import --decisions review_decisions.csv --only history --dry-run
+NODE_OPTIONS=--max-old-space-size=450 npm run import:sa -- --company "Pro Spray Lawn & Pest" --dir /tmp/sa-import --decisions review_decisions.csv --only history
+```
+
+Rehearsed on the full export: 56,145 work orders (2009–2026) in about two minutes, 5,552 of them tied to a 2026 round.
+
 ## What was run for Pro Spray Lawn & Pest (21 December 2026)
 
 A record of the cutover, for whoever next looks at this data. Crewdesk runs on DigitalOcean App Platform; every

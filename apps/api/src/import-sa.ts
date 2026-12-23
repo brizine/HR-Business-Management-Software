@@ -1,8 +1,12 @@
 /**
  * Service Autopilot → Crewdesk import.
  *
- *   pnpm --filter @crewdesk/api import:sa -- --company <id|name> --dir <folder of CSVs> [--dry-run] [--only customers,packages,ledger]
+ *   pnpm --filter @crewdesk/api import:sa -- --company <id|name> --dir <folder of CSVs> [--dry-run] [--only customers,packages,ledger,history]
  *                                           [--decisions review_decisions.csv] [--since 2020-01-01]
+ *
+ * `history` (not in the default set; run after the ledger) makes a completed work order from every service line on
+ * every imported invoice, so each property's History, "Last serviced", the minimum-days rules and this season's
+ * package rounds ("done", not "missed") are as they were in Service Autopilot.
  *
  * The folder holds the CSVs the migration workbooks were built from: customers.csv, properties.csv,
  * package_catalogue.csv, packages.csv, package_rounds.csv, invoice_details.csv, invoice_lines.csv, payments.csv,
@@ -19,11 +23,11 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { PROPERTY_BUILTIN_FIELDS } from "@crewdesk/shared";
+import { PROPERTY_BUILTIN_FIELDS, resolveLawnArea } from "@crewdesk/shared";
 import { db, pool } from "./db";
 import {
   companies, crews, customerContacts, customFields, customerCredits, customers, importLinks, invoiceLines, invoicePayments, invoices,
-  packageLines, packages, properties, propertyPackageRounds, propertyPackages, serviceTypes, techNotes,
+  packageLines, packages, properties, propertyPackageRounds, propertyPackages, serviceTypes, techNotes, visitLines, visits,
 } from "./db/schema";
 import { applyCredit, nextCreditNumber } from "./lib/credits";
 import { assignCustomer, nextCustomerNumber, type Tx } from "./lib/crm";
@@ -136,8 +140,8 @@ const catalogue = ONLY.has("packages") ? load("package_catalogue.csv") : [];
 const pkgRows = ONLY.has("packages") ? load("packages.csv") : [];
 const roundRows = ONLY.has("packages") ? load("package_rounds.csv") : [];
 const pkgNoteRows = ONLY.has("packages") ? load("package_notes.csv", false) : [];
-const invRows = ONLY.has("ledger") ? load("invoice_details.csv", true, ["Invoice #", "Invoice Date", "Due Date", "Sales Tax", "Total", "PO Number", "Memo", "SA Invoice ID", "SA ClientID"]) : [];
-const lineRows = ONLY.has("ledger") ? load("invoice_lines.csv", true, ["Item", "Item Type", "Rate", "Rate Type", "Qty", "Line Total", "Line Date", "SA Invoice ID"]) : [];
+const invRows = ONLY.has("ledger") || ONLY.has("history") ? load("invoice_details.csv", true, ["Invoice #", "Invoice Date", "Due Date", "Sales Tax", "Total", "PO Number", "Memo", "SA Invoice ID", "SA ClientID"]) : [];
+const lineRows = ONLY.has("ledger") || ONLY.has("history") ? load("invoice_lines.csv", true, ["Item", "Item Type", "Rate", "Rate Type", "Qty", "Line Total", "Line Date", "Hours", "Crew", "SA Invoice ID"]) : [];
 const payRows = ONLY.has("ledger") ? load("payments.csv", true, ["Date", "Amount", "Method", "Detail", "Reference #", "Memo", "Applied", "Unapplied", "Voided", "Refunded", "Refund Amount", "SA Payment ID", "SA ClientID"]) : [];
 const allocRows = ONLY.has("ledger") ? load("payment_allocations.csv", true, ["Amount Applied", "SA Payment ID", "SA Invoice ID"]) : [];
 const txRows = ONLY.has("ledger") ? load("transactions.csv", true, ["Date", "Type", "Number / Ref", "Amount", "Invoice Balance", "Credit Applied", "SA Transaction ID", "SA ClientID"]) : [];
@@ -646,6 +650,116 @@ if (ONLY.has("ledger")) {
     report["open customer credit after import ($)"] = openCredit / 100;
   }
   console.log("ledger:", JSON.stringify(report));
+}
+
+// ============ work-order history (from the invoices) ============
+// SA invoiced each visit as it was done: one invoice per stop, its service line named for the round ("Early Spring",
+// "Flea & Tick") and dated the day of service, with the tech's hours and truck. Each service line becomes a completed
+// work order on that day, tied to its invoice (so nothing shows as "not invoiced"), and, when it falls in a season a
+// package at the property covers, to that package's round, so the round reads "done" rather than "missed".
+if (ONLY.has("history")) {
+  const tidy = (n: string) => n.replace(/\s+/g, " ").trim().replace(/\bweedcontrol\b/i, "Weed Control").replace(/\bgound\b/i, "Ground");
+  const plain = (n: string) => tidy(n).toLowerCase().replace(/[^a-z0-9]/g, "");
+  const services = await db.select({ id: serviceTypes.id, name: serviceTypes.name, defaultLawnArea: serviceTypes.defaultLawnArea }).from(serviceTypes).where(eq(serviceTypes.companyId, companyId));
+  const svcByName = new Map(services.map((x) => [plain(x.name), x]));
+  const crewRows = await db.select({ id: crews.id, name: crews.name }).from(crews).where(eq(crews.companyId, companyId));
+  const sameName = (a: string, b: string) => plain(a) === plain(b);
+  /** SA's truck number on the line ("1") → the truck named like it ("Truck 1"). */
+  const crewOf = (n: string | undefined) => (n && n.trim() ? crewRows.find((c) => sameName(c.name, `Truck ${n.trim()}`) || sameName(c.name, n.trim()))?.id ?? null : null);
+  const propRows = await db.select({ id: properties.id, lawnArea: properties.lawnArea }).from(properties).where(eq(properties.companyId, companyId));
+  const propArea = new Map(propRows.map((x) => [x.id, x.lawnArea]));
+  // Every package at every property, with its rounds and their windows: what a dated service line can be a round of.
+  type RoundRef = { enrollmentId: string; packageId: string | null; roundId: string; name: string; start: string | null; end: string | null; lawnArea: string | null; serviceTypeId: string | null; seasonStart: string; seasonEnd: string };
+  const enrollments = await db.select({ e: propertyPackages, pkgArea: packages.lawnArea }).from(propertyPackages).leftJoin(packages, eq(packages.id, propertyPackages.packageId))
+    .where(and(eq(propertyPackages.companyId, companyId), inArray(propertyPackages.status, ["active", "paused", "pending", "ended"])));
+  const roundRefs = enrollments.length ? await db.select({ r: propertyPackageRounds, l: packageLines }).from(propertyPackageRounds).innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId))
+    .where(inArray(propertyPackageRounds.propertyPackageId, enrollments.map((x) => x.e.id))) : [];
+  const roundsByProperty = new Map<string, RoundRef[]>();
+  const pkgAreaOf = new Map(enrollments.map((x) => [x.e.id, x.pkgArea]));
+  for (const { e } of enrollments) {
+    const mine = roundRefs.filter((x) => x.r.propertyPackageId === e.id).map(({ r, l }) => ({ enrollmentId: e.id, packageId: e.packageId, roundId: l.id, name: l.description, start: r.startDate ?? l.startDate, end: r.endDate ?? l.endDate, lawnArea: r.lawnArea, serviceTypeId: l.serviceTypeId }));
+    const dated = mine.filter((x) => x.start && x.end);
+    if (!dated.length) continue;
+    // The season it covers: from its first round's window to its last's. A visit outside that is history, not one of its rounds.
+    const seasonStart = dated.map((x) => x.start!).sort()[0], seasonEnd = dated.map((x) => x.end!).sort().at(-1)!;
+    roundsByProperty.set(e.propertyId, [...(roundsByProperty.get(e.propertyId) ?? []), ...mine.map((x) => ({ ...x, seasonStart, seasonEnd }))]);
+  }
+  /** The round a service line is: same name (or the line's name ends the round's: "Flea & Tick" → "Spring Flea & Tick"), in its season; the one whose window holds the day, else the nearest. */
+  const roundFor = (propertyId: string | null, item: string, day: string): RoundRef | null => {
+    if (!propertyId) return null;
+    const want = plain(item);
+    const fit = (roundsByProperty.get(propertyId) ?? []).filter((r) => day >= r.seasonStart && day <= r.seasonEnd && (plain(r.name) === want || plain(r.name).endsWith(want)));
+    if (!fit.length) return null;
+    const exact = fit.filter((r) => plain(r.name) === want);
+    const pool = exact.length ? exact : fit;
+    const inWindow = pool.find((r) => r.start && r.end && day >= r.start && day <= r.end);
+    if (inWindow) return inWindow;
+    const mid = (r: RoundRef) => r.start && r.end ? (Date.parse(r.start) + Date.parse(r.end)) / 2 : Number.NaN;
+    return [...pool].sort((a, b) => Math.abs(mid(a) - Date.parse(day)) - Math.abs(mid(b) - Date.parse(day)))[0];
+  };
+  // The company's clock: a day's visit is put at noon there.
+  const [co] = await db.select({ tz: companies.timezone }).from(companies).where(eq(companies.id, companyId));
+  const noonOf = (day: string) => {
+    const guess = new Date(`${day}T12:00:00Z`);
+    const local = new Date(guess.toLocaleString("en-US", { timeZone: co?.tz ?? "America/Chicago" }));
+    return new Date(guess.getTime() + (guess.getTime() - local.getTime()));
+  };
+  const linesByInv = new Map<string, Record<string, string>[]>();
+  for (const l of lineRows) linesByInv.set(l["SA Invoice ID"], [...(linesByInv.get(l["SA Invoice ID"]) ?? []), l]);
+  const replaced = new Set<string>(); // (enrollment:round) pairs whose waiting work order a done one replaces
+  const invBatch = invRows.filter((i) => !SINCE || i["Invoice Date"] >= SINCE).sort((a, b) => a["Invoice Date"].localeCompare(b["Invoice Date"]) || (Number(a["Invoice #"]) || 0) - (Number(b["Invoice #"]) || 0));
+  for (let i = 0; i < invBatch.length; i += 500) {
+    await db.transaction(async (tx) => {
+      // Numbered after whatever the office made meanwhile.
+      const [{ n }] = await tx.select({ n: sql<number | null>`max(${visits.number})` }).from(visits).where(eq(visits.companyId, companyId));
+      let number = (n ?? 1000) + 1;
+      for (const inv of invBatch.slice(i, i + 500)) {
+        const invoiceId = linked("invoice", inv["SA Invoice ID"]);
+        if (!invoiceId) { bump("history skipped (invoice not imported)"); continue; }
+        const key = keyOfClient.get(inv["SA ClientID"]); const customerId = key && linked("customer", key); const propertyId = propertyFor(inv["SA ClientID"]);
+        if (!customerId) { bump("history skipped (no customer)"); continue; }
+        const serviceLines = (linesByInv.get(inv["SA Invoice ID"]) ?? []).filter((l) => l["Item Type"] === "service" && tidy(l.Item));
+        if (!serviceLines.length) { bump("invoices with no service line"); continue; }
+        for (const [k, l] of serviceLines.entries()) {
+          const ext = `${inv["SA Invoice ID"]}:${k}`;
+          if (linked("visit", ext)) { bump("work orders already made"); continue; }
+          const day = /^\d{4}-\d{2}-\d{2}$/.test(l["Line Date"] ?? "") ? l["Line Date"] : inv["Invoice Date"];
+          const title = tidy(l.Item);
+          const svc = svcByName.get(plain(title)) ?? null;
+          const round = roundFor(propertyId, title, day);
+          const amount = cents(l["Line Total"]);
+          const hours = num(l.Hours);
+          const minutes = hours && hours > 0 && hours <= 8 ? Math.round(hours * 60) : null;
+          const completedAt = noonOf(day);
+          const startedAt = minutes ? new Date(completedAt.getTime() - minutes * 60_000) : null;
+          const area = resolveLawnArea({ propertyPackage: round?.lawnArea, package: round ? pkgAreaOf.get(round.enrollmentId) : null, service: svc?.defaultLawnArea, property: propertyId ? propArea.get(propertyId) : null });
+          if (!DRY) {
+            const [v] = await tx.insert(visits).values({
+              companyId, number: number++, title, customerId, propertyId, billing: "invoice", kind: "service", date: day, status: "completed",
+              startedAt, completedAt, timedMinutes: minutes, totalCents: amount, invoiceId, crewId: crewOf(l.Crew),
+              propertyPackageId: round?.enrollmentId ?? null, packageRoundId: round?.roundId ?? null,
+              notes: null, updatedAt: completedAt,
+            }).returning({ id: visits.id });
+            await tx.insert(visitLines).values({ visitId: v.id, serviceTypeId: svc?.id ?? null, description: svc?.name ?? title, quantity: 1, unitPriceCents: amount, amountCents: amount, taxRate: 0, lawnArea: area.lawnArea as "whole", lawnAreaSource: area.source, sortOrder: 0 });
+            await link(tx, "visit", ext, v.id);
+          } else await link(tx, "visit", ext, randomUUID());
+          bump("work orders made"); if (round) { bump("tied to a package round"); replaced.add(`${round.enrollmentId}:${round.roundId}`); } if (minutes) bump("with the tech's time");
+        }
+      }
+    });
+    console.log(`history ${Math.min(i + 500, invBatch.length)}/${invBatch.length}`);
+  }
+  // A round done this season had a work order waiting (or coming up) for it: the done one takes its place.
+  if (replaced.size) {
+    const pairs = [...replaced].map((p) => p.split(":") as [string, string]);
+    const enrollmentIds = [...new Set(pairs.map((p) => p[0]))];
+    const waiting = await db.select({ id: visits.id, propertyPackageId: visits.propertyPackageId, packageRoundId: visits.packageRoundId }).from(visits)
+      .where(and(eq(visits.companyId, companyId), inArray(visits.propertyPackageId, enrollmentIds), eq(visits.status, "open"), sql`${visits.date} is null`, sql`${visits.invoiceId} is null`, sql`${visits.startedAt} is null`));
+    const drop = waiting.filter((w) => replaced.has(`${w.propertyPackageId}:${w.packageRoundId}`)).map((w) => w.id);
+    if (drop.length && !DRY) for (let i = 0; i < drop.length; i += 500) await db.delete(visits).where(inArray(visits.id, drop.slice(i, i + 500)));
+    bump("waiting work orders replaced by done ones", drop.length);
+  }
+  console.log("history:", JSON.stringify(report));
 }
 
 console.log("\nDone.", DRY ? "(dry run: nothing written)" : "");
