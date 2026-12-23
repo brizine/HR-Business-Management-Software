@@ -42,7 +42,7 @@ export function FormStatus({ form }: { form: any }) {
 
 export function DownloadPdf({ form }: { form: any }) {
   // The server names the file, e.g. W-4-Lee-Jordan-2026-10-29.pdf.
-  return <button className="btn sm" onClick={() => download(`/tax-forms/${form.id}/pdf`)}>PDF</button>;
+  return <button className="btn sm" onClick={() => download(`/tax-forms/${form.id}/pdf`).catch((e) => alert(e.message))}>PDF</button>;
 }
 
 export const signedLine = (f: any) => `Signed by ${f.signedName}, ${fmtDate(f.signedAt)}`;

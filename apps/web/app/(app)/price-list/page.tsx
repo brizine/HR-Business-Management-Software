@@ -7,6 +7,7 @@ import {
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
+import { Needs } from "@/components/needs";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Grip, useDragOrder } from "@/components/drag-order";
 import { readLocal, writeLocal } from "@/components/customer-list";
@@ -16,8 +17,12 @@ import { useSizes } from "@/components/line-area";
 import { PackagesCard } from "@/components/packages";
 import { TO_BIN } from "@/lib/bin";
 
+export default function PriceListPage() {
+  return <Needs area="customers" title="Products &amp; Services"><PriceList /></Needs>;
+}
+
 /** The price list: services and products. Everyone in Customers & billing sees it; admins change it. */
-export default function PriceList() {
+function PriceList() {
   const { can } = useAuth();
   const admin = can("admin", "customers");
   const services = useServices(true);

@@ -3,11 +3,16 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { YARDS, customerName, type Yard } from "@crewdesk/shared";
 import { api } from "@/lib/api";
+import { Needs } from "@/components/needs";
 import { PageHead } from "@/components/ui";
 import { EstimateForm } from "@/components/estimates";
 
+export default function NewEstimatePage() {
+  return <Needs area="customers" title="New Estimate"><NewEstimate /></Needs>;
+}
+
 /** A new estimate; from a customer's page it starts with them (from a property's page, with that property too). */
-export default function NewEstimate() {
+function NewEstimate() {
   const router = useRouter();
   const [preset, setPreset] = useState<{ customer?: { id: string; name: string }; propertyId?: string; internalNotes?: string; yard?: Yard; requestedAt?: string } | null>(null);
   useEffect(() => {

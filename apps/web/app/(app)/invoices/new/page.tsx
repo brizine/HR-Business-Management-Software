@@ -4,11 +4,16 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
+import { Needs } from "@/components/needs";
 import { ErrorBox, PageHead } from "@/components/ui";
 import { InvoiceFields, invoiceBody, invoiceFormValue } from "@/components/invoices";
 
+export default function NewInvoicePage() {
+  return <Needs area="customers" title="New Invoice"><NewInvoice /></Needs>;
+}
+
 /** A new invoice; from a customer's page it starts with that customer (?customerId=…). */
-export default function NewInvoice() {
+function NewInvoice() {
   const router = useRouter();
   const [value, setValue] = useState(invoiceFormValue());
   const { busy, error, run, setError } = useAction();

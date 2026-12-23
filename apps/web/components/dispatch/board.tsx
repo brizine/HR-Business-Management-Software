@@ -204,7 +204,7 @@ const BUILT_IN: WaitView[] = [
 /* ───────────── The page ───────────── */
 
 export function DispatchBoard() {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const isAdmin = can("admin", "customers");
   const [view, setViewState] = useState<WaitView>(() => readLocal("db-view", BUILT_IN[0]));
   const setView = (v: WaitView) => { setViewState(v); writeLocal("db-view", v); };
@@ -240,7 +240,8 @@ export function DispatchBoard() {
   // With no day picked yet the server answers for today; the week view then needs its own range.
   useEffect(() => { if (!date && d && span === "week") setDate(d.today); }, [date, d, span]);
   const waiting = useApi<WaitData>(pins || waitOpen ? "/waitlist" : null);
-  const load = useApi<LoadSheet>(d && span === "day" ? `/chemical-tracking/load-sheet?date=${d.from}&by=day` : null);
+  // What to load is Chemical Tracking's, which is limited to admins and the people they add: only they ask for it.
+  const load = useApi<LoadSheet>(d && span === "day" && me?.access?.chemicalTracking ? `/chemical-tracking/load-sheet?date=${d.from}&by=day` : null);
   const views = useApi<SavedView[]>("/waitlist/views?page=dispatch");
   const { tags } = useTags();
   const tagNames = useMemo(() => new Map(tags.map((t) => [t.id, t.name])), [tags]);

@@ -36,7 +36,7 @@ export function economyText(perUnit: number | null | undefined, meter: "odometer
 
 async function openReceipt(id: string) {
   const res = await fetch(`${API_URL}/fuel/${id}/receipt`, { credentials: "include", headers: { "X-Crewdesk-Client": "web" } });
-  if (!res.ok) throw new ApiError(res.status, "Couldn't open the receipt");
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? "Couldn't open the receipt");
   window.open(URL.createObjectURL(await res.blob()), "_blank");
 }
 

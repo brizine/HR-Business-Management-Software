@@ -92,7 +92,7 @@ export function OnboardingTask({ task, mode, onChange }: { task: any; mode: "sel
           {task.description && <> · {task.description}</>}
         </div>
         {task.document && task.completedAt && (
-          <a href="#" onClick={(e) => { e.preventDefault(); download(`/documents/${task.document.id}/download`, task.document.name); }}>{task.document.name}</a>
+          <a href="#" onClick={(e) => { e.preventDefault(); download(`/documents/${task.document.id}/download`, task.document.name).catch((err) => alert(err.message)); }}>{task.document.name}</a>
         )}
         <ErrorBox error={error} />
       </td>

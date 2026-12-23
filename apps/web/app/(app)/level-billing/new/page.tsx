@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { customerName } from "@crewdesk/shared";
 import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { Needs } from "@/components/needs";
 import { PageHead } from "@/components/ui";
 import { AgreementForm, type AgreementPreset, type ServiceRow } from "@/components/level-billing";
 
@@ -22,9 +22,12 @@ function byService(items: { serviceTypeId: string | null; description: string; c
  * A new level billing agreement. From a customer (`customerId`), a package on a property (`propertyPackageId` and
  * `propertyId`: its rounds fill in the services and price) or a recurring work order (`seriesId`).
  */
-export default function NewAgreement() {
+export default function NewAgreementPage() {
+  return <Needs area="customers" title="New Level Billing Agreement"><NewAgreement /></Needs>;
+}
+
+function NewAgreement() {
   const router = useRouter();
-  const { can } = useAuth();
   const [preset, setPreset] = useState<AgreementPreset | null>(null);
   const [today, setToday] = useState<string>("");
   useEffect(() => {
@@ -64,7 +67,6 @@ export default function NewAgreement() {
       setPreset({});
     })();
   }, []);
-  if (!can("manager", "customers")) return <><PageHead title="New Level Billing Agreement" /><p className="muted">Level billing needs Customers &amp; billing access.</p></>;
   return (
     <>
       <PageHead title="New Level Billing Agreement" back="/level-billing"

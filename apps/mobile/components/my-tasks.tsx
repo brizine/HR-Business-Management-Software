@@ -31,7 +31,9 @@ export function MyTasksCard({ documents }: { documents: any[] | null }) {
   const workOrders = useApi<any[]>("/work-orders?status=active&mine=true");
   const onboarding = useApi<any[]>("/onboarding/tasks?open=true");
   const waitingOnMe = useApi<any[]>(can("manager", "onboarding") ? "/onboarding/assigned" : null);
-  const payPeriods = useApi<{ canApprove: boolean; periods: any[] }>("/pay-periods");
+  // Pay periods are for whoever approves them: everyone may ask whether that is them, only they may ask for the list.
+  const payMe = useApi<{ isApprover: boolean; pending: number }>("/pay-periods/me");
+  const payPeriods = useApi<{ canApprove: boolean; periods: any[] }>(payMe.data && (payMe.data.isApprover || payMe.data.pending > 0) ? "/pay-periods" : null);
 
   const tasks: Task[] = [
     ...(workOrders.data ?? []).map(({ workOrder: w, assetName }) => ({

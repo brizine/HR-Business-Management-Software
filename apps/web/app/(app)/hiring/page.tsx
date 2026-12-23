@@ -10,6 +10,7 @@ import {
 import { API_URL, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
+import { Needs } from "@/components/needs";
 import { Badge, Empty, ErrorBox, PageHead, formValues } from "@/components/ui";
 import { InviteResult } from "@/components/invite-result";
 import { DeleteWithHistory, useCanDelete } from "@/components/delete-with-history";
@@ -237,7 +238,11 @@ function TemplateEditor({ template, company, onClose, onSaved }: { template: Tem
   );
 }
 
-export default function Hiring() {
+export default function HiringPage() {
+  return <Needs area="hiring" title="Hiring"><Hiring /></Needs>;
+}
+
+function Hiring() {
   const { label } = useMenuData();
   const { me, can } = useAuth();
   const jobs = useApi<Template[]>("/jobs");

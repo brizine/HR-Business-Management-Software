@@ -25,7 +25,9 @@ export function TasksBox({ employeeId, firstName, isSelf }: { employeeId: string
   const onboarding = useApi<any[]>(`/onboarding/tasks?open=true${isSelf ? "" : `&employeeId=${employeeId}`}`);
   const waitingOnMe = useApi<any[]>(isSelf && can("manager", "onboarding") ? "/onboarding/assigned" : null);
   const documents = useApi<any[]>(isSelf ? "/documents" : null);
-  const payPeriods = useApi<{ canApprove: boolean; periods: any[] }>(isSelf ? "/pay-periods" : null);
+  // Pay periods are for whoever approves them: everyone may ask whether that is them, only they may ask for the list.
+  const payMe = useApi<{ isApprover: boolean; pending: number }>(isSelf ? "/pay-periods/me" : null);
+  const payPeriods = useApi<{ canApprove: boolean; periods: any[] }>(payMe.data && (payMe.data.isApprover || payMe.data.pending > 0) ? "/pay-periods" : null);
   // To-dos through the next week (a manager sees someone else's only with To-dos manager access).
   const weekOut = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
   const todos = useApi<{ today: string; items: any[] }>(isSelf ? `/todos?mine=true&to=${weekOut}` : can("manager", "todos") ? `/todos?assigneeId=${employeeId}&to=${weekOut}` : null);

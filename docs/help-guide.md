@@ -208,6 +208,10 @@ Every page has a **top bar**, and a **left menu** for the side you're on.
   access** sets the defaults for each role.
 - Some menu items only appear for the roles that can use them (for example Payroll for
   admins, Hiring, Dashboard and Reports for managers).
+- **A page you don't have access to says so.** Someone who reaches a page another way (a typed address, an old
+  bookmark, a link a coworker sent) sees **You don't have access to this page**, with the access it needs, such as
+  "Customers & billing access (manager or above)", and nothing from the page. An owner or admin can give that
+  access on the Permissions page.
 - **Claude** on the Permissions page: choose whether each person may connect Claude to Crewdesk, and whether it
   may only look things up, also make changes they confirm, or also send to customers (each confirmed). Owners always
   can do all three. See [Claude](#claude) below.
@@ -5965,6 +5969,12 @@ open it. Documents waiting for your signature appear in **Needs your signature**
 at the top of the Documents page): tap **1. Read it** to open the document, then **2. Sign**
 (signing is only possible after opening it). Search and a **Needs a signature** filter appear when
 the list is long.
+
+**If a file won't open:** when a document, photo or attachment is listed but its contents are no longer in
+Crewdesk's storage, opening it says **This file's contents are missing from storage, so it can't be opened**
+rather than failing with an error. Trying again won't help; upload the file again if you have a copy. The same
+message shows for any stored file: documents, attachments on customers and work orders, fuel receipts and product
+labels.
 
 ## Pay & Tax Forms
 

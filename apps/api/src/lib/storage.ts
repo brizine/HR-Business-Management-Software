@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { decryptFile, encryptFile } from "./crypto";
+import { HttpError } from "./errors";
 import { folderPath } from "./paths";
 import { s3Settings } from "./s3";
 
@@ -84,6 +85,11 @@ const missing = (err: unknown) => {
   const e = err as { name?: string; Code?: string; $metadata?: { httpStatusCode?: number } };
   return e?.name === "NoSuchKey" || e?.name === "NotFound" || e?.Code === "NoSuchKey" || e?.$metadata?.httpStatusCode === 404;
 };
+/** The same from the server's folder. */
+const missingOnDisk = (err: unknown) => (err as { code?: string })?.code === "ENOENT";
+
+/** What someone opening a file is told when its record is there but its contents are not (`code` for the apps). */
+export const FILE_MISSING = "This file's contents are missing from storage, so it can't be opened. If you have a copy, upload it again.";
 
 /**
  * Moving uploaded files from the server's folder to a bucket (both UPLOAD_DIR and S3_BUCKET set): new files go to the
@@ -171,8 +177,19 @@ export const storage = {
   async put(key: string, data: Buffer) {
     await blobStore.put(key, encryptFile(data, key));
   },
+  /**
+   * A file whose contents are gone (deleted from the folder or bucket, or never copied over in a move) is "not found"
+   * with words that say so, not a server error: whoever asked for it can't fix it by trying again.
+   */
   async get(key: string) {
-    return decryptFile(await blobStore.get(key), key);
+    let data: Buffer;
+    try {
+      data = await blobStore.get(key);
+    } catch (err) {
+      if (missing(err) || missingOnDisk(err)) throw new HttpError(404, FILE_MISSING, "file_missing");
+      throw err;
+    }
+    return decryptFile(data, key);
   },
   async remove(key: string) {
     await blobStore.remove(key);

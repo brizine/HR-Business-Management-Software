@@ -145,7 +145,7 @@ export function DocumentList({ employeeId, assetId, title = "Documents", filtera
                     ) : <Badge value="pending" />}
                 </td>
                 <td className="row">
-                  <button className="btn sm" onClick={() => download(`/documents/${d.id}/download`, d.name)}>Download</button>
+                  <button className="btn sm" onClick={() => download(`/documents/${d.id}/download`, d.name).catch((e) => alert(e.message))}>Download</button>
                   {can("manager", "documents") && <button className="btn sm danger" onClick={() => confirm(`Delete ${d.name}?`) && api(`/documents/${d.id}`, { method: "DELETE" }).then(reload)}>Delete</button>}
                 </td>
               </tr>
