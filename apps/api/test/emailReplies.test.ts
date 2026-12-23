@@ -859,7 +859,7 @@ describe("The Trash", () => {
     expect(await keys("trash")).not.toContain(key);
   });
 
-  it("deletes for good only what's in the Trash, and only for an admin: off the timeline too, with its files", async () => {
+  it("deletes only what's in the Trash, and only for the owner: off the timeline too, into the recycle bin with its files", async () => {
     expect((await call("DELETE", `/email-replies/${asked}`, "owner")).status).toBe(400);
     await call("POST", `/email-replies/${asked}/trash`, "office");
     expect((await call("DELETE", `/email-replies/${asked}`, "office")).status).toBe(403);
@@ -871,6 +871,12 @@ describe("The Trash", () => {
     expect((await call("GET", `/email-replies/${asked}`, "owner")).status).toBe(404);
     expect((await timeline("gus")).some((i) => i.emailId === asked)).toBe(false);
     expect((await pool.query("select count(*)::int as n from customer_email_files where email_id = $1", [asked])).rows[0].n).toBe(0);
+    // Its attachment stays in storage while the email is in the recycle bin, and goes when that is emptied.
+    expect((await storage.get(file)).length).toBeGreaterThan(0);
+    const binned = (await call("GET", "/recycle-bin?kind=email", "owner")).body.items;
+    expect(binned).toHaveLength(1);
+    expect(binned[0].label).toMatch(/^Email from /);
+    expect((await call("POST", "/recycle-bin/purge", "owner", { ids: [binned[0].id] })).body).toEqual({ deleted: 1 });
     await expect(storage.get(file)).rejects.toThrow();
     // The office's answer to it stays (on the timeline as well), no longer linked to it.
     expect((await call("GET", `/email-replies/${answered}`, "owner")).body.inReplyTo).toBeNull();
@@ -889,7 +895,7 @@ describe("The Trash", () => {
     await call("POST", "/email-replies/inbox/delete", "owner", { key });
   });
 
-  it("deletes a conversation's Trash for good, and leaves what isn't in it", async () => {
+  it("deletes a conversation's Trash (to the recycle bin), and leaves what isn't in it", async () => {
     await call("POST", `/email-replies/${answered}/trash`, "office");
     expect((await call("POST", "/email-replies/inbox/delete", "office", { key })).status).toBe(403);
     expect((await call("POST", "/email-replies/inbox/delete", "owner", { key })).body).toEqual({ deleted: 1 });

@@ -16,6 +16,7 @@ import { fileView, sendStored, storeUpload } from "../lib/attachments";
 import { jobSources, newRecordCustom, updatedCustom } from "../lib/customFields";
 import { authenticate, isManager } from "../lib/auth";
 import { binTodos } from "../lib/binItems";
+import { binTodoNote } from "../lib/binMessages";
 import { refreshRoutes, unrouteIn } from "../lib/dispatch";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
@@ -520,7 +521,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const [n] = await db.select().from(todoNotes).where(and(eq(todoNotes.id, req.params.noteId), eq(todoNotes.todoId, t.id)));
     if (!n) notFound("Note");
     if (!isManager(req, AREA) && n.authorId !== req.user.sub) throw new HttpError(403, "Only whoever wrote it or a manager can remove it");
-    await db.delete(todoNotes).where(eq(todoNotes.id, n.id));
+    await binTodoNote({ companyId: req.user.companyId, byId: req.user.sub }, n);
     return { ok: true };
   });
 

@@ -22,6 +22,7 @@ import { followTruckDay, myTruckOn } from "../lib/truckDays";
 import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, entryPdf, formHistory, formsByVisit, formsFor, formsLocked, formsStillNeeded, syncVisitForms } from "../lib/visitForms";
 import { authenticate, isManager } from "../lib/auth";
 import { binVisits } from "../lib/binItems";
+import { binTechNote } from "../lib/binMessages";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { retimeStops } from "../lib/stopTimes";
 import { callbackLinks, makeCallback } from "../lib/callbacks";
@@ -992,7 +993,7 @@ const routes: FastifyPluginAsync = async (app) => {
     requireManager(req);
     const v = await findVisit(req, req.params.id);
     const n = await findNote(v, req.params.noteId);
-    await db.delete(techNotes).where(eq(techNotes.id, n.id));
+    await binTechNote({ companyId: req.user.companyId, byId: req.user.sub }, n.id);
     return { notes: await officeNotes(v, await companyToday(req.user.companyId)) };
   });
   /** The tech tapped "Got it": kept, so the office can see who read which note on which work order. */

@@ -12,6 +12,7 @@ import { db } from "../db";
 import { cancellations, crewMembers, crews, customers, employees, packageLines, packages, properties, propertyAssignments, propertyPackagePriceChanges, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitFormEntries, visitLines, visits, techNotes } from "../db/schema";
 import { assignedTruckOf, truckPeopleOn } from "../lib/truckDays";
 import { authenticate, requireRole } from "../lib/auth";
+import { binTechNote } from "../lib/binMessages";
 import { binDelete } from "../lib/recycleBin";
 import { cancelReasonFor, cancelVisits, holdVisits } from "../lib/cancelling";
 import { refreshRoutes } from "../lib/dispatch";
@@ -967,7 +968,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete<{ Params: { id: string; noteId: string } }>("/enrollments/:id/tech-notes/:noteId", async (req) => {
     const e = await findEnrollment(req.user.companyId, req.params.id);
     const n = await findPackageNote(e, req.params.noteId);
-    await db.delete(techNotes).where(eq(techNotes.id, n.id));
+    await binTechNote({ companyId: req.user.companyId, byId: req.user.sub }, n.id);
     return notesOf(req.user.companyId, e);
   });
 

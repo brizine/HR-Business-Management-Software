@@ -8,6 +8,7 @@ import { db } from "../db";
 import { assets, companies, customers, documents, employeeNotes, employees, jobs, mixProducts, mixSheets, payPeriods, payRates, properties, propertyContacts, recoveryCodes } from "../db/schema";
 import { companyToday, setRate, syncCurrentPay } from "../lib/payRates";
 import { authenticate, canManageAccount, requireRole, signOutEverywhere, roleIn } from "../lib/auth";
+import { binEmployeeNote } from "../lib/binMessages";
 import { sendInvite } from "../lib/invites";
 import { storage } from "../lib/storage";
 import { MAX_IMAGE_BYTES as MAX_PHOTO_BYTES, imageType } from "../lib/images";
@@ -470,10 +471,9 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!changed.length) notFound("Note");
     return listNotes(req.user.companyId, req.params.id);
   });
+  /** Into the recycle bin, without its words: nobody reads the notes kept about themselves, the owner included. */
   app.delete<{ Params: { id: string; noteId: string } }>("/:id/notes/:noteId", notesFor, async (req) => {
-    const gone = await db.delete(employeeNotes)
-      .where(and(eq(employeeNotes.id, req.params.noteId), eq(employeeNotes.employeeId, req.params.id), eq(employeeNotes.companyId, req.user.companyId))).returning({ id: employeeNotes.id });
-    if (!gone.length) notFound("Note");
+    if (!(await binEmployeeNote({ companyId: req.user.companyId, byId: req.user.sub }, req.params.noteId, req.params.id))) notFound("Note");
     return listNotes(req.user.companyId, req.params.id);
   });
 };

@@ -8,6 +8,7 @@ import {
 } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useIsOwner } from "@/components/delete-with-history";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { ConfirmDialog } from "./automation-bits";
@@ -578,6 +579,7 @@ const localInput = (d: Date) => new Date(+d - d.getTimezoneOffset() * 60_000).to
 
 function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: () => void; onChanged: () => void; onGone: () => void }) {
   const { can } = useAuth();
+  const isOwner = useIsOwner();
   const router = useRouter();
   const conv = useApi<ThreadFull>(`/texting/threads/${id}`);
   const people = useApi<{ people: { id: string; name: string }[]; me: string }>("/texting/people");
@@ -657,7 +659,8 @@ function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: (
           <button type="button" className="btn sm" disabled={busy} onClick={() => run(async () => { await api(`/texting/threads/${id}/unread`, { method: "POST" }); onChanged(); onBack(); })}>Mark unread</button>
           <button type="button" className={`btn sm txt-state ${d.status}`} disabled={busy} aria-pressed={d.status === "done"} title={d.status === "done" ? "Marked done. Click to open it again." : "Open. Click when it's been dealt with."}
             onClick={() => act("status", { status: d.status === "done" ? "open" : "done" })}>{d.status === "done" ? "Done" : "Open"}</button>
-          {can("admin", "customers") && <button type="button" className="btn sm" disabled={busy} onClick={() => setDeleting(true)}>Delete Messages</button>}
+          {/* The owner: everyone else marks a conversation done. */}
+          {isOwner && <button type="button" className="btn sm" disabled={busy} data-delete-conversation title="The owner only. The texts go to the Recycle Bin." onClick={() => setDeleting(true)}>Delete Messages</button>}
         </div>
       </header>
       {made && <div className="txt-file" role="status">To-do made: <Link href={`/todos/${made.id}`}>{made.title}</Link> <button type="button" className="linkbtn" onClick={() => setMade(null)}>OK</button></div>}
@@ -701,7 +704,7 @@ function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: (
         </form>
       </footer>
       {deleting && <ConfirmDialog title="Delete Messages" busy={busy} onNo={() => setDeleting(false)}
-        message={<>Delete the whole conversation with <strong>{who(d)}</strong> from Crewdesk? Its texts are removed here (they stay in Talkroute).</>}
+        message={<>Delete the whole conversation with <strong>{who(d)}</strong> from Crewdesk? Its texts, notes and pictures go to the Recycle Bin (Settings → Recycle Bin), where you can put them back. They also stay in Talkroute. A text written to go later is dropped and won't be sent. If this number replied STOP, that still holds.</>}
         onYes={() => run(async () => { await api(`/texting/threads/${id}`, { method: "DELETE" }); setDeleting(false); onGone(); })} />}
     </>
   );

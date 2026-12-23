@@ -5310,8 +5310,11 @@ export interface BinPayload {
   unlinks: { table: string; column: string; ids: string[]; value: string }[];
   /** Rows the delete itself made (a day marked "deleted"), taken away again when the item is put back. */
   remove?: { table: string; match: Record<string, string> }[];
-  /** Fields the delete changed on a row that stayed, set back when the item is put back. */
-  revert?: { table: string; id: string; set: Record<string, unknown> }[];
+  /**
+   * Fields the delete changed on a row that stayed, set back when the item is put back. With `onlyIf`, only while
+   * the row still has these values: it is as the delete left it, and nobody has changed it since.
+   */
+  revert?: { table: string; id: string; set: Record<string, unknown>; onlyIf?: Record<string, unknown> }[];
 }
 
 /**

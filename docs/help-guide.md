@@ -560,7 +560,17 @@ it, so you can put it back.
   customers and properties (with their history: the owner only); draft invoices, and invoices, payments (cash,
   check, other, or made from a prepayment), credits and prepayments typed in by mistake (the owner only; see
   Invoices); employees, vehicles and equipment, repair orders, inspections and applicants entered by mistake (the
-  owner only). More kinds of record are being added.
+  owner only); text conversations and emails (the owner only; see below); notes on a customer, a to-do, an
+  employee, and notes for the tech, whoever deletes them. More kinds of record are being added.
+- **Texts and emails:** deleting what was sent to or came from a customer is the owner's alone. Everyone else
+  marks a text conversation **Done** and moves an email to the **Trash**.
+  - **Delete Messages** on a text conversation sends its texts, the office's notes in it and its pictures to the
+    bin as one item. A text written to go later is dropped and is never sent. If the number replied STOP, that
+    still holds: it can't be texted until it replies START, even though its conversation is gone from the list.
+  - **Delete** on an email in the Emails page's Trash (or on a whole conversation there) takes it off the
+    customer's timeline too and sends it to the bin with its attachments. An answer to it stays where it is.
+- **An employee's note** is listed without its words ("Employee note on Sam Hill"): nobody reads the notes kept
+  about themselves, the owner included. Put back, it is on the employee's profile again.
 - **People and fleet records entered by mistake:** the owner has **Delete…** at the top of an employee's page and a
   vehicle's or piece of equipment's page, and on an open repair order. The box lists what is deleted with it (a
   vehicle's inspections, repair orders, fuel entries, meter readings and documents, for example) and anything that
@@ -572,12 +582,14 @@ it, so you can put it back.
   kind, and **Search** finds a name, a date or the person who deleted it.
 - **Put back** returns an item as it was, with what went with it: a punch with its breaks, an attendance day with its
   punches and the status it had, a pay period with the hours and extra pay deleted with it, a work order with its
-  lines, notes and photos (on its day, but off the truck's route it was on), a package with its rounds. If it can't go back,
+  lines, notes and photos (on its day, but off the truck's route it was on), a package with its rounds, a text
+  conversation with its texts, notes and pictures (if a newer text has come in since, the old ones join it), an
+  email in the Trash again with its attachments and back on the timeline. Nothing is sent by putting something back. If it can't go back,
   Crewdesk says why and leaves it in the bin: something it belonged to has since been deleted for good, or something
   else now uses the same day, name or number.
 - **Delete for good** removes an item from the bin. Tick several and use **Delete ticked for good**, or
   **Empty the Recycle Bin** for everything (with a kind chosen under **Show**, only that kind). It asks first, and
-  it can't be undone.
+  it can't be undone. The attachments of emails and the pictures on texts are removed from storage then, not before.
 - **Nothing leaves the bin by itself.** Items stay until you delete them for good.
 - Nobody else sees this page, whatever their permissions.
 
@@ -1104,7 +1116,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       service) and **To-dos**.
   - **Right column:**
     - **Call notes:** call or note; tick **Notify someone** to send them a notification, and **Create a
-      follow-up to-do** to make a to-do for a day and person. Then the **Timeline** of everything that
+      follow-up to-do** to make a to-do for a day and person. A note removed (by whoever wrote it, or an admin)
+      goes to the [Recycle Bin](#recycle-bin). Then the **Timeline** of everything that
       happened with them, newest first. An email they sent back shows what they wrote, and **Show full email**
       opens the whole thing (see *Email Replies from Customers*).
     - **Cards & bank accounts on file**, **Invoice settings** (days to pay, discount, notes on their invoices,
@@ -2895,8 +2908,10 @@ Homeworks' Text page.
     tag (filled in for that customer), **Insert Template** drops in a text template, and the line underneath counts
     words and characters and says when a long text will go as more than one.
   - **Mark unread** puts it back under Unread for later. **Open / Done** marks a conversation dealt with; a new
-    reply opens it again. **Delete Messages** (admins) removes the conversation from Crewdesk (it stays in
-    Talkroute).
+    reply opens it again. **Delete Messages** (the owner only) takes the conversation off the list and sends its
+    texts, notes and pictures to the [Recycle Bin](#recycle-bin), where the owner can put them back (they also
+    stay in Talkroute). A text written to go later is dropped and not sent, and a number that replied STOP still
+    can't be texted.
   - A text from a number that isn't on a customer shows the number, with two choices (Customers & billing
     managers). A text from someone on your team is filed under their name.
     - **New lead or customer…** opens a short form with the number filled in. Pick **Lead** (the usual choice
@@ -3327,10 +3342,10 @@ three are **off until you turn them on**; until then replies go to your office a
       Trash can't be answered until it's taken out.
     - When a customer whose conversation is in the Trash writes again, the conversation is back in the list
       with just the new email, and a line says how many more are in the Trash (**Show them**).
-    - **Delete forever** (in the Trash, for Customers & billing admins only) removes an email from Crewdesk
-      altogether: off the timeline too, with its files. It asks first, and it can't be undone. At the top of a
-      conversation in the Trash it deletes all of that conversation's emails in the Trash. Nothing empties the
-      Trash by itself.
+    - **Delete** (in the Trash, the owner only) takes an email off the timeline too, with its files, and sends
+      it to the [Recycle Bin](#recycle-bin), where the owner can put it back: it is then in the Trash again. It
+      asks first. At the top of a conversation in the Trash it deletes all of that conversation's emails in the
+      Trash, as one item. Nothing empties the Trash by itself.
     - What was **Set aside** before is in the Trash now, and so back on its customer's timeline.
   - **Needs a customer** holds the emails Crewdesk couldn't place, because nobody or more than one customer has
     the sender's address (My Day shows **"emails from customers need a customer picked"** when there are any).
@@ -4132,6 +4147,8 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
     changing one here keeps those services.
   - **Starts / Ends** (optional) make a note temporary: it shows only on those days ("gate code changed this
     week"). Leave both blank to keep it. A note outside its dates stays in the box, greyed, for the office.
+  - **Delete** takes a note off every work order it's on and sends it to the [Recycle Bin](#recycle-bin), with
+    who had read it.
   - **Change** or **Delete** a note from any work order it shows on; a Master or By service note changes or goes
     from all of them.
 - **Route sheets:** a printable sheet of each tech's day. On the **Dispatch Board**, **Rt/Inv sheets** (route and invoice sheets) picks the day
@@ -5692,7 +5709,8 @@ The posting itself is whatever you built for the job in Hiring's builder: the pa
   person under **Assigned to**. **Owners and admins** also get each tablet's **Passcode** here, hidden until
   **Show** is clicked (see *Tablets and passcodes* under **Assets**).
 - **Employee Notes** (on the profile): the office's notes about that employee, newest first, each with who
-  wrote it and when. Type one and click **Add note**; **Edit** rewords it, **Delete** removes it. **Only people
+  wrote it and when. Type one and click **Add note**; **Edit** rewords it, **Delete** removes it (to the
+  [Recycle Bin](#recycle-bin), listed there without its words). **Only people
   with admin access to People see the box, and the employee never sees notes about themselves** (an admin doesn't
   see the notes on their own profile; the owner sees all).
 - **Pay History** (on the profile, managers see it, admins change it): every pay rate with the date

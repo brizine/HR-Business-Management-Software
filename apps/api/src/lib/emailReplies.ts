@@ -5,6 +5,7 @@ import { customerName, formatPhone } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customerContacts, customerEmailFiles, customerEmails, customerMessageRecipients, customers, emailLog, employees, officeMailLeftOut, properties, propertyAssignments, propertyContacts } from "../db/schema";
 import { emailTransport, isUndeliverable, OWN_MAIL_HEADER, PUBLIC_API_URL, sendingAddress, WEB_URL } from "./channels";
+import { binEmails } from "./binMessages";
 import { HttpError } from "./errors";
 import { notify, staffWithRole } from "./notify";
 import { storage } from "./storage";
@@ -1472,29 +1473,18 @@ export async function untrashConversation(companyId: string, key: string, ids?: 
 }
 
 /**
- * Deletes emails for good: from the timeline as well, with their files. Only ones in the Trash; an answer to one of
- * them stays, no longer linked to it.
+ * Deletes one email that's in the Trash: off the customer's timeline as well, and into the recycle bin (with its
+ * attachments), where the owner can put it back.
  */
-async function deleteForGood(companyId: string, ids: string[]) {
-  if (!ids.length) return 0;
-  const files = await db.select({ emailId: customerEmailFiles.emailId, key: customerEmailFiles.storageKey }).from(customerEmailFiles).where(inArray(customerEmailFiles.emailId, ids));
-  const gone = new Set((await db.delete(customerEmails)
-    .where(and(eq(customerEmails.companyId, companyId), inArray(customerEmails.id, ids), isNotNull(customerEmails.trashedAt))).returning({ id: customerEmails.id })).map((r) => r.id));
-  // The rows are gone (their file rows with them). A stored file that won't go is only space: nothing points to it.
-  for (const f of files) if (gone.has(f.emailId)) await storage.remove(f.key).catch(() => undefined);
-  return gone.size;
-}
-
-/** Deletes one email in the Trash for good. */
-export async function deleteEmail(companyId: string, id: string) {
+export async function deleteEmail(companyId: string, id: string, byId: string) {
   const e = await emailInCompany(companyId, id);
   if (!e.trashedAt) throw new HttpError(400, "Only an email in the Trash can be deleted. Put it in the Trash first");
-  return { deleted: await deleteForGood(companyId, [e.id]) };
+  return { deleted: await binEmails({ companyId, byId }, [e.id]) };
 }
 
-/** Deletes for good everything of a conversation that's in the Trash. */
-export async function deleteConversation(companyId: string, key: string) {
+/** Deletes everything of a conversation that's in the Trash, to the recycle bin as one item. */
+export async function deleteConversation(companyId: string, key: string, byId: string) {
   const ids = await db.select({ id: customerEmails.id }).from(customerEmails)
     .where(and(eq(customerEmails.companyId, companyId), inConversation(key), shownIn("trash")));
-  return { deleted: await deleteForGood(companyId, ids.map((r) => r.id)) };
+  return { deleted: await binEmails({ companyId, byId }, ids.map((r) => r.id)) };
 }

@@ -10,6 +10,7 @@ import {
 import { authenticate, requireRole } from "../lib/auth";
 import { fileView, sendStored, storeUpload } from "../lib/attachments";
 import { customerInCompany } from "../lib/crm";
+import { binCustomerNote } from "../lib/binMessages";
 import { billableValueSql } from "../lib/levelBilling";
 import { emailsForTimeline, invoicesWithKeptEmail } from "../lib/emailReplies";
 import { HttpError, parse } from "../lib/errors";
@@ -66,13 +67,13 @@ const routes: FastifyPluginAsync = async (app) => {
     return n;
   });
 
-  /** Whoever wrote it, or an admin. */
+  /** Whoever wrote it, or an admin. It goes to the recycle bin. */
   app.delete<{ Params: { id: string; noteId: string } }>("/:id/notes/:noteId", async (req) => {
     const c = await customerInCompany(db, req.user.companyId, req.params.id);
     const [n] = await db.select().from(customerNotes).where(and(eq(customerNotes.id, req.params.noteId), eq(customerNotes.customerId, c.id)));
     if (!n) throw new HttpError(404, "Note not found");
     if (n.byId !== req.user.sub && !hasRole(req.user.role, "admin")) throw new HttpError(403, "Only whoever wrote it or an admin can remove it");
-    await db.delete(customerNotes).where(eq(customerNotes.id, n.id));
+    await binCustomerNote({ companyId: req.user.companyId, byId: req.user.sub }, n, c);
     return { ok: true };
   });
 

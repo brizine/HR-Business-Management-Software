@@ -18,6 +18,10 @@ import { Icon } from "./icons";
  */
 
 type Who = { id: string; name: string };
+/** Deleting from the Trash (the owner only): what the button says it does, and what it asks first. */
+const DELETE_TITLE = "The owner only. Off the customer's timeline too, with its files. It goes to the Recycle Bin.";
+const deleteAsk = (what: string, onTimeline: boolean, many = false) =>
+  `Delete ${what}?\n\n${onTimeline ? `${many ? "They come" : "It comes"} off the customer's timeline too, with ${many ? "their" : "its"} files. ` : `${many ? "Their" : "Its"} files go with ${many ? "them" : "it"}. `}${many ? "They go" : "It goes"} to the Recycle Bin (Settings → Recycle Bin), where you can put ${many ? "them" : "it"} back.`;
 /**
  * An email Crewdesk made and sent about the customer's account (an invoice, an estimate, a reminder, a receipt, a
  * notice): what to call it, whether it went on its own, the invoice, estimate or work order to open, and the files
@@ -44,7 +48,7 @@ export type EmailFull = {
   sentBy: string | null; inReplyTo: { id: string; from: string; at: string } | null; started: boolean;
   /** In the Trash on the Emails page (it's still on the timeline): since when, and who put it there. */
   trashed: Trashed | null;
-  /** Whether this person may delete it for good (admins, once it's in the Trash). */
+  /** Whether this person may delete it (the owner, once it's in the Trash): it goes to the Recycle Bin. */
   canDelete?: boolean;
 };
 type Trashed = { at: string; by: string | null };
@@ -426,8 +430,8 @@ function EmailView({ id, replying, go, onClose, onChanged }: { id: string; reply
                   ? <button type="button" className="btn" disabled={busy} title={`Takes it off the Emails page.${e.customer ? " It stays on the customer's timeline." : ""}`} onClick={() => run(async () => { await api(`/email-replies/${e.id}/trash`, { method: "POST" }); await changed(); })}><Icon name="trash" size={14} /> Move to Trash</button>
                   : <button type="button" className="btn" disabled={busy} onClick={() => run(async () => { await api(`/email-replies/${e.id}/untrash`, { method: "POST" }); await changed(); })}>Take out of Trash</button>}
                 {e.trashed && e.canDelete && (
-                  <button type="button" className="btn danger" disabled={busy} title="Deletes it from Crewdesk: off the customer's timeline too, with its files."
-                    onClick={() => { if (confirm(`Delete this email for good?\n\n${e.customer ? "It comes off the customer's timeline too, with its files. " : "Its files go with it. "}This can't be undone.`)) void run(async () => { await api(`/email-replies/${e.id}`, { method: "DELETE" }); onChanged?.(); onClose(); }); }}>Delete forever</button>
+                  <button type="button" className="btn danger" disabled={busy} data-delete-email title={DELETE_TITLE}
+                    onClick={() => { if (confirm(deleteAsk("this email", !!e.customer))) void run(async () => { await api(`/email-replies/${e.id}`, { method: "DELETE" }); onChanged?.(); onClose(); }); }}>Delete</button>
                 )}
               </div>
               {e.forwardedAt && <span className="muted" style={{ fontSize: 13 }}>A copy went to the office inbox.</span>}
@@ -459,7 +463,7 @@ type ThreadEmail = {
 type Thread = {
   key: string; customer: Who | null; name: string; address: string | null; earlier: boolean; emails: ThreadEmail[];
   /** Out of the Trash: how many of the conversation's emails are in it. */ inTrash: number;
-  /** Whether this person may delete for good what's in the Trash (admins). */ canDelete: boolean;
+  /** Whether this person may delete what's in the Trash (the owner): it goes to the Recycle Bin. */ canDelete: boolean;
 };
 /** Said at the top of the list after a conversation went in the Trash (or came out), with Undo where it can be undone. */
 type ListNote = { text: string; undo?: () => Promise<unknown> };
@@ -717,7 +721,7 @@ function EmailCard({ e, fresh, focused, busy, onReply, onOpen, onTrash, onUntras
         {!e.trashed
           ? <button type="button" className="linkbtn" disabled={busy} title="Moves it to the Trash: off the Emails page. It stays on the customer's timeline." onClick={onTrash}>Trash</button>
           : <button type="button" className="linkbtn" disabled={busy} onClick={onUntrash}>Take out of Trash</button>}
-        {e.trashed && onDelete && <button type="button" className="linkbtn em-danger" disabled={busy} title="Deletes it from Crewdesk: off the customer's timeline too, with its files." onClick={onDelete}>Delete forever</button>}
+        {e.trashed && onDelete && <button type="button" className="linkbtn em-danger" disabled={busy} data-delete-email title={DELETE_TITLE} onClick={onDelete}>Delete</button>}
       </div>
     </article>
   );
@@ -804,14 +808,14 @@ function EmailConversation({ threadKey, filter, focus, version, dirty, leave, st
     onTrashed({ text: `${r.restored} email${r.restored === 1 ? "" : "s"} with ${t.name} taken out of the Trash.` });
   });
   const deleteAll = () => {
-    if (!confirm(`Delete ${t.inTrash === 1 ? "the email" : `all ${t.inTrash} emails`} of this conversation in the Trash for good?\n\n${t.customer ? "They come off the customer's timeline too, with their files. " : "Their files go with them. "}This can't be undone.`)) return;
+    if (!confirm(deleteAsk(`${t.inTrash === 1 ? "the email" : `all ${t.inTrash} emails`} of this conversation in the Trash`, !!t.customer, t.inTrash !== 1))) return;
     void run(async () => {
       const r = await api<{ deleted: number }>("/email-replies/inbox/delete", { body: { key: threadKey } });
-      onTrashed({ text: `${r.deleted} email${r.deleted === 1 ? "" : "s"} with ${t.name} deleted for good.` });
+      onTrashed({ text: `${r.deleted} email${r.deleted === 1 ? "" : "s"} with ${t.name} deleted. ${r.deleted === 1 ? "It is" : "They are"} in the Recycle Bin.` });
     });
   };
   const deleteOne = (id: string) => {
-    if (!confirm(`Delete this email for good?\n\n${t.customer ? "It comes off the customer's timeline too, with its files. " : "Its files go with it. "}This can't be undone.`)) return;
+    if (!confirm(deleteAsk("this email", !!t.customer))) return;
     void run(async () => { await api(`/email-replies/${id}`, { method: "DELETE" }); await after(id); });
   };
   const after = async (id?: string) => {
@@ -845,7 +849,7 @@ function EmailConversation({ threadKey, filter, focus, version, dirty, leave, st
               title={`Moves ${t.customer ? `the ${n} email${n === "1" ? "" : "s"} shown here` : "it"} to the Trash: off the Emails page.${t.customer ? " They stay on the customer's timeline." : ""}`}><Icon name="trash" size={14} /> Trash</button>
           )}
           {inTrash && emails.length > 0 && <button type="button" className="btn sm" disabled={busy} onClick={untrashAll}>Take out of Trash</button>}
-          {inTrash && emails.length > 0 && t.canDelete && <button type="button" className="btn sm danger" disabled={busy} onClick={deleteAll}>Delete forever</button>}
+          {inTrash && emails.length > 0 && t.canDelete && <button type="button" className="btn sm danger" disabled={busy} data-delete-emails title={DELETE_TITLE} onClick={deleteAll}>Delete</button>}
         </div>
       </header>
       {picking && waiting && (

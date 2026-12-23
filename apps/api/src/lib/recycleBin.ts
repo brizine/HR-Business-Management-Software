@@ -8,6 +8,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { employees, recycleBin, type BinPayload } from "../db/schema";
 import { HttpError, notFound } from "./errors";
+import { storage } from "./storage";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Row = Record<string, unknown>;
@@ -125,8 +126,11 @@ export class BinEntry {
 
   /** The delete made this row (a day marked "deleted"): putting the item back takes it away again. */
   madeRow(table: string, match: Record<string, string>) { this.payload.remove!.push({ table, match }); }
-  /** The delete changed these fields on a row that stays: putting the item back sets them to `was`. */
-  changed(table: string, id: string, was: Record<string, unknown>) { this.payload.revert!.push({ table, id, set: was }); }
+  /**
+   * The delete changed these fields on a row that stays: putting the item back sets them to `was`. With `onlyIf`,
+   * only while the row still has those values (it is as the delete left it).
+   */
+  changed(table: string, id: string, was: Record<string, unknown>, onlyIf?: Record<string, unknown>) { this.payload.revert!.push({ table, id, set: was, ...(onlyIf ? { onlyIf } : {}) }); }
   /** More to say about it once the delete knows (how many hours went with it). */
   describe(detail: string) { this.meta.detail = detail; }
 
@@ -221,7 +225,11 @@ export async function restoreFromBin(companyId: string, id: string) {
         const cols = Object.keys(r.set).filter((c) => columns.get(r.table)?.includes(c));
         if (!cols.length) continue;
         const list = sql.join(cols.map(ident), sql`, `);
-        await tx.execute(sql`update ${ident(r.table)} set (${list}) = (select ${list} from jsonb_populate_record(null::${ident(r.table)}, ${JSON.stringify(r.set)}::jsonb)) where id = ${r.id}`);
+        // "Only while it is as the delete left it": a column the table no longer has can't be checked, so nothing is set back.
+        const still = Object.entries(r.onlyIf ?? {});
+        if (still.some(([c]) => !columns.get(r.table)?.includes(c))) continue;
+        const same = still.map(([c, v]) => (v === null ? sql`and ${ident(c)} is null` : sql`and ${ident(c)}::text = ${String(v)}`));
+        await tx.execute(sql`update ${ident(r.table)} set (${list}) = (select ${list} from jsonb_populate_record(null::${ident(r.table)}, ${JSON.stringify(r.set)}::jsonb)) where id = ${r.id} ${sql.join(same, sql` `)}`);
       }
       await tx.delete(recycleBin).where(eq(recycleBin.id, entry.id));
       return { restored: true, kind: entry.kind, label: entry.label, rows: entry.rows };
@@ -231,12 +239,36 @@ export async function restoreFromBin(companyId: string, id: string) {
   }
 }
 
-/** Deletes entries for good: the named ones, or all (of one kind, if given). Returns how many went. */
+/**
+ * Tables whose rows each own one stored file (an email's attachment, a picture on a text). Deleting such a row to the
+ * bin leaves its file where it is, so the item can be put back whole; the file goes when the item is deleted for good.
+ */
+const FILE_TABLES = ["customer_email_files", "text_media"];
+/** The stored files that entries matching `where` hold. */
+const filesHeld = async (where: ReturnType<typeof and>) => ((await db.execute(sql`
+  select distinct r->>'storage_key' as key from ${recycleBin}, jsonb_array_elements(${recycleBin.payload}->'tables') t, jsonb_array_elements(t->'rows') r
+  where ${where} and t->>'table' in ${FILE_TABLES} and r->>'storage_key' is not null`)).rows as { key: string }[]).map((r) => r.key);
+
+/**
+ * Deletes entries for good: the named ones, or all (of one kind, if given). Returns how many went. Attachments and
+ * pictures they held are removed from storage, unless something still in Crewdesk or in the bin uses the same file.
+ */
 export async function purgeBin(companyId: string, what: { ids: string[] } | { all: true; kind?: string }) {
-  const where = "ids" in what
-    ? and(eq(recycleBin.companyId, companyId), inArray(recycleBin.id, what.ids))
-    : and(eq(recycleBin.companyId, companyId), what.kind ? eq(recycleBin.kind, what.kind) : undefined);
-  return (await db.delete(recycleBin).where(where).returning({ id: recycleBin.id })).length;
+  const mine = eq(recycleBin.companyId, companyId);
+  const where = "ids" in what ? and(mine, inArray(recycleBin.id, what.ids)) : and(mine, what.kind ? eq(recycleBin.kind, what.kind) : undefined);
+  const files = await filesHeld(where);
+  const gone = (await db.delete(recycleBin).where(where).returning({ id: recycleBin.id })).length;
+  if (files.length) {
+    const kept = new Set(await filesHeld(mine));
+    for (const table of FILE_TABLES) {
+      for (const part of chunks(files)) {
+        for (const r of (await db.execute(sql`select storage_key as key from ${ident(table)} where storage_key in ${part}`)).rows as { key: string }[]) kept.add(r.key);
+      }
+    }
+    // A stored file that won't go is only space: nothing points to it any more.
+    for (const key of files) if (!kept.has(key)) await storage.remove(key).catch(() => undefined);
+  }
+  return gone;
 }
 
 /** A moment in the company's own time, for an entry's words: "Mar 3, 2026, 2:00 PM". */
