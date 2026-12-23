@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { propertyTypeForKind, defaultDelivery, toE164, BULK_MAX, NO_CANCEL_EFFECTS, bringBackResultText, bringBackSchema, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
+import { CONTACT_METHODS, DELIVERY_METHODS, contactNeeds, customerQuickSchema, deliveryNeeds, propertyTypeForKind, defaultDelivery, toE164, BULK_MAX, NO_CANCEL_EFFECTS, bringBackResultText, bringBackSchema, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
 import { placeProperty } from "../lib/mapCodes";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, updatedCustom } from "../lib/customFields";
@@ -290,6 +290,41 @@ const routes: FastifyPluginAsync = async (app) => {
     // Already in Bigcapital: keep their name, email, phone and address in step there.
     if (updated.bigcapitalCustomerId) queueBillingSync(() => syncCustomer(companyId, updated.id));
     return { ...updated, name: customerName(updated) };
+  });
+
+  /**
+   * One change made on the customer's page without Edit details: an invoice delivery tick, a preferred contact tick,
+   * or the customer note. The change is made on the record as it is now (locked while it is made), so two ticks one
+   * after the other both count, and nothing else on the record is saved again or checked: a page opened a while ago
+   * can't put old details back, and something else wrong on the record (a ZIP, a state) can't stop a tick.
+   */
+  app.put<{ Params: { id: string } }>("/:id/quick", async (req) => {
+    const body = parse(customerQuickSchema, req.body);
+    const { companyId } = req.user;
+    return db.transaction(async (tx) => {
+      const [c] = await tx.select().from(customers).where(and(eq(customers.id, req.params.id), eq(customers.companyId, companyId))).for("update");
+      if (!c) throw new HttpError(404, "Customer not found");
+      const set: Partial<typeof customers.$inferInsert> = {};
+      if (body.delivery) {
+        const { method, on } = body.delivery;
+        // Only the box being ticked needs somewhere to send to; one ticked before (in an import, say) can be unticked freely.
+        const why = on && !c.delivery.includes(method) ? deliveryNeeds(method, c) : null;
+        if (why) throw new HttpError(400, why);
+        const next = DELIVERY_METHODS.filter((m) => (m === method ? on : c.delivery.includes(m)));
+        if (!next.length) throw new HttpError(400, "Invoices need at least one way to go out. Tick the new way first, then untick this one.");
+        set.delivery = next;
+      }
+      if (body.preferredContact) {
+        const { method, on } = body.preferredContact;
+        const now = c.preferredContact ?? [];
+        const why = on && !now.includes(method) ? contactNeeds(method, c) : null;
+        if (why) throw new HttpError(400, why);
+        set.preferredContact = CONTACT_METHODS.filter((m) => (m === method ? on : now.includes(m)));
+      }
+      if (body.notes !== undefined) set.notes = body.notes || null;
+      const [u] = await tx.update(customers).set({ ...set, updatedAt: new Date() }).where(eq(customers.id, c.id)).returning();
+      return { delivery: u.delivery, preferredContact: u.preferredContact ?? [], notes: u.notes };
+    });
   });
 
   /**

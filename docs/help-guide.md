@@ -1038,8 +1038,17 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       Show less stays as you last left it, on every customer's page, on that browser). Like the Property Info box,
       **Edit details** turns these into boxes to type in right there, custom fields and other contacts included (**Add a
       contact**, **Remove**, tick **Copy on invoices**); **Save details** saves
-      them together (or **Cancel**). Preferred payment, invoice delivery, the pre-visit notice and the card switch save
-      as soon as they're changed. Owners and admins get **Add custom field** beside Edit details. This box is the one
+      them together (or **Cancel**). **Preferred payment, invoice delivery, preferred contact, the pre-visit notice
+      and the card switch save by themselves the moment you change them: there is no Save button to press.** For the
+      invoice delivery and preferred contact boxes, the boxes grey out for a moment and **✓ Saved** shows under them.
+      If a tick can't be saved, a red **Not saved** line under the boxes says why and the box stays as it was: either
+      the customer has nothing on file to send to that way (add the email, cell phone or billing address with Edit
+      details, then tick it), or it is the only way ticked (to switch, tick the new way first, then untick the old
+      one). A tick changes that one box and nothing else about the customer, so something else on the record that
+      needs fixing (a ZIP, a state, a missing address for a way already ticked) never stops it, and a page left open
+      can't put old details back. **While Edit details is open**, the same boxes are part of what you're editing
+      and wait for **Save details** (it says so under them); **Cancel** drops them. Owners and admins get **Add custom
+      field** beside Edit details. This box is the one
       place to change anything about the customer: there's no separate Edit at the top of the page. A residential
       customer can have an optional **Company**, and a lead has a **Status** (Lead or Active customer) to make them a
       customer by hand. **Change** in the Invoice Settings box opens Edit details here. In the layout editor each

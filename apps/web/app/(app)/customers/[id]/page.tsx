@@ -333,8 +333,8 @@ function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any
 /**
  * Customer Info (was Main Info): like the Property Info box, every detail is one item in one grid (so the layout
  * editor can move or hide each), and Edit details turns them into boxes to type in, saved together (the custom
- * fields with them). Preferred payment, invoice delivery, the pre-visit notice and the card-on-file switch save as
- * soon as they're changed.
+ * fields with them). Preferred payment, invoice delivery, preferred contact, the pre-visit notice and the
+ * card-on-file switch save as soon as they're changed (each by its own small save, never the whole customer).
  */
 /** An email that, in a narrow cell, wraps after the @ rather than in the middle of a word (nothing extra is copied). */
 const wrapEmail = (email: string) => { const at = email.indexOf("@"); return at < 0 ? email : <>{email.slice(0, at + 1)}<wbr />{email.slice(at + 1)}</>; };
@@ -379,26 +379,45 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside, edi
     <input type="tel" aria-label={label} autoComplete="off" value={editing?.[key] ?? ""} onChange={(e) => set({ [key]: formatPhoneTyping(e.target.value) })} />
   );
   const showMore = more || !!editing;
-  // Ticked while editing, the boxes are part of what Save details sends; otherwise each tick saves.
-  const delivery: DeliveryMethod[] = editing ? editing.delivery : c.delivery;
-  const tickDelivery = (m: DeliveryMethod, on: boolean) => {
-    const next = on ? [...delivery, m] : delivery.filter((x) => x !== m);
-    if (editing) return set({ delivery: next });
-    act.run(async () => {
-      if (!next.length) throw new Error("Pick at least one way to send their invoices");
-      await api(`/customers/${c.id}`, { method: "PUT", body: { ...customerBody(customerFormValue(c)), delivery: next } });
+  // Ticked while editing, the boxes are part of what Save details sends. Otherwise each tick saves by itself: the
+  // server changes that one box on the record as it stands (not on the copy this page loaded) and answers with what
+  // is now saved, shown here at once, with "Saved" or the reason it wasn't right under the boxes.
+  const [ticked, setTicked] = useState<{ delivery: DeliveryMethod[]; contact: ContactMethod[] } | null>(null);
+  const [tickNote, setTickNote] = useState<{ what: "delivery" | "contact"; ok: boolean; text: string } | null>(null);
+  const [ticking, setTicking] = useState(false);
+  const savedKey = `${(c.delivery ?? []).join()}|${(c.preferredContact ?? []).join()}`;
+  useEffect(() => { setTicked(null); }, [savedKey]);
+  useEffect(() => {
+    if (!tickNote?.ok) return;
+    const t = setTimeout(() => setTickNote(null), 6000);
+    return () => clearTimeout(t);
+  }, [tickNote]);
+  const tick = async (what: "delivery" | "contact", method: string, on: boolean) => {
+    setTicking(true); setTickNote(null);
+    try {
+      const r = await api<{ delivery: DeliveryMethod[]; preferredContact: ContactMethod[] }>(`/customers/${c.id}/quick`, { method: "PUT", body: what === "delivery" ? { delivery: { method, on } } : { preferredContact: { method, on } } });
+      setTicked({ delivery: r.delivery, contact: r.preferredContact });
+      setTickNote({ what, ok: true, text: "Saved" });
       onSaved();
-    });
+    } catch (e) {
+      setTickNote({ what, ok: false, text: (e as Error).message });
+    } finally { setTicking(false); }
+  };
+  const tickNoteFor = (what: "delivery" | "contact") => editing
+    ? <div className="muted" data-tick-note style={{ fontSize: 13 }}>Saved when you press Save details.</div>
+    : tickNote?.what === what && (tickNote.ok
+      ? <div className="tick-saved" data-tick-note role="status">✓ Saved</div>
+      : <div className="error" data-tick-note role="alert">Not saved: {tickNote.text}</div>);
+  const delivery: DeliveryMethod[] = editing ? editing.delivery : ticked?.delivery ?? c.delivery;
+  const tickDelivery = (m: DeliveryMethod, on: boolean) => {
+    if (editing) return set({ delivery: on ? [...delivery, m] : delivery.filter((x) => x !== m) });
+    void tick("delivery", m, on);
   };
   // Preferred contact works the same way; nothing ticked means messages go the way their invoices do.
-  const contact: string[] = (editing ? editing.preferredContact : c.preferredContact) ?? [];
+  const contact: string[] = (editing ? editing.preferredContact : ticked?.contact ?? c.preferredContact) ?? [];
   const tickContact = (m: ContactMethod, on: boolean) => {
-    const next = on ? [...contact, m] : contact.filter((x) => x !== m);
-    if (editing) return set({ preferredContact: next });
-    act.run(async () => {
-      await api(`/customers/${c.id}`, { method: "PUT", body: { ...customerBody(customerFormValue(c)), preferredContact: next } });
-      onSaved();
-    });
+    if (editing) return set({ preferredContact: on ? [...contact, m] : contact.filter((x) => x !== m) });
+    void tick("contact", m, on);
   };
   const notify = (v: NotifyBefore) => act.run(async () => { await api(`/waitlist/customer/${c.id}`, { method: "PUT", body: { notifyBefore: v } }); onSaved(); });
   // The company's usual terms and tax rate: shown in the fields left blank, which use them.
@@ -476,17 +495,19 @@ function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside, edi
           <div className="prop-label">Invoice delivery</div>
           <div className="row" style={{ gap: 12 }}>
             {DELIVERY_METHODS.map((m) => (
-              <label key={m} className="check"><input type="checkbox" disabled={act.busy || (!active && !editing)} checked={delivery.includes(m)} onChange={(e) => tickDelivery(m, e.target.checked)} /> {DELIVERY_LABELS[m]}</label>
+              <label key={m} className="check"><input type="checkbox" disabled={ticking || act.busy || (!active && !editing)} checked={delivery.includes(m)} onChange={(e) => tickDelivery(m, e.target.checked)} /> {DELIVERY_LABELS[m]}</label>
             ))}
           </div>
+          {tickNoteFor("delivery")}
         </div>
         <div className="prop-item" aria-label="Preferred contact">
           <div className="prop-label" title="How they'd rather hear from you about anything that isn't an invoice or estimate. Automations with a &quot;Message Customer&quot; step and the Set up autopay link follow it.">Preferred contact</div>
           <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
             {CONTACT_METHODS.map((m) => (
-              <label key={m} className="check"><input type="checkbox" disabled={act.busy || (!active && !editing)} checked={contact.includes(m)} onChange={(e) => tickContact(m, e.target.checked)} /> {CONTACT_LABELS[m]}</label>
+              <label key={m} className="check"><input type="checkbox" disabled={ticking || act.busy || (!active && !editing)} checked={contact.includes(m)} onChange={(e) => tickContact(m, e.target.checked)} /> {CONTACT_LABELS[m]}</label>
             ))}
           </div>
+          {tickNoteFor("contact")}
           {!contact.length && <div className="muted" style={{ fontSize: 13 }}>Nothing ticked: as their invoices are sent.</div>}
         </div>
         <div className="prop-item" aria-label="Pre Visit Notification">

@@ -163,6 +163,9 @@ label.check input { width: auto; }
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
 .badge.bad { background: var(--bad-bg); color: var(--bad); }
 .error { color: var(--bad); background: var(--bad-bg); padding: 8px 10px; border-radius: 7px; }
+/* A tick that saves by itself says so beside it. */
+.tick-saved { color: var(--ok); font-size: 13px; font-weight: 600; }
+.prop-item > .error[data-tick-note] { font-size: 13px; margin-top: 4px; }
 .empty { color: var(--muted); padding: 18px; text-align: center; }
 
 .authwrap { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
