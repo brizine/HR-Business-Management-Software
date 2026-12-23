@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { api } from "./api";
 
 /** Fetches `path` on mount (and when it changes); `reload` refetches. */
@@ -7,17 +7,24 @@ export function useApi<T = any>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(!!path);
+  // The newest request wins: when the path changes (another page of a list, say) before the old request answers,
+  // the old answer is dropped rather than shown over the new one.
+  const latest = useRef(0);
 
   const reload = useCallback(async () => {
     if (!path) return;
+    const n = ++latest.current;
     setLoading(true);
     try {
-      setData(await api<T>(path));
+      const d = await api<T>(path);
+      if (n !== latest.current) return;
+      setData(d);
       setError(null);
     } catch (e) {
+      if (n !== latest.current) return;
       setError((e as Error).message);
     } finally {
-      setLoading(false);
+      if (n === latest.current) setLoading(false);
     }
   }, [path]);
 
