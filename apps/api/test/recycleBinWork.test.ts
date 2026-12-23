@@ -4,7 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { todoSeries, visitLines, visitSeries, visits } from "../src/db/schema";
+import { estimates, todoSeries, visitLines, visitSeries, visits } from "../src/db/schema";
 import { setEmailTransport } from "../src/lib/channels";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
@@ -155,5 +155,96 @@ describe("the recycle bin: work orders, to-dos and packages", () => {
     expect(entry.rows).toBeGreaterThanOrEqual(3);
     expect((await restore(entry.id)).status).toBe(200);
     expect((await call("GET", "/packages", "owner")).body.find((p: any) => p.id === made.body.id)).toEqual(before);
+  });
+});
+
+describe("the recycle bin: the owner deletes a customer or a property with its history", () => {
+  const newCustomer = async (first: string, street: string) => {
+    const id = (await call("POST", "/customers", "owner", { firstName: first, lastName: "Dupe", email: email(first.toLowerCase()), property: { street, city: "Norman", zip: "73069", lawnSqFt: 8000 } })).body.id as string;
+    const full = (await call("GET", `/customers/${id}`, "owner")).body;
+    return { id, number: full.number as number, prop: full.properties[0].id as string };
+  };
+  const wo = async (c: { id: string; prop: string }, title: string) => (await call("POST", "/visits", "owner", order({ title, customerId: c.id, propertyId: c.prop }))).body;
+
+  it("lists what goes with a customer, deletes it all as one item, and puts it all back", async () => {
+    const c = await newCustomer("Bea", "12 Twice St");
+    const one = await wo(c, "Round one"), two = await wo(c, "Round two");
+    await call("POST", `/visits/${one.id}/complete`, "owner", {});
+    // An estimate and the work order made from it point at each other.
+    const est = (await call("POST", "/estimates", "owner", { customerId: c.id, title: "Spring program", lines: [{ description: "Fertilizer", quantity: 1, unitPriceCents: 30000 }] })).body;
+    await db.update(estimates).set({ visitId: two.id }).where(eq(estimates.id, est.id));
+    await db.update(visits).set({ estimateId: est.id }).where(eq(visits.id, two.id));
+    // A to-do about them stays, unlinked.
+    const todo = (await call("POST", "/todos", "owner", { title: "Call Bea", date: today, customerId: c.id })).body;
+
+    for (const who of ["admin", "mgr", "tech"]) {
+      expect((await call("GET", `/customers/${c.id}/deletion`, who)).status).toBe(403);
+      expect((await call("POST", `/customers/${c.id}/delete`, who, {})).status).toBe(403);
+    }
+    const preview = (await call("GET", `/customers/${c.id}/deletion`, "owner")).body;
+    expect(preview.name).toBe(`Customer #${c.number}: Bea Dupe`);
+    expect(preview.blockers).toEqual([]);
+    expect(preview.goes).toEqual(expect.arrayContaining([{ what: "property", count: 1 }, { what: "work orders", count: 2 }, { what: "estimate", count: 1 }]));
+    expect(preview.stays[0]).toMatch(/Texts, emails and calls/);
+
+    expect((await call("POST", `/customers/${c.id}/delete`, "owner", {})).body).toMatchObject({ deleted: true });
+    expect((await call("GET", `/customers/${c.id}`, "owner")).status).toBe(404);
+    expect((await call("GET", `/properties/${c.prop}`, "owner")).status).toBe(404);
+    expect(await visit(one.id)).toBeUndefined();
+    expect((await call("GET", `/todos/${todo.id}`, "owner")).body.customerId ?? null).toBeNull();
+
+    const [entry] = (await bin("?kind=customer")).items;
+    expect(entry.label).toBe(`Customer #${c.number}: Bea Dupe`);
+    expect(entry.detail).toMatch(/^With 1 property, 2 work orders, 1 estimate/);
+    expect((await restore(entry.id)).status).toBe(200);
+    const back = (await call("GET", `/customers/${c.id}`, "owner")).body;
+    expect(back).toMatchObject({ id: c.id, number: c.number });
+    expect(back.properties.map((p: any) => p.id)).toEqual([c.prop]);
+    expect(await visit(one.id)).toMatchObject({ status: "completed", propertyId: c.prop });
+    expect(await visit(two.id)).toMatchObject({ estimateId: est.id, propertyId: c.prop });
+    expect((await db.select().from(estimates).where(eq(estimates.id, est.id)))[0].visitId).toBe(two.id);
+    expect((await call("GET", `/todos/${todo.id}`, "owner")).body.customerId).toBe(c.id);
+  });
+
+  it("a customer with money on record can't be deleted", async () => {
+    const c = await newCustomer("Cal", "14 Paid St");
+    const inv = await call("POST", "/invoices", "owner", { customerId: c.id, propertyId: c.prop, lines: [{ description: "Fertilizer round", quantity: 1, unitPriceCents: 4500 }] });
+    expect(inv.status).toBe(200);
+    expect((await call("GET", `/customers/${c.id}/deletion`, "owner")).body.blockers).toEqual([{ what: "invoice", count: 1 }]);
+    const r = await call("POST", `/customers/${c.id}/delete`, "owner", {});
+    expect(r.status).toBe(409);
+    expect(r.body.error).toBe("This customer has money on record (1 invoice) and can't be deleted. Use Make inactive instead, which keeps the history.");
+    expect((await call("GET", `/customers/${c.id}`, "owner")).status).toBe(200);
+    // The property it was billed at is held the same way.
+    expect((await call("POST", `/properties/${c.prop}/delete`, "owner", {})).status).toBe(409);
+  });
+
+  it("a property goes with its work orders; its customer stays, and it all comes back", async () => {
+    const c = await newCustomer("Dot", "16 Wrong Ave");
+    const job = await wo(c, "At the wrong address");
+    expect((await call("POST", `/properties/${c.prop}/delete`, "admin", {})).status).toBe(403);
+    const preview = (await call("GET", `/properties/${c.prop}/deletion`, "owner")).body;
+    expect(preview).toMatchObject({ name: "Property: 16 Wrong Ave, Norman", blockers: [] });
+    expect(preview.goes).toEqual(expect.arrayContaining([{ what: "work order", count: 1 }]));
+    expect(preview.stays[0]).toBe("1 customer on it stays, no longer at this address.");
+    expect((await call("POST", `/properties/${c.prop}/delete`, "owner", {})).body).toMatchObject({ deleted: true });
+    expect((await call("GET", `/properties/${c.prop}`, "owner")).status).toBe(404);
+    expect(await visit(job.id)).toBeUndefined();
+    expect((await call("GET", `/customers/${c.id}`, "owner")).body.properties).toEqual([]);
+    const [entry] = (await bin("?kind=property")).items;
+    expect(entry).toMatchObject({ label: "Property: 16 Wrong Ave, Norman" });
+    expect((await restore(entry.id)).status).toBe(200);
+    expect((await call("GET", `/customers/${c.id}`, "owner")).body.properties.map((p: any) => p.id)).toEqual([c.prop]);
+    expect(await visit(job.id)).toMatchObject({ propertyId: c.prop });
+  });
+
+  it("an admin's delete of a lead goes to the bin too", async () => {
+    const lead = (await call("POST", "/customers", "owner", { firstName: "Lee", lastName: "Lead", email: email("lead"), status: "lead" })).body;
+    expect((await call("DELETE", `/customers/${lead.id}`, "admin")).body).toEqual({ ok: true });
+    const [entry] = (await bin("?q=Lee%20Lead")).items;
+    expect(entry).toMatchObject({ kind: "customer", deletedBy: "admin Person" });
+    expect(entry.label).toMatch(/#\d+: Lee Lead$/);
+    expect((await restore(entry.id)).status).toBe(200);
+    expect((await call("GET", `/customers/${lead.id}`, "owner")).status).toBe(200);
   });
 });

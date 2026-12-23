@@ -1,4 +1,5 @@
 "use client";
+import { DeleteWithHistory, useIsOwner } from "@/components/delete-with-history";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
@@ -36,6 +37,8 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   const [endedVersion, setEndedVersion] = useState(0);
   const property = useApi<any>(`/properties/${id}`);
   const [cancelling, setCancelling] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const isOwner = useIsOwner();
   // Reactivate found cancelled work to offer: the Bring back list shows before anything is changed.
   const [reactivating, setReactivating] = useState(false);
   // The power button on an inactive property: Reactivate is asked first.
@@ -66,7 +69,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   const mapsLink = p.lat != null && p.lng != null ? `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(formatAddress(p))}`;
   // Admins can delete a sample property or one nobody is on (from the Make inactive or Reactivate box).
   const deletable = can("admin", "customers") && (p.sample || p.assignments.length === 0);
-  const remove = () => { if (confirm("Delete this property? This can't be undone.")) action.run(async () => { await api(`/properties/${id}`, { method: "DELETE" }); router.push("/properties"); }); };
+  const remove = () => { if (confirm("Delete this property? It goes to the Recycle Bin, where the owner can put it back.")) action.run(async () => { await api(`/properties/${id}`, { method: "DELETE" }); router.push("/properties"); }); };
   // Active (being serviced) or Lead (not yet): the office can set it; booking work makes a Lead Active by itself.
   const setStatus = (status: "active" | "lead") => action.run(async () => {
     await api(`/properties/${id}/status`, { body: { status } }); property.reload();
@@ -110,7 +113,9 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
         </Popover>
         <PowerButton active={p.status !== "cancelled"} what="property" disabled={action.busy}
           onClick={() => { if (p.status !== "cancelled") { setCancelling(true); setAskReactivate(false); } else { setAskReactivate(true); setCancelling(false); } }} />
+        {isOwner && <button type="button" className="btn danger" title="Delete this property and what goes with it, to the Recycle Bin (the owner only)" onClick={() => setDeleting(true)}>Delete…</button>}
       </PageHead>
+      {deleting && <DeleteWithHistory kind="property" id={id} onClose={() => setDeleting(false)} onDone={() => router.push("/properties")} />}
       <ErrorBox error={action.error} />
       {panel === "email" && billTo && (
         <NewEmailCard key={billTo.customerId} customerId={billTo.customerId} name={billTo.name} onClose={() => setPanel(null)} onTemplate={() => setPanel("template")}
@@ -126,7 +131,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       {askReactivate && (
         <ReactivateForm title="Reactivate This Property" busy={action.busy} onReactivate={reactivate} onClose={() => setAskReactivate(false)}
           note="It becomes an active property again. Anything cancelled here is listed next, to tick what comes back; nothing comes back on its own."
-          onDelete={deletable ? remove : undefined} deleteTip="Delete this property for good (a sample property or one nobody is on)" />
+          onDelete={deletable ? remove : undefined} deleteTip="Delete this property (a sample property or one nobody is on)" />
       )}
       {reactivating && (
         <BringBackPicker scope={{ propertyId: id }} title="Reactivate This Property" submitLabel="Reactivate and bring back" noneLabel="Reactivate only" closeLabel="Keep inactive"
@@ -137,7 +142,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
       )}
       {cancelling && (
         <CancelForm what="property" preview={`/properties/${id}/cancel-preview`} onClose={() => setCancelling(false)}
-          onDelete={deletable ? () => { setCancelling(false); remove(); } : undefined} deleteTip="Delete this property for good instead (a sample property or one nobody is on)"
+          onDelete={deletable ? () => { setCancelling(false); remove(); } : undefined} deleteTip="Delete this property instead (a sample property or one nobody is on)"
           note="Only this property: the customer stays active, and so do their other properties. Work orders already done, started, or dated on or before the effective date are left alone."
           onSubmit={async (body) => {
             const r = await api<{ effects: CancelEffects }>(`/properties/${id}/cancel`, { body });

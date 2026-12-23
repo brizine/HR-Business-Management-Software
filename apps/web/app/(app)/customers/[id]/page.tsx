@@ -1,4 +1,5 @@
 "use client";
+import { DeleteWithHistory, useIsOwner } from "@/components/delete-with-history";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useRef, useState } from "react";
@@ -55,6 +56,8 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   // Bumped to open Customer Info's Edit details from elsewhere on the page (Invoice Settings' Change).
   const [editAsk, setEditAsk] = useState(0);
   const [cancelling, setCancelling] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const isOwner = useIsOwner();
   // Reactivate found cancelled work to offer: the Bring back list shows before anything is changed.
   const [reactivating, setReactivating] = useState(false);
   // The power button on an inactive customer: Reactivate is asked first.
@@ -114,7 +117,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   const propOptions = current.filter((p: any) => p.status !== "cancelled");
   // Admins can delete a lead, a sample customer or one with no properties (from the Make inactive or Reactivate box).
   const deletable = can("admin", "customers") && (c.status === "lead" || c.sample || c.properties.length === 0);
-  const remove = () => { if (confirm(`Delete ${c.name}? This can't be undone.`)) action.run(async () => { await api(`/customers/${id}`, { method: "DELETE" }); router.push("/customers"); }); };
+  const remove = () => { if (confirm(`Delete ${c.name}? They go to the Recycle Bin, where the owner can put them back.`)) action.run(async () => { await api(`/customers/${id}`, { method: "DELETE" }); router.push("/customers"); }); };
   const reactivate = () => action.run(async () => {
     // Anything cancelled with them is offered first; with nothing to offer, they're simply active again.
     const kept = await api<{ items: unknown[] }>(`/customers/${id}/bring-back`);
@@ -146,7 +149,9 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
         </Popover>
         <PowerButton active={c.status !== "cancelled"} what="customer" disabled={action.busy}
           onClick={() => { if (c.status !== "cancelled") { setCancelling(true); setAskReactivate(false); } else { setAskReactivate(true); setCancelling(false); } }} />
+        {isOwner && <button type="button" className="btn danger" title="Delete this customer and what goes with them, to the Recycle Bin (the owner only)" onClick={() => setDeleting(true)}>Delete…</button>}
       </PageHead>
+      {deleting && <DeleteWithHistory kind="customer" id={id} onClose={() => setDeleting(false)} onDone={() => router.push("/customers")} />}
       <ErrorBox error={action.error} />
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}
       {panel === "email" && (
@@ -166,7 +171,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
       {askReactivate && (
         <ReactivateForm title={`Reactivate ${c.name}`} busy={action.busy} onReactivate={reactivate} onClose={() => setAskReactivate(false)}
           note="They become an active customer again. Anything cancelled with them is listed next, to tick what comes back; nothing comes back on its own."
-          onDelete={deletable ? remove : undefined} deleteTip="Delete this customer for good (a lead, a sample customer or one with no properties)" />
+          onDelete={deletable ? remove : undefined} deleteTip="Delete this customer (a lead, a sample customer or one with no properties)" />
       )}
       {reactivating && (
         <BringBackPicker scope={{ customerId: id }} title={`Reactivate ${c.name}`} submitLabel="Reactivate and bring back" noneLabel="Reactivate only" closeLabel="Keep inactive"
@@ -178,7 +183,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
       {cancelling && (
         <>
           <CancelForm what="customer" preview={`/customers/${id}/cancel-preview`} onClose={() => setCancelling(false)}
-            onDelete={deletable ? () => { setCancelling(false); remove(); } : undefined} deleteTip="Delete this customer for good instead (a lead, a sample customer or one with no properties)"
+            onDelete={deletable ? () => { setCancelling(false); remove(); } : undefined} deleteTip="Delete this customer instead (a lead, a sample customer or one with no properties)"
             note="Properties they're the bill-to for are made inactive too; properties where they're only a resident stay as they are. They get the Cancelled tag. Work orders already done, started, or dated on or before the effective date are left alone."
             onSubmit={async (body) => {
               const r = await api<{ effects: CancelEffects }>(`/customers/${id}/cancel`, { body });

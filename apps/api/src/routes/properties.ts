@@ -9,7 +9,9 @@ import { propertyContactNumberChanged, setContactTextService } from "../lib/cont
 import { locateAddress } from "../lib/dispatch";
 import { assignMapCode, placeProperty } from "../lib/mapCodes";
 import { automations, cancellationReasons, cancellations, customers, measurements, properties, propertyAssignments, propertyContacts, visits } from "../db/schema";
-import { authenticate, requireRole } from "../lib/auth";
+import { authenticate, requireRole, requireOwner } from "../lib/auth";
+import { binDelete } from "../lib/recycleBin";
+import { deletePropertyToBin, propertyDeletion } from "../lib/deletion";
 import { cancelPreview, cancelProperty, cancelReasonFor } from "../lib/cancelling";
 import { refreshRoutes } from "../lib/dispatch";
 import { bringBack, bringBackList } from "../lib/bringBack";
@@ -489,9 +491,17 @@ const routes: FastifyPluginAsync = async (app) => {
     const p = await propertyInCompany(db, companyId, req.params.id);
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(propertyAssignments).where(eq(propertyAssignments.propertyId, p.id));
     if (n > 0 && !p.sample) throw new HttpError(409, "This property has customer history; cancel it instead");
-    await db.delete(properties).where(eq(properties.id, p.id));
+    await db.transaction((tx) => binDelete(tx, { companyId, byId: req.user.sub, kind: "property", label: `Property: ${[p.street, p.city].filter(Boolean).join(", ")}`, detail: p.sample ? "A sample property" : null }, "properties", [p.id]));
     return { ok: true };
   });
+
+  /* ── The owner deleting a property that has history: a duplicate, or one entered by mistake. ── */
+
+  /** What would go with it, what stays, and what stops it. */
+  app.get<{ Params: { id: string } }>("/:id/deletion", { preHandler: requireOwner }, async (req) => (await propertyDeletion(req.user.companyId, req.params.id)).preview);
+
+  /** Deletes it and what goes with it, to the recycle bin as one item. Not while there is money on record. */
+  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireOwner }, async (req) => deletePropertyToBin(req.user.companyId, req.params.id, req.user.sub));
 
   /** Quick list of customers matching a name, for the "assign a customer" picker. */
   app.get<{ Querystring: { q?: string } }>("/customer-search", async (req) => {

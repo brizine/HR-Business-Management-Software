@@ -172,7 +172,7 @@ function whyNot(e: unknown): HttpError | null {
 
 /** Puts an entry back: every row as it was, links set again, and what the delete changed undone. Then the entry goes. */
 export async function restoreFromBin(companyId: string, id: string) {
-  const { columns } = await catalog();
+  const { columns, fks } = await catalog();
   try {
     return await db.transaction(async (tx) => {
       const [entry] = await tx.select().from(recycleBin).where(and(eq(recycleBin.id, id), eq(recycleBin.companyId, companyId))).for("update");
@@ -183,8 +183,20 @@ export async function restoreFromBin(companyId: string, id: string) {
         if (conds.length) await tx.execute(sql`delete from ${ident(r.table)} where ${sql.join(conds, sql` and `)}`);
       }
       const byTable = new Map(p.tables.map((t) => [t.table, t.rows]));
+      const back = new Set<string>();
+      const fillLater: { table: string; column: string; rows: { id: string; val: string }[] }[] = [];
       for (const table of await insertOrder([...byTable.keys()])) {
-        const rows = byTable.get(table)!;
+        let rows = byTable.get(table)!;
+        // A link to a table that comes back later in this same entry (two tables that point at each other, as an
+        // estimate and the work order made from it do): left empty for now and filled in once both are back.
+        for (const f of fks.filter((k) => k.child === table && k.parent !== table && k.onDelete === "n" && k.childCol && byTable.has(k.parent) && !back.has(k.parent))) {
+          const linked = rows.filter((r) => typeof r[f.childCol] === "string" && typeof r.id === "string");
+          if (!linked.length) continue;
+          fillLater.push({ table, column: f.childCol, rows: linked.map((r) => ({ id: r.id as string, val: r[f.childCol] as string })) });
+          const ids = new Set(linked.map((r) => r.id));
+          rows = rows.map((r) => (ids.has(r.id) ? { ...r, [f.childCol]: null } : r));
+        }
+        back.add(table);
         const known = columns.get(table);
         if (!known) throw new HttpError(409, `This can't be put back: Crewdesk no longer keeps ${table.replace(/_/g, " ")}.`);
         // Only the columns the copy has and the table still has: a column added since takes its default.
@@ -193,6 +205,9 @@ export async function restoreFromBin(companyId: string, id: string) {
         for (const part of chunks(rows)) {
           await tx.execute(sql`insert into ${ident(table)} (${list}) select ${list} from jsonb_populate_recordset(null::${ident(table)}, ${JSON.stringify(part)}::jsonb)`);
         }
+      }
+      for (const f of fillLater) {
+        for (const part of chunks(f.rows)) await tx.execute(sql`update ${ident(f.table)} t set ${ident(f.column)} = v.val::uuid from jsonb_to_recordset(${JSON.stringify(part)}::jsonb) as v(id uuid, val text) where t.id = v.id`);
       }
       for (const u of p.unlinks) {
         for (const part of chunks(u.ids)) await tx.execute(sql`update ${ident(u.table)} set ${ident(u.column)} = ${u.value} where id in ${part} and ${ident(u.column)} is null`);

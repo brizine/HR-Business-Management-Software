@@ -129,7 +129,7 @@ describe("the lawn picture as images", () => {
     expect((await app.inject({ method: "GET", url: `/lawn-picture/${ID.prop}/image` })).statusCode).toBe(401);
     // The outlines' link works only as given: altered, or a sign-in token in its place, it's refused.
     const { overlay } = (await call("GET", `/lawn-picture/${ID.prop}/image`, "owner")).json();
-    expect((await app.inject({ method: "GET", url: overlay.replace(/.$/, (c: string) => (c === "A" ? "B" : "A")) })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: overlay.replace(/t=(.)/, (_m: string, c: string) => `t=${c === "A" ? "B" : "A"}`) })).statusCode).toBe(404);
     expect((await app.inject({ method: "GET", url: `/public/lawn/overlay.png?t=${T.owner}` })).statusCode).toBe(404);
     // Nor can the link be used to sign in.
     const t = new URL(overlay, "http://x").searchParams.get("t")!;

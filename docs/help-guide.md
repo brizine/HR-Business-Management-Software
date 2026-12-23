@@ -556,8 +556,8 @@ off every list, count and report straight away; the Recycle Bin keeps a copy of 
 it, so you can put it back.
 
 - **What goes there today:** clock punches, attendance days, extra pay and pay periods (deleting any of these is the
-  owner's alone); work orders (a finished one is the owner's to delete), to-dos and packages, whoever deletes them.
-  More kinds of record are being added.
+  owner's alone); work orders (a finished one is the owner's to delete), to-dos and packages, whoever deletes them;
+  customers and properties (with their history: the owner only). More kinds of record are being added.
 - **The list** is newest first: what it was, when it was deleted and who deleted it. **Show** narrows it to one
   kind, and **Search** finds a name, a date or the person who deleted it.
 - **Put back** returns an item as it was, with what went with it: a punch with its breaks, an attendance day with its
@@ -1271,8 +1271,15 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   Other). Making a customer inactive also makes the properties they're the bill-to for inactive; properties
   where they're only a resident are left alone. Inactive records are hidden from everyday lists but kept with
   their history; **Reactivate** brings them back (reactivate each property from its own page). **Delete instead…**
-  in the same box (admins only) removes a lead, a sample customer or a customer with no properties for good, and
-  likewise a sample property or one nobody is on; it asks to be sure first. Crewdesk says
+  in the same box (admins only) removes a lead, a sample customer or a customer with no properties, and
+  likewise a sample property or one nobody is on; it asks to be sure first, and what is deleted goes to the
+  [Recycle Bin](#recycle-bin). **Delete…** at the top of a customer's or a property's page (the owner only) is for
+  one entered by mistake, such as a duplicate, even when it has history: the box lists what is deleted with it (a
+  customer's own properties, work orders, estimates, packages, notes and files; a property's work orders, packages
+  and contacts), what stays (texts, emails and calls stay in the inboxes; chemical application records stay in the
+  log; a property shared with another customer stays), and it all goes to the Recycle Bin as one item, to be put
+  back together. A customer or property with money on record (an invoice, payment, credit, prepayment or level
+  billing agreement) can't be deleted: make it inactive instead. Crewdesk says
   **Inactive** everywhere a record is no longer in use: customers, properties, services, packages, chemical
   products and vehicles or equipment.
   - **What ends with them.** Before you confirm, the box lists what making them inactive will end, and the same

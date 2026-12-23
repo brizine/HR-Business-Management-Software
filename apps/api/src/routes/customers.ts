@@ -10,7 +10,9 @@ import { cancellationReasons, cancellations, customerContacts, customerCredits, 
 import { billedProperties, cancelCustomer, cancelPreview, cancelReasonFor, customerReactivated } from "../lib/cancelling";
 import { refreshRoutes } from "../lib/dispatch";
 import { bringBack, bringBackList } from "../lib/bringBack";
-import { authenticate, requireRole } from "../lib/auth";
+import { authenticate, requireOwner, requireRole } from "../lib/auth";
+import { BinEntry } from "../lib/recycleBin";
+import { customerDeletion, deleteCustomerToBin } from "../lib/deletion";
 import { billingSettings } from "../lib/invoices";
 import { cardOnFileCheck } from "../lib/paymentMethods";
 import { HttpError, parse } from "../lib/errors";
@@ -357,14 +359,25 @@ const routes: FastifyPluginAsync = async (app) => {
     if (inv > 0 && !c.sample) throw new HttpError(409, "This customer has invoices; cancel them instead");
     const [{ wo }] = await db.select({ wo: sql<number>`count(*)::int` }).from(visits).where(eq(visits.customerId, c.id));
     if (wo > 0 && !c.sample) throw new HttpError(409, "This customer has work orders; cancel them instead");
+    // To the recycle bin (a sample customer with its sample invoices, credits and prepayments).
     await db.transaction(async (tx) => {
-      await tx.delete(invoices).where(eq(invoices.customerId, c.id));
-      await tx.delete(customerCredits).where(eq(customerCredits.customerId, c.id));
-      await tx.delete(prepayments).where(eq(prepayments.customerId, c.id));
-      await tx.delete(customers).where(eq(customers.id, c.id));
+      const entry = new BinEntry(tx, { companyId, byId: req.user.sub, kind: "customer", label: `${c.status === "lead" ? "Lead" : "Customer"} #${c.number}: ${customerName(c)}`, detail: c.sample ? "A sample customer" : null });
+      await entry.take("invoices", [c.id], "customer_id");
+      await entry.take("customer_credits", [c.id], "customer_id");
+      await entry.take("prepayments", [c.id], "customer_id");
+      await entry.take("customers", [c.id]);
+      await entry.save();
     });
     return { ok: true };
   });
+
+  /* ── The owner deleting a customer who has history: a duplicate, or one entered by mistake. ── */
+
+  /** What would go with them, what stays, and what stops it. */
+  app.get<{ Params: { id: string } }>("/:id/deletion", { preHandler: requireOwner }, async (req) => (await customerDeletion(req.user.companyId, req.params.id)).preview);
+
+  /** Deletes them and what goes with them, to the recycle bin as one item. Not while there is money on record. */
+  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireOwner }, async (req) => deleteCustomerToBin(req.user.companyId, req.params.id, req.user.sub));
 };
 
 export default routes;
