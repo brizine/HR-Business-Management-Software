@@ -10,7 +10,7 @@ import { db } from "../db";
 import { newRecordCustom, updatedCustom } from "../lib/customFields";
 import { companies, creditApplications, customerContacts, customerCredits, customers, invoiceLateFees, invoiceLines, invoicePayments, invoices, paymentRefunds, prepayments, properties, serviceTypes, levelBillingAgreements, visits } from "../db/schema";
 import { authenticate, requireOwner, requireRole } from "../lib/auth";
-import { deleteDraftInvoice, deleteInvoiceToBin, deletePaymentToBin } from "../lib/moneyDeletion";
+import { deleteDraftInvoice, deleteInvoiceToBin, deletePaymentToBin, voidPaymentIn } from "../lib/moneyDeletion";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { customerInCompany, type Tx } from "../lib/crm";
@@ -27,7 +27,7 @@ import { messageTemplates, sendTemplateEmail, sendTemplateText } from "../lib/te
 import { serviceTextBlock, textNumberFor, textingConfig } from "../lib/texting";
 import { randomToken } from "../lib/crypto";
 import { storage } from "../lib/storage";
-import { queueBillingSync, syncCredit, syncInvoice, syncInvoiceAndPayments, syncPayment, syncStatus } from "../lib/billingSync";
+import { queueBillingSync, syncCredit, syncInvoice, syncInvoiceAndPayments, syncPayment, syncStatus, REVERSED_REASON } from "../lib/billingSync";
 import { applyCredit, autoApplyCredits, nextCreditNumber, removeInvoiceCredits } from "../lib/credits";
 import { creditsFor } from "./credits";
 import { prepaymentsFor } from "./prepayments";
@@ -467,7 +467,8 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!row) throw new HttpError(404, "Invoice not found");
     const lines = await db.select().from(invoiceLines).where(eq(invoiceLines.invoiceId, row.inv.id)).orderBy(asc(invoiceLines.sortOrder));
     const paymentRows = await db.select().from(invoicePayments).where(eq(invoicePayments.invoiceId, row.inv.id)).orderBy(desc(invoicePayments.receivedOn), desc(invoicePayments.createdAt));
-    const refunds = await db.select().from(paymentRefunds).where(eq(paymentRefunds.invoiceId, row.inv.id)).orderBy(asc(paymentRefunds.createdAt));
+    // (A later-month void's reversal row is bookkeeping, not a refund: it isn't listed as one.)
+    const refunds = await db.select().from(paymentRefunds).where(and(eq(paymentRefunds.invoiceId, row.inv.id), sql`${paymentRefunds.reason} is distinct from ${REVERSED_REASON}`)).orderBy(asc(paymentRefunds.createdAt));
     const ppIds = [...new Set(paymentRows.map((p) => p.prepaymentId).filter((x): x is string => !!x))];
     const ppNumbers = new Map((ppIds.length ? await db.select({ id: prepayments.id, number: prepayments.number }).from(prepayments).where(inArray(prepayments.id, ppIds)) : []).map((x) => [x.id, x.number]));
     const payments = paymentRows.map((p) => ({ ...p, refunds: refunds.filter((r) => r.paymentId === p.id), prepaymentNumber: p.prepaymentId ? ppNumbers.get(p.prepaymentId) ?? null : null }));
@@ -599,23 +600,16 @@ const routes: FastifyPluginAsync = async (app) => {
     }).then((r) => { queueBillingSync(() => syncPayment(companyId, r.payment.id, sub)); return r; });
   });
 
+  /**
+   * Voids a payment recorded by hand. In the books, one dated this month comes out; one dated in an earlier month
+   * stays on its day and is reversed today (see voidPaymentIn).
+   */
   app.post<{ Params: { id: string; paymentId: string } }>("/:id/payments/:paymentId/void", async (req) => {
-    const { companyId } = req.user;
-    return db.transaction(async (tx) => {
-      const [p] = await tx.select().from(invoicePayments).where(and(eq(invoicePayments.id, req.params.paymentId), eq(invoicePayments.invoiceId, req.params.id), eq(invoicePayments.companyId, companyId)));
-      if (!p) throw new HttpError(404, "Payment not found");
-      if (p.status === "void") throw new HttpError(400, "That payment is already void");
-      if (p.method === "card" || p.method === "ach") throw new HttpError(400, "Card and bank payments are refunded, not voided");
-      if (p.refundedCents > 0) throw new HttpError(400, "Part of this payment was refunded, so it can't be voided. Refund the rest instead");
-      await tx.update(invoicePayments).set({ status: "void", voidedAt: new Date() }).where(eq(invoicePayments.id, p.id));
-      // Paid from a prepayment: the money (and its discount on this invoice) goes back to the prepayment.
-      const credits = p.method === "prepaid" ? await returnToPrepayment(tx, companyId, p) : [];
-      return { invoice: await refreshInvoice(tx, req.params.id), paymentId: p.id, credits };
-    }).then((r) => {
-      queueBillingSync(() => syncPayment(companyId, r.paymentId, req.user.sub));
-      for (const id of r.credits) queueBillingSync(() => syncCredit(companyId, id, req.user.sub));
-      return r.invoice;
-    });
+    const { companyId, sub } = req.user;
+    const r = await db.transaction((tx) => voidPaymentIn(tx, companyId, req.params.id, req.params.paymentId, sub));
+    queueBillingSync(() => syncPayment(companyId, r.paymentId, sub));
+    for (const id of r.credits) queueBillingSync(() => syncCredit(companyId, id, sub));
+    return r.invoice;
   });
 
   /**

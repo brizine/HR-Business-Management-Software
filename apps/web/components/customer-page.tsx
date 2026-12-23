@@ -6,7 +6,6 @@ import { api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Inherited, termsWords, usualTax } from "@/lib/inherited";
 import { Empty, ErrorBox } from "@/components/ui";
-import { customerBody, customerFormValue } from "@/components/customers";
 import { CustomerBillingRules, describeCustomerRules } from "@/components/billing-rules";
 import { AddPaymentButton } from "@/components/add-payment";
 import { StatementModal } from "@/components/statement";
@@ -151,7 +150,7 @@ export function CustomerNotesBox({ customer, onSaved }: { customer: any; onSaved
       <textarea rows={4} value={text} maxLength={5000} onChange={(e) => setText(e.target.value)} aria-label="Customer notes" />
       <ErrorBox error={error} />
       <div className="row" style={{ justifyContent: "flex-end" }}>
-        <button type="button" className="btn primary" disabled={busy || !changed} onClick={() => run(async () => { await api(`/customers/${customer.id}`, { method: "PUT", body: { ...customerBody(customerFormValue(customer)), notes: text } }); onSaved(); })}>Save customer note</button>
+        <button type="button" className="btn primary" disabled={busy || !changed} onClick={() => run(async () => { await api(`/customers/${customer.id}/quick`, { method: "PUT", body: { notes: text } }); onSaved(); })}>Save customer note</button>
       </div>
     </div>
   );

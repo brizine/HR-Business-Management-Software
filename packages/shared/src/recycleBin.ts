@@ -16,6 +16,8 @@ export const BIN_KINDS = {
   property: "Property",
   invoice: "Invoice",
   payment: "Payment",
+  credit: "Credit",
+  prepayment: "Prepayment",
   employee: "Employee",
   asset: "Fleet",
   repair_order: "Repair order",

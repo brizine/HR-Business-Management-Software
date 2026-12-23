@@ -47,6 +47,12 @@ const MADE_BY_CREWDESK: Record<string, { name: string; accountType: string; desc
 };
 /** A refund's statuses that count: money going back, or gone. A failed or cancelled refund didn't happen. */
 export const REFUNDING = ["pending", "requires_action", "succeeded"];
+/**
+ * The reason on a refund row that isn't a refund: a hand-entered payment voided (or deleted) in a later month than
+ * its date. The payment stays on its own day in the books and is reversed on the day it was voided, with the same
+ * two entries a refund uses, worded as a mistake. Nothing was paid back, so it is never shown as a refund.
+ */
+export const REVERSED_REASON = "entered_by_mistake";
 
 /* ── Work queue: sync calls for the same company run one after another (no double-creating) ── */
 
@@ -433,8 +439,9 @@ async function syncPaymentNow(companyId: string, paymentId: string, by: string |
  */
 async function syncRefundEntries(conn: Conn, companyId: string, p: typeof invoicePayments.$inferSelect) {
   const rows = await db.select().from(paymentRefunds).where(eq(paymentRefunds.paymentId, p.id)).orderBy(asc(paymentRefunds.createdAt));
-  // Only while the payment itself is in the books.
-  const counts = (r: typeof rows[number]) => p.status === "completed" && REFUNDING.includes(r.status);
+  // Only while the payment itself is in the books; and the reversal of one voided in a later month than its date.
+  const counts = (r: typeof rows[number]) => (p.status === "completed" && REFUNDING.includes(r.status))
+    || (p.status === "void" && r.reason === REVERSED_REASON && r.status === "succeeded");
   const postedFor = (r: typeof rows[number]) => r.bigcapitalJournalCents ?? r.amountCents;
   const posted = (r: typeof rows[number]) => !!(r.bigcapitalJournalId || r.bigcapitalInJournalId);
   // Out and in again: one that failed or was cancelled, one posted for another amount, and one posted through income
@@ -469,7 +476,7 @@ async function syncRefundEntries(conn: Conn, companyId: string, p: typeof invoic
   const paid = `the ${dollarsText(p.amountCents)} ${how} payment on invoice ${inv?.number ?? ""}`.replace(/\s+$/, "");
   for (const r of todo) {
     // A payment entered by mistake and deleted: reversed on that day with the same entries, said as what it is.
-    const mistake = r.reason === "entered_by_mistake";
+    const mistake = r.reason === REVERSED_REASON;
     const what = mistake ? "Entered by mistake, reversed" : !r.stripeRefundId ? "Refund paid back to the customer"
       : `Refund to ${p.methodDetail ?? (p.method === "ach" ? "their bank account" : "their card")} through Stripe${r.createdById ? "" : " (made in Stripe's dashboard)"}`;
     if (!r.bigcapitalJournalId) {
@@ -543,6 +550,30 @@ async function syncPrepaymentNow(companyId: string, prepaymentId: string, by: st
     }
   };
   try {
+    // Voided in a later month than it was received (and held in 2400 in the books): its journal stays on its own
+    // day, and what hadn't been paid back is taken out of 2400 on the day it was voided. In the same month, or
+    // never paid: its journals come out.
+    if (p.status === "void" && p.bigcapitalReceiptId && p.bigcapitalIn2400 && p.receivedOn) {
+      const voidDay = await companyDay(companyId, p.voidedAt ?? new Date());
+      if (p.bigcapitalVoidJournalId || voidDay.slice(0, 7) > p.receivedOn.slice(0, 7)) {
+        const rest = p.amountCents - refunds.filter((r) => REFUNDING.includes(r.status)).reduce((n, r) => n + r.amountCents, 0);
+        if (!p.bigcapitalVoidJournalId && rest > 0) {
+          const ref = `Prepayment PP-${p.number}`;
+          const id = await conn.bc.createJournal({
+            date: voidDay, reference: `${ref} reversed`,
+            description: `${ref}: entered by mistake, reversed on ${voidDay}${p.voidReason ? ` (${p.voidReason})` : ""}; it stays on ${p.receivedOn} as recorded`,
+            lines: [
+              { accountId: await conn.account(PREPAYMENTS), debitCents: rest, contactId: await ensureCustomer(conn, companyId, p.customerId), note: "Entered by mistake: reversed" },
+              { accountId: await conn.account(DEPOSIT_CODES[p.method ?? "other"] ?? "1020"), creditCents: rest, note: "Entered by mistake: reversed" },
+            ],
+          });
+          if (!id) throw new BigcapitalError("Bigcapital didn't return the journal's id");
+          await db.update(prepayments).set({ bigcapitalVoidJournalId: id }).where(eq(prepayments.id, p.id));
+        }
+        await record(companyId, "prepayment", p.id, { status: "posted", externalId: p.bigcapitalReceiptId, amountCents: 0, error: null, by });
+        return "posted";
+      }
+    }
     if (p.status === "void" || p.status === "requested" || p.status === "pending") {
       await removeJournals();
       await record(companyId, "prepayment", p.id, { status: "posted", amountCents: 0, error: null, by });
@@ -612,6 +643,15 @@ async function syncPrepaidUse(conn: Conn, companyId: string, p: typeof invoicePa
   const net = p.status === "completed" ? p.amountCents - p.refundedCents : 0;
   try {
     if (p.bigcapitalCreditNoteId) await removePrepaidUse(conn, p);
+    // Voided in a later month than its date: its day stays as recorded and it is reversed on the day it was voided.
+    if (p.status === "void" && p.bigcapitalJournalId) {
+      const [rev] = await db.select().from(paymentRefunds).where(and(eq(paymentRefunds.paymentId, p.id), eq(paymentRefunds.reason, REVERSED_REASON), eq(paymentRefunds.status, "succeeded")));
+      if (rev) {
+        await reversePrepaidUse(conn, companyId, p, rev);
+        await record(companyId, "payment", p.id, { status: "posted", amountCents: 0, error: null, by });
+        return "posted";
+      }
+    }
     if (p.bigcapitalPaymentId || p.bigcapitalJournalId) {
       const [posted] = await db.select({ amountCents: accountingPostings.amountCents, status: accountingPostings.status }).from(accountingPostings)
         .where(and(eq(accountingPostings.companyId, companyId), eq(accountingPostings.kind, "payment"), eq(accountingPostings.sourceId, p.id)));
@@ -656,6 +696,51 @@ async function syncPrepaidUse(conn: Conn, companyId: string, p: typeof invoicePa
     const [now] = await db.select({ bc: invoicePayments.bigcapitalPaymentId }).from(invoicePayments).where(eq(invoicePayments.id, p.id));
     await record(companyId, "payment", p.id, { status: "failed", externalId: now?.bc ?? null, amountCents: net, error: (e as Error).message, by });
     return "failed";
+  }
+}
+
+/**
+ * An invoice paid from a prepayment, voided in a later month than its date. The journal that took the amount out of
+ * 2400 stays on its day. The payment that closed the invoice is replaced by an entry on the same day (1045 Clearing
+ * to Accounts Receivable), so that day still shows what was recorded and the invoice is open again in Bigcapital.
+ * On the day it was voided, the amount goes back onto Accounts Receivable (owed again) and into 2400 (back on the
+ * prepayment). Each entry is made once (its id is kept on the reversal row).
+ */
+async function reversePrepaidUse(conn: Conn, companyId: string, p: typeof invoicePayments.$inferSelect, rev: typeof paymentRefunds.$inferSelect) {
+  const [inv] = await db.select({ number: invoices.number }).from(invoices).where(eq(invoices.id, p.invoiceId));
+  const [pp] = p.prepaymentId ? await db.select({ number: prepayments.number }).from(prepayments).where(eq(prepayments.id, p.prepaymentId)) : [];
+  const ref = `Prepayment PP-${pp?.number ?? "?"}`;
+  const customerBcId = await ensureCustomer(conn, companyId, p.customerId);
+  const receivable = await conn.receivable();
+  const what = `${dollarsText(rev.amountCents)} of invoice ${inv?.number ?? ""} paid from ${ref.toLowerCase()}`.replace("  ", " ");
+  if (!rev.bigcapitalJournalId) {
+    const id = await conn.bc.createJournal({
+      date: rev.refundedOn, reference: `${ref} → invoice ${inv?.number ?? ""} reversed`.replace("  ", " "),
+      description: `Entered by mistake, reversed: ${what}. Owed again on the invoice, and back on the prepayment`,
+      lines: [
+        { accountId: receivable, debitCents: rev.amountCents, contactId: customerBcId, note: `Entered by mistake: owed again on invoice ${inv?.number ?? ""}`.trim() },
+        { accountId: await conn.account(PREPAYMENTS), creditCents: rev.amountCents, contactId: customerBcId, note: "Entered by mistake: back on the prepayment" },
+      ],
+    });
+    if (!id) throw new BigcapitalError("Bigcapital didn't return the journal's id");
+    await db.update(paymentRefunds).set({ bigcapitalJournalId: id, bigcapitalJournalCents: rev.amountCents, bigcapitalToReceivable: true }).where(eq(paymentRefunds.id, rev.id));
+  }
+  if (!rev.bigcapitalInJournalId) {
+    const id = await conn.bc.createJournal({
+      date: p.receivedOn, reference: `${ref} → invoice ${inv?.number ?? ""}`.replace("  ", " "),
+      description: `${what}, entered by mistake and reversed on ${rev.refundedOn}. With this, the day still shows what was recorded on it.`,
+      lines: [
+        { accountId: await conn.account(CLEARING), debitCents: rev.amountCents, note: "Recorded, later reversed" },
+        { accountId: receivable, creditCents: rev.amountCents, contactId: customerBcId, note: "Recorded, later reversed" },
+      ],
+    });
+    if (!id) throw new BigcapitalError("Bigcapital didn't return the journal's id");
+    await db.update(paymentRefunds).set({ bigcapitalInJournalId: id, bigcapitalJournalCents: rev.amountCents, bigcapitalToReceivable: true }).where(eq(paymentRefunds.id, rev.id));
+  }
+  // The payment itself goes (the invoice is open again); the journal out of 2400 stays on its day.
+  if (p.bigcapitalPaymentId) {
+    await conn.bc.deletePayment(p.bigcapitalPaymentId);
+    await db.update(invoicePayments).set({ bigcapitalPaymentId: null }).where(eq(invoicePayments.id, p.id));
   }
 }
 
@@ -718,6 +803,14 @@ async function syncCreditNow(companyId: string, creditId: string, by: string | n
       await db.update(creditApplications).set({ bigcapitalApplicationId: null }).where(eq(creditApplications.id, a.id));
     }
     if (c.status === "void") {
+      // Voided in a later month than its date: it stays in its own month, as reported, and is reversed on the day
+      // it was voided. In the same month: it comes out.
+      const voidDay = await companyDay(companyId, c.voidedAt ?? new Date());
+      if (c.bigcapitalCreditNoteId && (c.bigcapitalVoid || voidDay.slice(0, 7) > c.issuedOn.slice(0, 7))) {
+        const invoiceId = await reverseCreditInBooks(conn, companyId, c, voidDay);
+        await record(companyId, "credit", c.id, { status: "posted", externalId: invoiceId ?? c.bigcapitalCreditNoteId, amountCents: 0, error: null, by });
+        return "posted";
+      }
       if (c.bigcapitalCreditNoteId) {
         await conn.bc.deleteCreditNote(c.bigcapitalCreditNoteId);
         await db.update(customerCredits).set({ bigcapitalCreditNoteId: null }).where(eq(customerCredits.id, c.id));
@@ -756,6 +849,38 @@ async function syncCreditNow(companyId: string, creditId: string, by: string | n
     await record(companyId, "credit", c.id, { status: "failed", externalId: c.bigcapitalCreditNoteId, amountCents: c.amountCents, error: (e as Error).message, by });
     return "failed";
   }
+}
+
+/**
+ * A credit voided in a later month than its date. Its credit note stays where it is (that month was reported with
+ * it). On the day it was voided, an invoice for the same amount on the same account (4900) puts the amount back as
+ * owed, and the credit note is applied to that invoice so neither is left open: the mirror of how a later-month
+ * void of an invoice is done. Each step is made once (its id is kept on the credit). Returns the invoice's id.
+ */
+async function reverseCreditInBooks(conn: Conn, companyId: string, c: typeof customerCredits.$inferSelect, voidDay: string) {
+  const done = { ...(c.bigcapitalVoid ?? {}) };
+  const save = async () => { await db.update(customerCredits).set({ bigcapitalVoid: { ...done } }).where(eq(customerCredits.id, c.id)); };
+  const noteId = c.bigcapitalCreditNoteId!;
+  if (!done.invoiceId) {
+    const customerBcId = await ensureCustomer(conn, companyId, c.customerId);
+    const itemId = await ensureItem(conn, companyId, null, "4950");
+    const why = `Credit CR-${c.number} cancelled on ${voidDay}${c.voidReason ? ` (${c.voidReason})` : ""}; it stays in ${c.issuedOn.slice(0, 7)} as reported`;
+    const id = await conn.bc.createInvoice({
+      customerId: customerBcId, invoiceDate: voidDay, dueDate: voidDay, invoiceNo: `VOID-CR-${c.number}`, referenceNo: `Credit CR-${c.number}`, delivered: true, invoiceMessage: why,
+      entries: [{ index: 1, itemId, rate: dollars(c.amountCents), quantity: 1, description: `Credit CR-${c.number} cancelled`, sellAccountId: await conn.account("4900") }],
+    });
+    if (!id) throw new BigcapitalError("Bigcapital didn't return the invoice's id");
+    done.invoiceId = id;
+    await save();
+  }
+  if (!done.applicationId) {
+    const bcInvoiceId = Number(done.invoiceId);
+    const before = new Set((await conn.bc.creditNoteApplications(noteId)).map((x) => x.id));
+    await conn.bc.applyCreditNote(noteId, [{ invoiceId: bcInvoiceId, amount: dollars(c.amountCents) }]);
+    done.applicationId = (await conn.bc.creditNoteApplications(noteId)).find((x) => !before.has(x.id) && x.invoiceId === bcInvoiceId)?.id ?? "unknown";
+    await save();
+  }
+  return done.invoiceId ?? null;
 }
 
 async function findApplication(conn: Conn, noteId: string, a: typeof creditApplications.$inferSelect) {

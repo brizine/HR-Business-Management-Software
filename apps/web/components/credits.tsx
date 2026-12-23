@@ -5,6 +5,7 @@ import { CREDIT_REASONS, CREDIT_REASON_LABELS, formatMoney, type CreditReason } 
 import { api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
+import { useIsOwner } from "@/components/delete-with-history";
 
 /* Customer credits: add one, see what's on the account, where it was used, take it off or void it. */
 
@@ -13,6 +14,8 @@ type Credit = {
   issuedOn: string; status: "open" | "void"; voidReason: string | null; createdBy: string | null; property: { id: string; address: string } | null;
   applications: { id: string; invoiceId: string; invoiceNumber: number | null; amountCents: number; appliedOn: string }[];
   books: { status: string; error: string | null } | null;
+  /** Set on the discount that came with a prepayment: it belongs to that prepayment. */
+  prepaymentId?: string | null;
 };
 
 /** Adds a credit for a customer (optionally one property), and uses it now or keeps it for the next invoice. */
@@ -81,6 +84,7 @@ export function CreditsSection({ customerId, onChange }: { customerId: string; o
   const list = useApi<{ credits: Credit[]; availableCents: number }>(`/credits?customerId=${customerId}`);
   const [showVoid, setShowVoid] = useState(false);
   const action = useAction();
+  const isOwner = useIsOwner();
   const reload = () => { list.reload(); onChange?.(); };
   const credits = list.data?.credits ?? [];
   const shown = credits.filter((c) => showVoid || c.status !== "void");
@@ -114,9 +118,17 @@ export function CreditsSection({ customerId, onChange }: { customerId: string; o
                 </span>
                 {c.status !== "void" && (
                   <button className="btn" disabled={action.busy} onClick={() => {
-                    const reason = prompt(`Void credit CR-${c.number}? It comes off any invoices it's on, and they owe it again. Reason:`);
+                    const reason = prompt(`Void credit CR-${c.number}? It comes off any invoices it's on, and they owe it again.\n\nIn the books, a credit given this month comes out; one from an earlier month stays in its month and is reversed today.\n\nReason:`);
                     if (reason?.trim()) action.run(async () => { await api(`/credits/${c.id}/void`, { body: { reason: reason.trim() } }); reload(); });
                   }}>Void</button>
+                )}
+                {/* The owner: a credit typed in by mistake. A prepayment's discount goes with its prepayment. */}
+                {isOwner && !c.prepaymentId && (
+                  <button className="btn danger" disabled={action.busy} data-delete-credit title="For a credit typed in by mistake (the owner only)"
+                    onClick={() => confirm(c.status === "void"
+                      ? `Delete the record of credit CR-${c.number}? It goes to the Recycle Bin. The books aren't changed again.`
+                      : `Delete credit CR-${c.number}? For one typed in by mistake.\n\nIt is voided first: it comes off any invoices it's on, and they owe it again. In the books, a credit given this month comes out; one from an earlier month stays in its month and is reversed today.\n\nThen it goes to the Recycle Bin. Put back, it returns as a voided credit.`)
+                      && action.run(async () => { await api(`/credits/${c.id}/delete`, { body: {} }); reload(); })}>Delete</button>
                 )}
               </div>
             </li>

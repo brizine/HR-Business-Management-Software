@@ -3,11 +3,11 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { FastifyInstance } from "fastify";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { DEFAULT_ACCOUNTING_SETTINGS } from "@crewdesk/shared";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { accountingPostings, customerCredits, customers, importLinks, invoiceLines, invoicePayments, invoices, paymentRefunds } from "../src/db/schema";
+import { accountingPostings, customerCredits, customers, importLinks, invoiceLines, invoicePayments, invoices, paymentRefunds, prepayments } from "../src/db/schema";
 import { flushBillingSync, retryBillingSyncs, syncInvoice, syncPayment } from "../src/lib/billingSync";
 import { unpostImported } from "../src/lib/unpostImported";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
@@ -32,6 +32,8 @@ const ACCOUNTS: { id: number; code: string; name: string; account_type: string; 
   .map(([code, id]) => ({ id: id as number, code: code as string, name: `Acct ${code}`, account_type: "income", active: true }));
 // Accounts Receivable (Bigcapital's own, coded 1200 in these books): where refunds go back to what the customer owes.
 ACCOUNTS.push({ id: 1006, code: "1200", name: "Accounts Receivable", account_type: "accounts-receivable", active: true });
+// As the real books have them: 2400 Customer Prepayments and 4900 Discounts and credits.
+ACCOUNTS.push({ id: 1029, code: "2400", name: "Customer Prepayments", account_type: "other-current-liability", active: true }, { id: 1031, code: "4900", name: "Discounts & Credits", account_type: "income", active: true });
 const applied: { id: number; creditNoteId: number; invoiceId: number; amount: number }[] = [];
 let server: Server;
 let baseUrl = "";
@@ -750,7 +752,7 @@ describe("the owner deletes money typed in by mistake", () => {
     expect((await call("GET", `/invoices/${id}`, "owner")).body).toMatchObject({ paidCents: 0, status: "sent" });
     const [entry] = await bin("?kind=payment");
     expect(entry.label).toMatch(/^Payment: \$70\.00 check 881 on invoice #\d+, Mia Mistake$/);
-    expect(entry.detail).toMatch(/· out of the books$/);
+    expect(entry.detail).toMatch(/· voided, out of the books$/);
     expect((await call("POST", `/recycle-bin/${entry.id}/restore`, "owner", {})).status).toBe(200);
     expect((await db.select().from(invoicePayments).where(eq(invoicePayments.id, p.id)))[0]).toMatchObject({ status: "void", bigcapitalPaymentId: null });
     expect((await call("GET", `/invoices/${id}`, "owner")).body.paidCents).toBe(0);
@@ -771,7 +773,7 @@ describe("the owner deletes money typed in by mistake", () => {
     // Pressed again: the same reversal goes through (made once), then the record goes.
     const n = calls.length;
     const r = (await call("POST", `/invoices/${id}/payments/${p.id}/delete`, "owner", {})).body;
-    expect(r).toEqual({ ok: true, books: expect.any(String) });
+    expect(r).toEqual({ ok: true, books: "reversed in the books" });
     expect(toBooks(n)).toEqual(["POST manual-journals", "POST manual-journals", "DELETE payments-received"]);
     const [out, came] = calls.slice(n).filter((c) => c.method === "POST");
     expect(out.body).toMatchObject({ date: day });
@@ -783,13 +785,53 @@ describe("the owner deletes money typed in by mistake", () => {
     expect((await call("GET", `/invoices/${id}`, "owner")).body.paidCents).toBe(0);
     const [entry] = await bin("?kind=payment");
     expect(entry.detail).toMatch(/^Received Mar 14, 2026 · /);
-    // Put back: a payment reversed in full, with the note of why. Nothing new for the books.
+    // Put back: a voided payment, with the note of how the books reversed it. Nothing new for the books.
     const m = calls.length;
     await call("POST", `/recycle-bin/${entry.id}/restore`, "owner", {});
-    expect((await db.select().from(invoicePayments).where(eq(invoicePayments.id, p.id)))[0]).toMatchObject({ status: "completed", amountCents: 8000, refundedCents: 8000 });
+    expect((await db.select().from(invoicePayments).where(eq(invoicePayments.id, p.id)))[0]).toMatchObject({ status: "void", amountCents: 8000, refundedCents: 0 });
     expect((await db.select().from(paymentRefunds).where(eq(paymentRefunds.paymentId, p.id))).map((x) => [x.reason, x.refundedOn, x.amountCents])).toEqual([["entered_by_mistake", day, 8000]]);
     await retryBillingSyncs();
     expect(toBooks(m)).toEqual([]);
+  });
+
+  it("the Void button follows the same rule: this month it comes out, an earlier month is reversed today and never shown as a refund", async () => {
+    const day = await today();
+    const id = await sentInvoice(ID.mia, [{ description: "Round", quantity: 1, unitPriceCents: 6000, incomeAccountCode: "4000" }]);
+    const pay = async (receivedOn: string, reference: string) => {
+      const p = (await call("POST", `/invoices/${id}/payments`, "owner", { amountCents: 3000, method: "check", reference, receivedOn })).body.payment;
+      await flushBillingSync();
+      return p;
+    };
+    // Dated in March, voided today (by an admin: Void is not the owner's alone).
+    const old = await pay("2026-03-20", "501");
+    let n = calls.length;
+    expect((await call("POST", `/invoices/${id}/payments/${old.id}/void`, "admin")).status).toBe(200);
+    await flushBillingSync();
+    expect(toBooks(n)).toEqual(["POST manual-journals", "POST manual-journals", "DELETE payments-received"]);
+    const [out, came] = calls.slice(n).filter((c) => c.method === "POST");
+    expect(out.body).toMatchObject({ date: day });
+    expect(out.body.description).toContain("Entered by mistake, reversed: $30.00 of the $30.00 check 501 payment on invoice");
+    expect(came.body).toMatchObject({ date: "2026-03-20" });
+    const [row] = await db.select().from(invoicePayments).where(eq(invoicePayments.id, old.id));
+    expect(row).toMatchObject({ status: "void", refundedCents: 0, bigcapitalPaymentId: null });
+    const detail = (await call("GET", `/invoices/${id}`, "owner")).body;
+    expect(detail.paidCents).toBe(0);
+    // It is a void, not a refund: no refund is listed on the invoice.
+    expect(detail.payments.find((x: any) => x.id === old.id)).toMatchObject({ status: "void", refundedCents: 0 });
+    expect(JSON.stringify(detail)).not.toContain("entered_by_mistake");
+    expect(detail.sync.payments[old.id]).toMatchObject({ status: "posted" });
+    // Done once: the scheduled retry adds nothing.
+    n = calls.length;
+    await retryBillingSyncs();
+    expect(toBooks(n)).toEqual([]);
+
+    // Dated today: it simply comes out, as before.
+    const fresh = await pay(day, "502");
+    n = calls.length;
+    await call("POST", `/invoices/${id}/payments/${fresh.id}/void`, "owner");
+    await flushBillingSync();
+    expect(toBooks(n)).toEqual(["DELETE payments-received"]);
+    expect(await db.select().from(paymentRefunds).where(eq(paymentRefunds.paymentId, fresh.id))).toEqual([]);
   });
 
   it("card and bank payments are never deleted", async () => {
@@ -801,5 +843,248 @@ describe("the owner deletes money typed in by mistake", () => {
     expect(r.body.error).toBe("Card and bank payments moved real money: they are refunded, not deleted");
     expect(await db.select({ id: invoicePayments.id }).from(invoicePayments).where(eq(invoicePayments.id, card.id))).toHaveLength(1);
   });
-});
+  const acct = (code: string) => ACCOUNTS.find((a) => a.code === code)!.id;
+  const journals = (from: number) => calls.slice(from).filter((c) => c.method === "POST" && c.path === "/manual-journals").map((c) => c.body);
+  const give = async (amountCents: number, applyTo: string = "none") => {
+    const c = (await call("POST", "/credits", "owner", { customerId: ID.mia, amountCents, reason: "goodwill", description: "Typed by mistake", applyTo })).body;
+    await flushBillingSync();
+    return c as { id: string; number: number };
+  };
+  const take = async (coversCents: number, extra: Record<string, unknown> = {}) => {
+    const r = await call("POST", "/prepayments", "owner", { customerId: ID.mia, description: "2027 season", coversCents, how: "check", reference: "4410", ...extra });
+    expect(r.status).toBe(200);
+    await flushBillingSync();
+    return r.body as { id: string; number: number };
+  };
 
+  it("a credit voided in the month it was given comes out of the books; one from an earlier month stays there and is reversed on the day it is voided", async () => {
+    const day = await today();
+    const now = await give(1500);
+    expect((await db.select().from(customerCredits).where(eq(customerCredits.id, now.id)))[0].bigcapitalCreditNoteId).toBeTruthy();
+    let n = calls.length;
+    expect((await call("POST", `/credits/${now.id}/void`, "owner", { reason: "Wrong customer" })).status).toBe(200);
+    await flushBillingSync();
+    expect(toBooks(n)).toEqual(["DELETE credit-notes"]);
+
+    // Given in March, used on an invoice, voided today.
+    const invId = await sentInvoice(ID.mia, [{ description: "Round", quantity: 1, unitPriceCents: 8000, incomeAccountCode: "4000" }]);
+    const old = await give(2500, invId);
+    await db.update(customerCredits).set({ issuedOn: "2026-03-10" }).where(eq(customerCredits.id, old.id));
+    const [before] = await db.select().from(customerCredits).where(eq(customerCredits.id, old.id));
+    expect((await call("GET", `/invoices/${invId}`, "owner")).body).toMatchObject({ creditedCents: 2500, balanceCents: 5500 });
+    n = calls.length;
+    expect((await call("POST", `/credits/${old.id}/void`, "owner", { reason: "Wrong customer" })).status).toBe(200);
+    await flushBillingSync();
+    // It comes off the invoice; then an invoice dated today puts the amount back, and the credit note is applied to that.
+    expect(toBooks(n)).toEqual(["DELETE credit-notes", "POST sale-invoices", "POST credit-notes"]);
+    expect(calls.slice(n).find((c) => c.method === "DELETE")!.path).toMatch(/^\/credit-notes\/applied-invoices\/\d+$/);
+    const made = calls.slice(n).find((c) => c.method === "POST" && c.path === "/sale-invoices")!.body;
+    expect(made).toMatchObject({ invoiceDate: day, dueDate: day, invoiceNo: `VOID-CR-${old.number}`, delivered: true, entries: [expect.objectContaining({ rate: 25, quantity: 1, sellAccountId: acct("4900") })] });
+    expect(made.invoiceMessage).toContain(`Credit CR-${old.number} cancelled on ${day} (Wrong customer); it stays in 2026-03 as reported`);
+    const [after] = await db.select().from(customerCredits).where(eq(customerCredits.id, old.id));
+    expect(after).toMatchObject({ status: "void", bigcapitalCreditNoteId: before.bigcapitalCreditNoteId });
+    expect(after.bigcapitalVoid).toMatchObject({ invoiceId: expect.any(String), applicationId: expect.any(String) });
+    const applyCall = calls.slice(n).find((c) => c.method === "POST" && c.path.endsWith("/apply-invoices"))!;
+    expect(applyCall.path).toBe(`/credit-notes/${before.bigcapitalCreditNoteId}/apply-invoices`);
+    expect(applyCall.body.entries).toEqual([{ invoiceId: Number(after.bigcapitalVoid!.invoiceId), amount: 25 }]);
+    // In Crewdesk the invoice owes it again.
+    expect((await call("GET", `/invoices/${invId}`, "owner")).body).toMatchObject({ creditedCents: 0, balanceCents: 8000 });
+    // Sent again: nothing more is made.
+    const m = calls.length;
+    expect((await call("POST", `/credits/${old.id}/sync`, "owner", {})).status).toBe(200);
+    await retryBillingSyncs();
+    expect(toBooks(m)).toEqual([]);
+  });
+
+  it("the owner deletes a credit typed in by mistake: voided by the same rule, then to the recycle bin, and its number is never used again", async () => {
+    const c = await give(4000);
+    await db.update(customerCredits).set({ issuedOn: "2026-03-10" }).where(eq(customerCredits.id, c.id));
+    const refused = await call("POST", `/credits/${c.id}/delete`, "admin", {});
+    expect(refused.status).toBe(403);
+    // The books are down: it stays (voided in Crewdesk), and it says why.
+    failInvoices = true;
+    const down = await call("POST", `/credits/${c.id}/delete`, "owner", {});
+    expect(down.status).toBe(409);
+    expect(down.body.error).toMatch(/books \(Bigcapital\) haven't taken this yet, so the credit wasn't deleted: .*restarting/);
+    expect(await db.select({ status: customerCredits.status }).from(customerCredits).where(eq(customerCredits.id, c.id))).toEqual([{ status: "void" }]);
+    failInvoices = false;
+    const n = calls.length;
+    expect((await call("POST", `/credits/${c.id}/delete`, "owner", {})).body).toEqual({ ok: true, books: "reversed in the books" });
+    expect(toBooks(n)).toEqual(["POST sale-invoices", "POST credit-notes"]);
+    expect(await db.select().from(customerCredits).where(eq(customerCredits.id, c.id))).toEqual([]);
+    const [entry] = await bin("?kind=credit");
+    expect(entry).toMatchObject({ label: `Credit CR-${c.number}: Mia Mistake`, detail: "$40.00 · dated Mar 10, 2026 · already void, reversed in the books" });
+    // The next credit takes a new number: "CR-n" may still be in the books.
+    const next = await give(500);
+    expect(next.number).toBe(c.number + 1);
+    await call("POST", `/credits/${next.id}/delete`, "owner", {});
+    expect((await bin("?kind=credit"))[0].detail).toMatch(/· voided, out of the books$/);
+    expect((await give(600)).number).toBe(c.number + 2);
+    // Put back: a voided credit, nothing new for the books.
+    const m = calls.length;
+    expect((await call("POST", `/recycle-bin/${entry.id}/restore`, "owner", {})).status).toBe(200);
+    expect((await db.select().from(customerCredits).where(eq(customerCredits.id, c.id)))[0]).toMatchObject({ status: "void", number: c.number, voidReason: "Entered by mistake (deleted)" });
+    await retryBillingSyncs();
+    expect(toBooks(m)).toEqual([]);
+    // The one left open goes too, so the tests below start with no credit on the account.
+    for (const x of await db.select().from(customerCredits).where(and(eq(customerCredits.customerId, ID.mia), eq(customerCredits.status, "open")))) await call("POST", `/credits/${x.id}/void`, "owner", { reason: "tidy" });
+    await flushBillingSync();
+  });
+
+  it("a prepayment voided in the month it was received comes out of the books; one from an earlier month stays on its day and is reversed on the day it is voided", async () => {
+    const day = await today();
+    const now = await take(20000);
+    expect((await db.select().from(prepayments).where(eq(prepayments.id, now.id)))[0]).toMatchObject({ status: "open", bigcapitalIn2400: true });
+    let n = calls.length;
+    expect((await call("POST", `/prepayments/${now.id}/void`, "owner", { reason: "Typed twice" })).status).toBe(200);
+    await flushBillingSync();
+    expect(toBooks(n)).toEqual(["DELETE manual-journals"]);
+
+    const old = await take(30000);
+    await db.update(prepayments).set({ receivedOn: "2026-03-10" }).where(eq(prepayments.id, old.id));
+    const [before] = await db.select().from(prepayments).where(eq(prepayments.id, old.id));
+    n = calls.length;
+    expect((await call("POST", `/prepayments/${old.id}/void`, "owner", { reason: "Typed twice" })).body).toMatchObject({ status: "void" });
+    await flushBillingSync();
+    expect(toBooks(n)).toEqual(["POST manual-journals"]);
+    const [j] = journals(n);
+    expect(j).toMatchObject({ date: day, reference: `Prepayment PP-${old.number} reversed` });
+    expect(j.description).toBe(`Prepayment PP-${old.number}: entered by mistake, reversed on ${day} (Typed twice); it stays on 2026-03-10 as recorded`);
+    expect(j.entries).toEqual([
+      expect.objectContaining({ accountId: acct("2400"), debit: 300, contactId: expect.any(Number) }),
+      expect.objectContaining({ accountId: acct("1020"), credit: 300 }),
+    ]);
+    expect(JSON.stringify(j)).not.toMatch(/[Rr]efund|[Pp]aid back/);
+    const [after] = await db.select().from(prepayments).where(eq(prepayments.id, old.id));
+    expect(after).toMatchObject({ status: "void", bigcapitalReceiptId: before.bigcapitalReceiptId });
+    expect(after.bigcapitalVoidJournalId).toBeTruthy();
+    // Sent again: made once.
+    const m = calls.length;
+    await call("POST", `/prepayments/${old.id}/sync`, "owner", {});
+    await retryBillingSyncs();
+    expect(toBooks(m)).toEqual([]);
+    // Nothing left to use.
+    expect((await call("GET", `/invoices/customer-summary/${ID.mia}`, "owner")).body.prepaidCents).toBe(0);
+  });
+
+  it("the owner deletes a prepayment typed in by mistake: voided by the same rule, then to the recycle bin, and its number is never used again", async () => {
+    const p = await take(15000);
+    await db.update(prepayments).set({ receivedOn: "2026-03-10" }).where(eq(prepayments.id, p.id));
+    expect((await call("POST", `/prepayments/${p.id}/delete`, "admin", {})).status).toBe(403);
+    failJournals = true;
+    const down = await call("POST", `/prepayments/${p.id}/delete`, "owner", {});
+    expect(down.status).toBe(409);
+    expect(down.body.error).toMatch(/so the prepayment wasn't deleted: .*restarting/);
+    failJournals = false;
+    const n = calls.length;
+    expect((await call("POST", `/prepayments/${p.id}/delete`, "owner", {})).body).toEqual({ ok: true, books: "reversed in the books" });
+    expect(toBooks(n)).toEqual(["POST manual-journals"]);
+    expect(await db.select().from(prepayments).where(eq(prepayments.id, p.id))).toEqual([]);
+    const [entry] = await bin("?kind=prepayment");
+    expect(entry).toMatchObject({ label: `Prepayment PP-${p.number}: Mia Mistake`, detail: "$150.00 check · received Mar 10, 2026 · already void, reversed in the books" });
+    // Received this month: out of the books. And the number moves on.
+    const now = await take(5000, { how: "cash", reference: undefined });
+    expect(now.number).toBe(p.number + 1);
+    const k = calls.length;
+    expect((await call("POST", `/prepayments/${now.id}/delete`, "owner", {})).body).toEqual({ ok: true, books: "out of the books" });
+    expect(toBooks(k)).toEqual(["DELETE manual-journals"]);
+    expect((await take(100)).number).toBe(p.number + 2);
+    await call("POST", `/prepayments/${(await db.select().from(prepayments).where(and(eq(prepayments.customerId, ID.mia), eq(prepayments.status, "open"))))[0].id}/delete`, "owner", {});
+    // Put back: a voided prepayment, nothing new for the books.
+    const m = calls.length;
+    expect((await call("POST", `/recycle-bin/${entry.id}/restore`, "owner", {})).status).toBe(200);
+    expect((await db.select().from(prepayments).where(eq(prepayments.id, p.id)))[0]).toMatchObject({ status: "void", number: p.number, voidReason: "Entered by mistake (deleted)" });
+    await retryBillingSyncs();
+    expect(toBooks(m)).toEqual([]);
+  });
+
+  it("an invoice paid from a prepayment in an earlier month: voiding the payment reverses it today, the money is back on the prepayment, and it is never shown as a refund", async () => {
+    const day = await today();
+    // $500 of work prepaid with 5% off: $475 by check. An invoice for $100 is then paid $95 from it, $5 by its discount.
+    const pp = await take(50000, { discountKind: "percent", discountValue: 5 });
+    const invId = await sentInvoice(ID.mia, [{ description: "Round 1", quantity: 1, unitPriceCents: 10000, incomeAccountCode: "4000" }]);
+    await flushBillingSync();
+    const inv0 = (await call("GET", `/invoices/${invId}`, "owner")).body;
+    expect(inv0).toMatchObject({ status: "paid", paidCents: 9500, creditedCents: 500 });
+    const [pay] = await db.select().from(invoicePayments).where(eq(invoicePayments.invoiceId, invId));
+    expect(pay).toMatchObject({ method: "prepaid", status: "completed" });
+    expect(pay.bigcapitalPaymentId && pay.bigcapitalJournalId).toBeTruthy();
+    const [disc] = await db.select().from(customerCredits).where(eq(customerCredits.prepaymentId, pp.id));
+    // All of it happened in March.
+    await db.update(prepayments).set({ receivedOn: "2026-03-01" }).where(eq(prepayments.id, pp.id));
+    await db.update(invoicePayments).set({ receivedOn: "2026-03-20" }).where(eq(invoicePayments.id, pay.id));
+    await db.update(customerCredits).set({ issuedOn: "2026-03-20" }).where(eq(customerCredits.id, disc.id));
+
+    // The discount is the prepayment's: it can't be deleted on its own, and the prepayment can't go while it has paid an invoice.
+    expect((await call("POST", `/credits/${disc.id}/delete`, "owner", {})).body.error).toMatch(/goes with that prepayment/);
+    expect((await call("POST", `/prepayments/${pp.id}/delete`, "owner", {})).body.error).toMatch(/It paid an invoice\. Delete that payment on the invoice first/);
+
+    const n = calls.length;
+    const voided = await call("POST", `/invoices/${invId}/payments/${pay.id}/void`, "owner", {});
+    expect(voided.status).toBe(200);
+    await flushBillingSync();
+    expect(voided.body).toMatchObject({ status: "sent", paidCents: 0, creditedCents: 0, totalCents: 10000 });
+    // The payment: two dated entries, and the payment that closed the invoice goes. Its journal out of 2400 stays on its day.
+    const [back, came] = journals(n);
+    expect(back).toMatchObject({ date: day });
+    expect(back.description).toContain(`Entered by mistake, reversed: $95.00 of invoice ${inv0.number} paid from prepayment pp-${pp.number}`);
+    expect(back.entries).toEqual([
+      expect.objectContaining({ accountId: 1006, debit: 95, contactId: expect.any(Number) }),
+      expect.objectContaining({ accountId: acct("2400"), credit: 95, contactId: expect.any(Number) }),
+    ]);
+    expect(came).toMatchObject({ date: "2026-03-20" });
+    expect(came.description).toContain(`entered by mistake and reversed on ${day}`);
+    expect(came.entries).toEqual([
+      expect.objectContaining({ accountId: acct("1045"), debit: 95 }),
+      expect.objectContaining({ accountId: 1006, credit: 95, contactId: expect.any(Number) }),
+    ]);
+    expect(journals(n)).toHaveLength(2);
+    const deleted = calls.slice(n).filter((c) => c.method === "DELETE").map((c) => c.path);
+    expect(deleted).toContain(`/payments-received/${pay.bigcapitalPaymentId}`);
+    expect(deleted.some((p) => p.startsWith("/manual-journals"))).toBe(false);
+    expect(JSON.stringify([back, came])).not.toMatch(/[Rr]efund|[Pp]aid back/);
+    // Its discount: off the invoice, kept in March, reversed today.
+    expect(deleted.filter((p) => p.startsWith("/credit-notes/")).every((p) => p.startsWith("/credit-notes/applied-invoices/"))).toBe(true);
+    expect(calls.slice(n).find((c) => c.method === "POST" && c.path === "/sale-invoices")!.body).toMatchObject({ invoiceDate: day, invoiceNo: `VOID-CR-${disc.number}`, entries: [expect.objectContaining({ rate: 5 })] });
+    // In Crewdesk: void, not a refund; the prepayment has its money and its discount back.
+    const inv1 = (await call("GET", `/invoices/${invId}`, "owner")).body;
+    expect(inv1.payments.find((x: any) => x.id === pay.id)).toMatchObject({ status: "void", refundedCents: 0 });
+    expect(inv1.refunds ?? []).toEqual([]);
+    expect((await db.select().from(prepayments).where(eq(prepayments.id, pp.id)))[0]).toMatchObject({ status: "open", appliedCents: 0, appliedDiscountCents: 0 });
+    expect((await db.select().from(invoicePayments).where(eq(invoicePayments.id, pay.id)))[0]).toMatchObject({ status: "void", bigcapitalPaymentId: null, bigcapitalJournalId: pay.bigcapitalJournalId });
+    // Sent again: made once.
+    const m = calls.length;
+    await retryBillingSyncs();
+    expect(toBooks(m)).toEqual([]);
+
+    // The owner clears the lot: the payment's record, then the prepayment (reversed today, as it was received in March).
+    expect((await call("POST", `/invoices/${invId}/payments/${pay.id}/delete`, "owner", {})).body).toEqual({ ok: true, books: "reversed in the books" });
+    const k = calls.length;
+    expect((await call("POST", `/prepayments/${pp.id}/delete`, "owner", {})).body.books).toMatch(/^reversed in the books on /);
+    const [out] = journals(k);
+    expect(out.entries).toEqual([expect.objectContaining({ accountId: acct("2400"), debit: 475 }), expect.objectContaining({ accountId: acct("1020"), credit: 475 })]);
+    expect(toBooks(k)).toEqual(["POST manual-journals"]);
+    // Its discount credit went with it, and comes back with it.
+    expect(await db.select().from(customerCredits).where(eq(customerCredits.id, disc.id))).toEqual([]);
+    const [entry] = await bin("?kind=prepayment");
+    expect(entry.detail).toMatch(/^\$475\.00 check · received Mar 1, 2026 · voided, reversed in the books on /);
+    expect((await call("POST", `/recycle-bin/${entry.id}/restore`, "owner", {})).status).toBe(200);
+    expect((await db.select().from(customerCredits).where(eq(customerCredits.id, disc.id)))[0]).toMatchObject({ status: "void", prepaymentId: pp.id });
+  });
+
+  it("a payment made from a prepayment this month still comes straight out of the books when voided", async () => {
+    const pp = await take(20000);
+    const day = await today();
+    const invId = await sentInvoice(ID.mia, [{ description: "Round 2", quantity: 1, unitPriceCents: 6000, incomeAccountCode: "4000" }], { issueDate: day, dueDate: day });
+    await flushBillingSync();
+    const [pay] = await db.select().from(invoicePayments).where(eq(invoicePayments.invoiceId, invId));
+    expect(pay).toMatchObject({ method: "prepaid", amountCents: 6000, receivedOn: day });
+    const n = calls.length;
+    await call("POST", `/invoices/${invId}/payments/${pay.id}/void`, "owner", {});
+    await flushBillingSync();
+    expect(toBooks(n).sort()).toEqual(["DELETE manual-journals", "DELETE payments-received"]);
+    expect(await db.select().from(paymentRefunds).where(eq(paymentRefunds.paymentId, pay.id))).toEqual([]);
+    await call("POST", `/prepayments/${pp.id}/void`, "owner", { reason: "tidy" });
+    await flushBillingSync();
+  });
+});

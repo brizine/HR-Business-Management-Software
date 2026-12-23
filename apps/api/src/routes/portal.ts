@@ -15,7 +15,7 @@ import { randomToken, sha256 } from "../lib/crypto";
 import { companyToday } from "../lib/payRates";
 import { portalAgreements } from "../lib/levelBilling";
 import { invoicePdf } from "../lib/invoicePdf";
-import { queueBillingSync, syncCustomer } from "../lib/billingSync";
+import { queueBillingSync, syncCustomer, REVERSED_REASON } from "../lib/billingSync";
 import { MAX_INVOICES_PER_PAYMENT, recordPaymentIntent, startAccountPayment, startInvoicePayment, startPrepaymentPayment, stripeConfig, type SaveChoice } from "../lib/stripe";
 import { deviceOf } from "../lib/consents";
 import { offersFollowNumber, sendSignInCode, setTextOffers, setTextService, textNumberFor, textServiceWordingFor } from "../lib/texting";
@@ -206,7 +206,7 @@ async function invoiceDetail(companyId: string, inv: typeof invoices.$inferSelec
   const credits = await db.select({ id: creditApplications.id, number: customerCredits.number, description: customerCredits.description, amountCents: creditApplications.amountCents })
     .from(creditApplications).innerJoin(customerCredits, eq(customerCredits.id, creditApplications.creditId))
     .where(and(eq(creditApplications.invoiceId, inv.id), isNull(creditApplications.removedAt))).orderBy(asc(creditApplications.createdAt));
-  const refunds = await db.select().from(paymentRefunds).where(and(eq(paymentRefunds.invoiceId, inv.id), inArray(paymentRefunds.status, ["pending", "requires_action", "succeeded"])))
+  const refunds = await db.select().from(paymentRefunds).where(and(eq(paymentRefunds.invoiceId, inv.id), inArray(paymentRefunds.status, ["pending", "requires_action", "succeeded"]), sql`${paymentRefunds.reason} is distinct from ${REVERSED_REASON}`))
     .orderBy(asc(paymentRefunds.createdAt));
   const today = await companyToday(companyId);
   const layout = await invoiceLayoutFor(companyId);

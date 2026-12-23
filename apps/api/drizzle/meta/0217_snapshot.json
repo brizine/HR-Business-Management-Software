@@ -1,5 +1,5 @@
 {
-  "id": "c92d1185-0589-411f-9b5e-4fc9fb589d76",
+  "id": "ff19b2f4-5158-491b-af68-5f1c97158923",
   "prevId": "d5d4db0c-741b-4735-9e4d-54a81f63ea1f",
   "version": "7",
   "dialect": "postgresql",
@@ -4162,6 +4162,20 @@
           "primaryKey": false,
           "notNull": true
         },
+        "credit_number_floor": {
+          "name": "credit_number_floor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "prepayment_number_floor": {
+          "name": "prepayment_number_floor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "stripe": {
           "name": "stripe",
           "type": "jsonb",
@@ -6281,6 +6295,12 @@
         "bigcapital_credit_note_id": {
           "name": "bigcapital_credit_note_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bigcapital_void": {
+          "name": "bigcapital_void",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -18145,12 +18165,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "lawn_area": {
-          "name": "lawn_area",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -20628,6 +20642,12 @@
           "notNull": true,
           "default": false
         },
+        "bigcapital_void_journal_id": {
+          "name": "bigcapital_void_journal_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by_id": {
           "name": "created_by_id",
           "type": "uuid",
@@ -21648,12 +21668,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "lawn_area": {
-          "name": "lawn_area",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {

@@ -2,7 +2,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app";
-import { pool } from "../src/db";
+import { eq } from "drizzle-orm";
+import { db, pool } from "../src/db";
+import { customers } from "../src/db/schema";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
 let app: FastifyInstance;
@@ -216,6 +218,82 @@ describe("customers and properties", () => {
     expect(removed.body).toEqual({ customers: 12, properties: 14 });
     // Real customers are untouched.
     expect((await call("GET", "/customers?status=all", "office")).body.total).toBe(3);
+  });
+});
+
+describe("a change made on the customer's page without Edit details", () => {
+  const quick = (id: string, body: unknown, who = "office") => call("PUT", `/customers/${id}/quick`, who, body);
+  const row = async (id: string) => (await db.select().from(customers).where(eq(customers.id, id)))[0];
+  let id = "";
+
+  beforeAll(async () => {
+    const c = await call("POST", "/customers", "office", { firstName: "Tilly", lastName: "Tick", email: "tilly@example.com", phone: "405-555-0177", billingStreet: "4 Save St", billingCity: "Norman", billingZip: "73069", delivery: ["paper"] });
+    expect(c.status).toBe(200);
+    id = c.body.id;
+  });
+
+  it("an invoice delivery tick changes that one box and answers with what is now saved", async () => {
+    expect((await quick(id, { delivery: { method: "email", on: true } })).body).toMatchObject({ delivery: ["email", "paper"] });
+    expect((await quick(id, { delivery: { method: "paper", on: false } })).body).toMatchObject({ delivery: ["email"] });
+    // Ticking one already ticked, or unticking one that isn't, changes nothing and isn't an error.
+    expect((await quick(id, { delivery: { method: "email", on: true } })).body.delivery).toEqual(["email"]);
+    expect((await quick(id, { delivery: { method: "text", on: false } })).body.delivery).toEqual(["email"]);
+    expect((await row(id)).delivery).toEqual(["email"]);
+  });
+
+  it("the last way can't be unticked, and a way with nowhere to send to can't be ticked; each says what to do", async () => {
+    const last = await quick(id, { delivery: { method: "email", on: false } });
+    expect(last.status).toBe(400);
+    expect(last.body.error).toBe("Invoices need at least one way to go out. Tick the new way first, then untick this one.");
+    await db.update(customers).set({ phone: null, altPhone: null }).where(eq(customers.id, id));
+    const text = await quick(id, { delivery: { method: "text", on: true } });
+    expect(text.status).toBe(400);
+    expect(text.body.error).toBe("They have no cell phone on file. Add one with Edit details, then tick Text.");
+    expect((await quick(id, { preferredContact: { method: "call", on: true } })).body.error).toMatch(/no phone number on file/);
+    expect((await row(id)).delivery).toEqual(["email"]);
+    await db.update(customers).set({ phone: "(405) 555-0177" }).where(eq(customers.id, id));
+  });
+
+  it("something else wrong on the record doesn't stop a tick, and nothing else on the record is saved again", async () => {
+    // As many records came in from an import: mailed, with no billing address; a state spelled out; a short ZIP.
+    await db.update(customers).set({ delivery: ["paper"], billingStreet: null, billingState: "Oklahoma", billingZip: "7306" }).where(eq(customers.id, id));
+    // The whole-customer save refuses a record like this ...
+    const whole = await call("PUT", `/customers/${id}`, "office", { firstName: "Tilly", lastName: "Tick", email: "tilly@example.com", phone: "405-555-0177", billingState: "Oklahoma", billingZip: "7306", delivery: ["paper", "email"] });
+    expect(whole.status).toBe(400);
+    // ... a tick doesn't: only the box being ticked needs somewhere to send to.
+    expect((await quick(id, { delivery: { method: "email", on: true } })).body.delivery).toEqual(["email", "paper"]);
+    expect((await quick(id, { delivery: { method: "paper", on: false } })).body.delivery).toEqual(["email"]);
+    // Mail can't be ticked back on without an address.
+    expect((await quick(id, { delivery: { method: "paper", on: true } })).body.error).toMatch(/no billing address on file/);
+    // A change someone else made after this page was opened is still there.
+    await db.update(customers).set({ altPhone: "(405) 555-0199", notes: "Gate on the left" }).where(eq(customers.id, id));
+    await quick(id, { delivery: { method: "text", on: true } });
+    expect(await row(id)).toMatchObject({ delivery: ["text", "email"], altPhone: "(405) 555-0199", notes: "Gate on the left", billingState: "Oklahoma", billingZip: "7306" });
+  });
+
+  it("two ticks sent together both count", async () => {
+    await db.update(customers).set({ delivery: ["paper"], billingStreet: "4 Save St" }).where(eq(customers.id, id));
+    const [a, b] = await Promise.all([quick(id, { delivery: { method: "email", on: true } }), quick(id, { delivery: { method: "text", on: true } })]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect((await row(id)).delivery).toEqual(["text", "email", "paper"]);
+  });
+
+  it("preferred contact ticks and the customer note save the same way; nothing ticked is allowed for contact", async () => {
+    expect((await quick(id, { preferredContact: { method: "call", on: true } })).body.preferredContact).toEqual(["call"]);
+    expect((await quick(id, { preferredContact: { method: "text", on: true } })).body.preferredContact).toEqual(["text", "call"]);
+    expect((await quick(id, { preferredContact: { method: "text", on: false } })).body.preferredContact).toEqual(["call"]);
+    expect((await quick(id, { preferredContact: { method: "call", on: false } })).body.preferredContact).toEqual([]);
+    expect((await quick(id, { notes: "  Prefers mornings  " })).body.notes).toBe("Prefers mornings");
+    expect((await quick(id, { notes: "" })).body.notes).toBeNull();
+    expect((await row(id)).delivery).toEqual(["text", "email", "paper"]);
+  });
+
+  it("one change at a time, by someone who manages customers, in their own company", async () => {
+    expect((await quick(id, { delivery: { method: "email", on: true }, notes: "x" })).status).toBe(400);
+    expect((await quick(id, {})).status).toBe(400);
+    expect((await quick(id, { delivery: { method: "fax", on: true } })).status).toBe(400);
+    expect((await quick(id, { notes: "x" }, "tech")).status).toBe(403);
+    expect((await quick(id, { notes: "x" }, "other")).status).toBe(404);
   });
 });
 

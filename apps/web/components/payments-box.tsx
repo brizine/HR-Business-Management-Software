@@ -6,6 +6,7 @@ import { api, fmtDate, today as localToday } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
+import { useIsOwner } from "@/components/delete-with-history";
 
 /**
  * The Payments box: every payment and prepayment for a customer or for one property, each with what can be done
@@ -183,6 +184,7 @@ function PrepaymentRefundForm({ p, onDone, onClose }: { p: PrepaymentPart; onDon
 export function PaymentParts({ k, onChanged, startRefund }: { k: string; onChanged: (message: string) => void; /** Counts the clicks on the row's Refund button (0: not clicked). */ startRefund?: number }) {
   const { can } = useAuth();
   const admin = can("admin", "customers");
+  const isOwner = useIsOwner();
   const d = useApi<Detail>(`/payments/detail/${encodeURIComponent(k)}`);
   const action = useAction();
   const [form, setForm] = useState<string | null>(null);
@@ -211,7 +213,7 @@ export function PaymentParts({ k, onChanged, startRefund }: { k: string; onChang
               {p.note && <span className="muted"> · {p.note}</span>}
             </span>
             <span className="row" style={{ gap: 6 }}>
-              {p.canVoid && <button type="button" className="btn" disabled={action.busy} title="It was entered by mistake: the invoice owes it again" onClick={() => confirm(`Void this ${formatMoney(p.amountCents)} payment on invoice ${p.invoiceNumber}? The invoice will owe it again.`) && act(`/invoices/${p.invoiceId}/payments/${p.id}/void`, {}, "Voided; the invoice owes it again.")}>Void</button>}
+              {p.canVoid && <button type="button" className="btn" disabled={action.busy} title="It was entered by mistake: the invoice owes it again" onClick={() => confirm(`Void this ${formatMoney(p.amountCents)} payment on invoice ${p.invoiceNumber}? The invoice will owe it again. In the books, one dated this month comes out; one dated in an earlier month stays on its day and is reversed today.`) && act(`/invoices/${p.invoiceId}/payments/${p.id}/void`, {}, "Voided; the invoice owes it again.")}>Void</button>}
               {p.canRefund && admin && <button type="button" className="btn" aria-expanded={form === `pay-${p.id}`} onClick={() => setForm(form === `pay-${p.id}` ? null : `pay-${p.id}`)}>Refund</button>}
             </span>
           </div>
@@ -234,7 +236,15 @@ export function PaymentParts({ k, onChanged, startRefund }: { k: string; onChang
                 )}
                 {p.canRefund && <button type="button" className="btn" aria-expanded={form === `pp-${p.id}`} onClick={() => setForm(form === `pp-${p.id}` ? null : `pp-${p.id}`)}>Refund what&apos;s left</button>}
                 {p.status === "open" && p.appliedCents === 0 && p.method !== "card" && p.method !== "ach" && (
-                  <button type="button" className="btn danger" disabled={action.busy} title="It was entered by mistake" onClick={() => { const r = prompt(`Void PP-${p.number}? Reason:`); if (r?.trim()) act(`/prepayments/${p.id}/void`, { reason: r.trim() }, "Voided."); }}>Void</button>
+                  <button type="button" className="btn danger" disabled={action.busy} title="It was entered by mistake" onClick={() => { const r = prompt(`Void PP-${p.number}?\n\nIn the books, a prepayment received this month comes out; one received in an earlier month stays on its day and is reversed today.\n\nReason:`); if (r?.trim()) act(`/prepayments/${p.id}/void`, { reason: r.trim() }, "Voided."); }}>Void</button>
+                )}
+                {/* The owner: a prepayment typed in by mistake. One paid by card or bank is refunded, never deleted. */}
+                {isOwner && p.status !== "pending" && (p.status === "requested" || p.status === "void" || (p.method !== "card" && p.method !== "ach")) && (
+                  <button type="button" className="btn danger" disabled={action.busy} data-delete-prepayment title="For a prepayment typed in by mistake (the owner only)"
+                    onClick={() => confirm(p.status === "void"
+                      ? `Delete the record of PP-${p.number}? It goes to the Recycle Bin. The books aren't changed again.`
+                      : `Delete PP-${p.number}? For one typed in by mistake: no money is paid back.\n\nIt is voided first. In the books, a prepayment received this month comes out; one received in an earlier month stays on its day and is reversed today.\n\nThen it goes to the Recycle Bin. Put back, it returns as a voided prepayment.`)
+                      && act(`/prepayments/${p.id}/delete`, {}, "Deleted. It's in the Recycle Bin.")}>Delete</button>
                 )}
               </span>
             )}
@@ -253,7 +263,7 @@ export function PaymentParts({ k, onChanged, startRefund }: { k: string; onChang
                     <span><Link href={`/invoices/${x.invoiceId}`}>Invoice {x.invoiceNumber}</Link>: {formatMoney(x.amountCents)} <span className="muted">· {fmtDate(x.receivedOn)}</span></span>
                     {p.status === "open" && (
                       <button type="button" className="linkbtn" disabled={action.busy} title="Puts this money (and its discount) back on the prepayment, to refund with the rest; the invoice owes it again"
-                        onClick={() => confirm(`Take the ${formatMoney(x.amountCents)} that PP-${p.number} paid on invoice ${x.invoiceNumber} back onto the prepayment? The invoice will owe it again.`) && act(`/invoices/${x.invoiceId}/payments/${x.paymentId}/void`, {}, `Taken back: ${formatMoney(x.amountCents)} is on PP-${p.number} again, and invoice ${x.invoiceNumber} owes it.`)}>Take back</button>
+                        onClick={() => confirm(`Take the ${formatMoney(x.amountCents)} that PP-${p.number} paid on invoice ${x.invoiceNumber} back onto the prepayment? The invoice will owe it again.\n\nIn the books, one dated this month comes out; one dated in an earlier month stays on its day and is reversed today.`) && act(`/invoices/${x.invoiceId}/payments/${x.paymentId}/void`, {}, `Taken back: ${formatMoney(x.amountCents)} is on PP-${p.number} again, and invoice ${x.invoiceNumber} owes it.`)}>Take back</button>
                     )}
                   </li>
                 ))}

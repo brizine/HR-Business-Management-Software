@@ -557,9 +557,10 @@ it, so you can put it back.
 
 - **What goes there today:** clock punches, attendance days, extra pay and pay periods (deleting any of these is the
   owner's alone); work orders (a finished one is the owner's to delete), to-dos and packages, whoever deletes them;
-  customers and properties (with their history: the owner only); draft invoices, and invoices and cash or check
-  payments typed in by mistake (the owner only; see Invoices); employees, vehicles and equipment, repair orders,
-  inspections and applicants entered by mistake (the owner only). More kinds of record are being added.
+  customers and properties (with their history: the owner only); draft invoices, and invoices, payments (cash,
+  check, other, or made from a prepayment), credits and prepayments typed in by mistake (the owner only; see
+  Invoices); employees, vehicles and equipment, repair orders, inspections and applicants entered by mistake (the
+  owner only). More kinds of record are being added.
 - **People and fleet records entered by mistake:** the owner has **Delete…** at the top of an employee's page and a
   vehicle's or piece of equipment's page, and on an open repair order. The box lists what is deleted with it (a
   vehicle's inspections, repair orders, fuel entries, meter readings and documents, for example) and anything that
@@ -1037,8 +1038,17 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       Show less stays as you last left it, on every customer's page, on that browser). Like the Property Info box,
       **Edit details** turns these into boxes to type in right there, custom fields and other contacts included (**Add a
       contact**, **Remove**, tick **Copy on invoices**); **Save details** saves
-      them together (or **Cancel**). Preferred payment, invoice delivery, the pre-visit notice and the card switch save
-      as soon as they're changed. Owners and admins get **Add custom field** beside Edit details. This box is the one
+      them together (or **Cancel**). **Preferred payment, invoice delivery, preferred contact, the pre-visit notice
+      and the card switch save by themselves the moment you change them: there is no Save button to press.** For the
+      invoice delivery and preferred contact boxes, the boxes grey out for a moment and **✓ Saved** shows under them.
+      If a tick can't be saved, a red **Not saved** line under the boxes says why and the box stays as it was: either
+      the customer has nothing on file to send to that way (add the email, cell phone or billing address with Edit
+      details, then tick it), or it is the only way ticked (to switch, tick the new way first, then untick the old
+      one). A tick changes that one box and nothing else about the customer, so something else on the record that
+      needs fixing (a ZIP, a state, a missing address for a way already ticked) never stops it, and a page left open
+      can't put old details back. **While Edit details is open**, the same boxes are part of what you're editing
+      and wait for **Save details** (it says so under them); **Cancel** drops them. Owners and admins get **Add custom
+      field** beside Edit details. This box is the one
       place to change anything about the customer: there's no separate Edit at the top of the page. A residential
       customer can have an optional **Company**, and a lead has a **Status** (Lead or Active customer) to make them a
       customer by hand. **Change** in the Invoice Settings box opens Edit details here. In the layout editor each
@@ -1837,7 +1847,11 @@ billing; admins change prices).
   address, invoice #, check # or memo), invoice #, customer, address, from and to dates, payment method, status
   (paid, clearing, refunded, partly refunded, void) and type (paid invoices or prepayments). Click a row for what it
   paid: each invoice (with **Void** for cash, checks and other payments entered by mistake, which puts the amount back
-  as owed, and **Refund**, right there) and any prepayment, with its actions (below).
+  as owed, and **Refund**, right there) and any prepayment, with its actions (below). In the books, a voided cash,
+  check or other payment dated this month comes out; one dated in an earlier month stays on its day as recorded and
+  is reversed on the day you void it, with entries worded "Entered by mistake". Nothing is shown as a refund, in
+  Crewdesk or to the customer, because no money was paid back. A payment made from a prepayment, a credit and a
+  prepayment follow the same rule when they are voided (see Credits and Prepayments below).
   An invoice paid in full before it was mailed comes off the **To mail** list.
 - **The Payments box** (on a customer's page: the **Payments** tab, and the **Payments & Credits** box under
   Customer details; on a property's page: the **Payments** box): everything that customer, or that property, has
@@ -1908,14 +1922,14 @@ billing; admins change prices).
   - **In the portal**, a customer with unpaid invoices has a **Statement (PDF)** button for their own, on Billing.
 - **Editing and voiding:** a draft, or a sent invoice with no payments, can be edited (send it again afterwards).
   **Void** keeps a sent invoice on record with a reason and stops it counting as owed; void its payments first.
-  **Delete…** on a sent or voided invoice, and **Delete** on a cash, check or other payment (both the owner only), are
-  for one typed in by mistake, where you don't want it left in the history. Crewdesk voids it first and the books
-  follow the same rule as a void: dated this month, it comes out of the books; dated in an earlier month, it stays in
+  **Delete…** on a sent or voided invoice, and **Delete** on a cash, check or other payment or one made from a
+  prepayment (both the owner only), are for one typed in by mistake, where you don't want it left in the history. Crewdesk voids it first and the books
+  follow the same rule as **Void**: dated this month, it comes out of the books; dated in an earlier month, it stays in
   its month as reported and is reversed on the day you delete it (an invoice with a VOID credit note; a payment with
   dated entries worded "Entered by mistake", so no refund is shown). Then the record goes to the
   [Recycle Bin](#recycle-bin). Delete an invoice's payments before the invoice. If Bigcapital can't be reached, it
   isn't deleted: Crewdesk says so and tries the books again by itself; press Delete again afterwards. Put back from
-  the bin, a record returns as it was deleted (a voided invoice, a voided or reversed payment) and the books aren't
+  the bin, a record returns as it was deleted (a voided invoice, a voided payment) and the books aren't
   changed again; one you wanted after all is entered again. Card and bank payments moved real money, so they are
   refunded, never deleted. A draft invoice's **Delete** (anyone who manages invoices) goes to the Recycle Bin too.
 - **Statuses:** Draft, Unpaid, Overdue (past the due date), Partly paid, Paid, Void. The tabs (Open, Overdue, Drafts,
@@ -1955,9 +1969,17 @@ billing; admins change prices).
   - **Void** a credit (**Payments & Credits** box on the customer's page) if it was a mistake: it comes off any invoices it was on
     and they owe it again. Voiding an invoice puts its credit back on the account. An invoice with credit on it can't
     be edited until the credit is taken off.
+  - **Delete** beside Void (the owner only) is for a credit typed in by mistake that you don't want left in the
+    history: Crewdesk voids it by the same rule, then it goes to the [Recycle Bin](#recycle-bin). Put back, it
+    returns as a voided credit and the books aren't changed again. The discount that came with a prepayment has no
+    Delete of its own: it goes with its prepayment. If Bigcapital can't be reached, the credit isn't deleted; press
+    Delete again afterwards.
   - **Bigcapital:** each credit becomes a credit note (CR-number) in **4900 Discounts and Refunds**, applied to the
-    same invoices; taking credit off unapplies it, and voiding removes the credit note. Credit kept on the account
-    shows in Bigcapital as the customer's unused credit.
+    same invoices; taking credit off unapplies it. **Voiding a credit given this month removes the credit note.
+    Voiding one given in an earlier month keeps it in its month as reported and reverses it on the day you void
+    it:** an invoice numbered VOID-CR-number, dated that day, for the same amount in 4900, with the credit note
+    applied to it so neither is left open. Credit kept on the account shows in Bigcapital as the customer's unused
+    credit. A credit's number is never used again, even after the credit is deleted.
   - **Customers** see their credit in the portal: on each invoice, and "credit on your account" on the home page.
 - **Prepayments:** money a customer pays ahead, for some services, with an optional prepay discount. In the Add
   Payment box, tick **This is a prepayment**:
@@ -1984,7 +2006,18 @@ billing; admins change prices).
     number) and the day you paid it back for cash and checks. Or leave the rest to pay future invoices. A refund made in Stripe's dashboard closes
     it too.
   - **Void** a pay link nobody used, or a cash or check prepayment entered by mistake (only before it has paid an
-    invoice).
+    invoice). In the books, a prepayment received this month comes out; one received in an earlier month stays on its
+    day as recorded and is taken back out of 2400 on the day you void it, with an entry worded "entered by mistake"
+    (nothing is shown as a refund).
+  - **Delete** (the owner only) is for a prepayment typed in by mistake that you don't want left in the history:
+    Crewdesk voids it by the same rule, then it goes to the [Recycle Bin](#recycle-bin) with the discount credit that
+    came with it. Put back, it returns as a voided prepayment and the books aren't changed again. If it paid an
+    invoice, delete that payment on the invoice first. One paid by card or bank is refunded, never deleted. A
+    prepayment's number is never used again.
+  - **A payment made from a prepayment, voided** (**Void payment** on the invoice, or **Take back** here): the money
+    and its discount go back on the prepayment and the invoice owes it again. In the books, one dated this month comes
+    out. One dated in an earlier month stays on its day as recorded, and on the day you void it the amount goes back
+    onto what the customer owes and back into 2400; its discount is reversed that day too.
   - **Bigcapital (held until the work is done):** a prepayment is a liability until the work it pays for is done, as
     your accountant asked. The day it's received, the money goes from Undeposited Funds (cash and checks) or Card
     Processor Clearing (card and bank) into **2400 Customer Prepayments**, not income. The income is each invoice it

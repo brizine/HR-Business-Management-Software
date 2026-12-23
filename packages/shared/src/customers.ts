@@ -264,6 +264,33 @@ export type CustomerInput = z.infer<typeof customerSchema>;
 export const customerUpdateSchema = z.preprocess(withDelivery, customerFields.superRefine(checkCustomer));
 export type CustomerUpdateInput = z.infer<typeof customerUpdateSchema>;
 
+/**
+ * One thing changed on a customer's page without Edit details: one invoice delivery tick, one preferred contact
+ * tick, or the office's customer note. It names the one change (which box, on or off), so the server makes it on
+ * the record as it stands now and nothing else on the record is saved again.
+ */
+export const customerQuickSchema = z.object({
+  delivery: z.object({ method: z.enum(DELIVERY_METHODS), on: z.boolean() }).optional(),
+  preferredContact: z.object({ method: z.enum(CONTACT_METHODS), on: z.boolean() }).optional(),
+  notes: z.string().trim().max(5000, "Keep the note under 5,000 characters").nullable().optional(),
+}).refine((v) => [v.delivery, v.preferredContact, v.notes].filter((x) => x !== undefined).length === 1, { message: "Send one change at a time" });
+export type CustomerQuickInput = z.infer<typeof customerQuickSchema>;
+
+type HasWays = { email?: string | null; billingEmail?: string | null; phone?: string | null; altPhone?: string | null; billingStreet?: string | null };
+/** Why an invoice delivery box can't be ticked for this customer (nothing to send it to), or null. */
+export function deliveryNeeds(method: DeliveryMethod, c: HasWays): string | null {
+  if (method === "email" && !c.email && !c.billingEmail) return "They have no email on file. Add one with Edit details, then tick Email.";
+  if (method === "text" && !c.phone) return "They have no cell phone on file. Add one with Edit details, then tick Text.";
+  if (method === "paper" && !c.billingStreet) return "They have no billing address on file. Add one with Edit details, then tick Paper (mail).";
+  return null;
+}
+/** The same for a preferred contact box. */
+export function contactNeeds(method: ContactMethod, c: HasWays): string | null {
+  if (method === "email" && !c.email && !c.billingEmail) return "They have no email on file. Add one with Edit details, then tick Email.";
+  if ((method === "text" || method === "call") && !c.phone && !c.altPhone) return "They have no phone number on file. Add one with Edit details, then tick this.";
+  return null;
+}
+
 /** A new property, optionally assigned straight away to a bill-to customer and residents. */
 export const propertyCreateSchema = propertyFields.extend({
   billToCustomerId: z.string().uuid().optional(),
