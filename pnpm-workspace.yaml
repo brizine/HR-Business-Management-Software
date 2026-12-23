@@ -5,3 +5,10 @@ onlyBuiltDependencies:
   - esbuild
 # Newer pnpm versions stop the install for unapproved setup scripts; esbuild's is approved above.
 strictDepBuilds: false
+# Libraries that other libraries pull in, held at versions that have their security fixes. Each is named with the
+# library that pulls it in, so nothing else (the phone app's build tools) moves with it.
+overrides:
+  "next>postcss": "^8.5.35"
+  "jspdf>dompurify": "^3.5.2"
+  "fastify>semver": "^7.8.6"
+  "sharp>semver": "^7.8.6"
