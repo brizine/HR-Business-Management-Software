@@ -147,7 +147,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
                       {" "}<span className="muted">· {fmtDate(p.receivedOn)}{p.note ? ` · ${p.note}` : ""}{p.feeCents ? ` · Stripe fee ${formatMoney(p.feeCents)}` : ""}{p.status === "void" ? " · void" : ""}</span>
                       {inv.sync?.connected && p.status === "completed" && <PaymentBooks s={inv.sync.payments?.[p.id]} />}</span>
                     {p.status === "completed" && !p.refundedCents && (p.method === "cash" || p.method === "check" || p.method === "other" || p.method === "prepaid") && (
-                      <button className="btn" disabled={action.busy} onClick={() => confirm(p.method === "prepaid" ? "Void this payment? The money (and its discount) goes back to the prepayment, and the invoice owes it again." : "Void this payment? The invoice goes back to owing it.") && action.run(async () => { await api(`/invoices/${id}/payments/${p.id}/void`, { method: "POST" }); invoice.reload(); })}>Void payment</button>
+                      <button className="btn" disabled={action.busy} onClick={() => confirm(p.method === "prepaid" ? "Void this payment? The money (and its discount) goes back to the prepayment, and the invoice owes it again." : "Void this payment? The invoice goes back to owing it. In the books, one dated this month comes out; one dated in an earlier month stays on its day and is reversed today.") && action.run(async () => { await api(`/invoices/${id}/payments/${p.id}/void`, { method: "POST" }); invoice.reload(); })}>Void payment</button>
                     )}
                     {p.status === "completed" && p.method !== "prepaid" && p.amountCents > p.refundedCents && can("admin", "customers") && (
                       <button className="btn" onClick={() => setRefunding(refunding === p.id ? null : p.id)}>Refund</button>
@@ -157,7 +157,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
                       <button className="btn danger" disabled={action.busy} data-delete-payment title="For a payment typed in by mistake (the owner only)"
                         onClick={() => confirm(p.status === "void" || p.refundedCents >= p.amountCents
                           ? "Delete this payment record? It comes off the invoice's history and goes to the Recycle Bin. The books aren't changed again."
-                          : "Delete this payment? For one typed in by mistake: no money is paid back.\n\nThe invoice goes back to owing it. In the books, one dated this month comes out; one dated in an earlier month stays on its day and is reversed today.\n\nThen it goes to the Recycle Bin.")
+                          : "Delete this payment? For one typed in by mistake: no money is paid back.\n\nIt is voided first: the invoice goes back to owing it. In the books, one dated this month comes out; one dated in an earlier month stays on its day and is reversed today.\n\nThen it goes to the Recycle Bin. Put back, it returns as a voided payment.")
                           && action.run(async () => { await api(`/invoices/${id}/payments/${p.id}/delete`, { body: {} }); invoice.reload(); })}>Delete</button>
                     )}
                   </div>

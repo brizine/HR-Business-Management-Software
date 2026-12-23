@@ -1837,7 +1837,10 @@ billing; admins change prices).
   address, invoice #, check # or memo), invoice #, customer, address, from and to dates, payment method, status
   (paid, clearing, refunded, partly refunded, void) and type (paid invoices or prepayments). Click a row for what it
   paid: each invoice (with **Void** for cash, checks and other payments entered by mistake, which puts the amount back
-  as owed, and **Refund**, right there) and any prepayment, with its actions (below).
+  as owed, and **Refund**, right there) and any prepayment, with its actions (below). In the books, a voided cash,
+  check or other payment dated this month comes out; one dated in an earlier month stays on its day as recorded and
+  is reversed on the day you void it, with entries worded "Entered by mistake". Nothing is shown as a refund, in
+  Crewdesk or to the customer, because no money was paid back.
   An invoice paid in full before it was mailed comes off the **To mail** list.
 - **The Payments box** (on a customer's page: the **Payments** tab, and the **Payments & Credits** box under
   Customer details; on a property's page: the **Payments** box): everything that customer, or that property, has
@@ -1910,12 +1913,12 @@ billing; admins change prices).
   **Void** keeps a sent invoice on record with a reason and stops it counting as owed; void its payments first.
   **Delete…** on a sent or voided invoice, and **Delete** on a cash, check or other payment (both the owner only), are
   for one typed in by mistake, where you don't want it left in the history. Crewdesk voids it first and the books
-  follow the same rule as a void: dated this month, it comes out of the books; dated in an earlier month, it stays in
+  follow the same rule as **Void**: dated this month, it comes out of the books; dated in an earlier month, it stays in
   its month as reported and is reversed on the day you delete it (an invoice with a VOID credit note; a payment with
   dated entries worded "Entered by mistake", so no refund is shown). Then the record goes to the
   [Recycle Bin](#recycle-bin). Delete an invoice's payments before the invoice. If Bigcapital can't be reached, it
   isn't deleted: Crewdesk says so and tries the books again by itself; press Delete again afterwards. Put back from
-  the bin, a record returns as it was deleted (a voided invoice, a voided or reversed payment) and the books aren't
+  the bin, a record returns as it was deleted (a voided invoice, a voided payment) and the books aren't
   changed again; one you wanted after all is entered again. Card and bank payments moved real money, so they are
   refunded, never deleted. A draft invoice's **Delete** (anyone who manages invoices) goes to the Recycle Bin too.
 - **Statuses:** Draft, Unpaid, Overdue (past the due date), Partly paid, Paid, Void. The tabs (Open, Overdue, Drafts,

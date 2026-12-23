@@ -17,7 +17,7 @@ import { lockCustomerCredit, roomOn } from "./credits";
 import { billableValueSql, hasBillableSql } from "./levelBilling";
 import { applyPaymentIntent, stripeConfig, stripeCustomerId, stripeFor } from "./stripe";
 import { assignMethodToProperties, finishSetup, makeDefault, methodsFor, officeSavedMethod, usableMethod } from "./paymentMethods";
-import { queueBillingSync, syncCredit, syncPayment, syncPrepayment } from "./billingSync";
+import { queueBillingSync, syncCredit, syncPayment, syncPrepayment, REVERSED_REASON } from "./billingSync";
 import { creditsFor } from "../routes/credits";
 import { prepaymentsFor } from "../routes/prepayments";
 
@@ -542,7 +542,7 @@ export async function paymentDetail(companyId: string, key: string) {
   const propIds = [...new Set(pps.flatMap((p) => prepaymentProperties(p)))];
   const addr = new Map((propIds.length ? await db.select({ id: properties.id, street: properties.street, city: properties.city }).from(properties).where(inArray(properties.id, propIds)) : []).map((x) => [x.id, addressOf(x)]));
   const payIds = pays.map((x) => x.p.id);
-  const refunds = payIds.length ? await db.select().from(paymentRefunds).where(inArray(paymentRefunds.paymentId, payIds)).orderBy(asc(paymentRefunds.createdAt)) : [];
+  const refunds = payIds.length ? await db.select().from(paymentRefunds).where(and(inArray(paymentRefunds.paymentId, payIds), sql`${paymentRefunds.reason} is distinct from ${REVERSED_REASON}`)).orderBy(asc(paymentRefunds.createdAt)) : [];
   // The invoices each prepayment has paid: taking one back puts that money on the prepayment again, to refund with the rest.
   const ppIds = pps.map((p) => p.id);
   const paidFrom = ppIds.length ? await db.select({ p: invoicePayments, number: invoices.number }).from(invoicePayments).innerJoin(invoices, eq(invoices.id, invoicePayments.invoiceId))

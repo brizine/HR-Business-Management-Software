@@ -211,7 +211,7 @@ export function PaymentParts({ k, onChanged, startRefund }: { k: string; onChang
               {p.note && <span className="muted"> · {p.note}</span>}
             </span>
             <span className="row" style={{ gap: 6 }}>
-              {p.canVoid && <button type="button" className="btn" disabled={action.busy} title="It was entered by mistake: the invoice owes it again" onClick={() => confirm(`Void this ${formatMoney(p.amountCents)} payment on invoice ${p.invoiceNumber}? The invoice will owe it again.`) && act(`/invoices/${p.invoiceId}/payments/${p.id}/void`, {}, "Voided; the invoice owes it again.")}>Void</button>}
+              {p.canVoid && <button type="button" className="btn" disabled={action.busy} title="It was entered by mistake: the invoice owes it again" onClick={() => confirm(`Void this ${formatMoney(p.amountCents)} payment on invoice ${p.invoiceNumber}? The invoice will owe it again. In the books, one dated this month comes out; one dated in an earlier month stays on its day and is reversed today.`) && act(`/invoices/${p.invoiceId}/payments/${p.id}/void`, {}, "Voided; the invoice owes it again.")}>Void</button>}
               {p.canRefund && admin && <button type="button" className="btn" aria-expanded={form === `pay-${p.id}`} onClick={() => setForm(form === `pay-${p.id}` ? null : `pay-${p.id}`)}>Refund</button>}
             </span>
           </div>

@@ -47,6 +47,12 @@ const MADE_BY_CREWDESK: Record<string, { name: string; accountType: string; desc
 };
 /** A refund's statuses that count: money going back, or gone. A failed or cancelled refund didn't happen. */
 export const REFUNDING = ["pending", "requires_action", "succeeded"];
+/**
+ * The reason on a refund row that isn't a refund: a hand-entered payment voided (or deleted) in a later month than
+ * its date. The payment stays on its own day in the books and is reversed on the day it was voided, with the same
+ * two entries a refund uses, worded as a mistake. Nothing was paid back, so it is never shown as a refund.
+ */
+export const REVERSED_REASON = "entered_by_mistake";
 
 /* ── Work queue: sync calls for the same company run one after another (no double-creating) ── */
 
@@ -433,8 +439,9 @@ async function syncPaymentNow(companyId: string, paymentId: string, by: string |
  */
 async function syncRefundEntries(conn: Conn, companyId: string, p: typeof invoicePayments.$inferSelect) {
   const rows = await db.select().from(paymentRefunds).where(eq(paymentRefunds.paymentId, p.id)).orderBy(asc(paymentRefunds.createdAt));
-  // Only while the payment itself is in the books.
-  const counts = (r: typeof rows[number]) => p.status === "completed" && REFUNDING.includes(r.status);
+  // Only while the payment itself is in the books; and the reversal of one voided in a later month than its date.
+  const counts = (r: typeof rows[number]) => (p.status === "completed" && REFUNDING.includes(r.status))
+    || (p.status === "void" && r.reason === REVERSED_REASON && r.status === "succeeded");
   const postedFor = (r: typeof rows[number]) => r.bigcapitalJournalCents ?? r.amountCents;
   const posted = (r: typeof rows[number]) => !!(r.bigcapitalJournalId || r.bigcapitalInJournalId);
   // Out and in again: one that failed or was cancelled, one posted for another amount, and one posted through income
@@ -469,7 +476,7 @@ async function syncRefundEntries(conn: Conn, companyId: string, p: typeof invoic
   const paid = `the ${dollarsText(p.amountCents)} ${how} payment on invoice ${inv?.number ?? ""}`.replace(/\s+$/, "");
   for (const r of todo) {
     // A payment entered by mistake and deleted: reversed on that day with the same entries, said as what it is.
-    const mistake = r.reason === "entered_by_mistake";
+    const mistake = r.reason === REVERSED_REASON;
     const what = mistake ? "Entered by mistake, reversed" : !r.stripeRefundId ? "Refund paid back to the customer"
       : `Refund to ${p.methodDetail ?? (p.method === "ach" ? "their bank account" : "their card")} through Stripe${r.createdById ? "" : " (made in Stripe's dashboard)"}`;
     if (!r.bigcapitalJournalId) {
