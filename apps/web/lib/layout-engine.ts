@@ -287,7 +287,8 @@ export function applyLayout(root: HTMLElement, saved: PageLayout | undefined, ed
       el.dataset.lparent = key;
       if (hidden.has(id) && !el.matches(".pagehead")) el.dataset.lhidden = "1";
       else delete el.dataset.lhidden;
-      const movable = editing && !el.matches(".pagehead, [data-lcolumns]");
+      // data-lpinned: the page keeps it where it is (a property's notes, always the last rows of their box).
+      const movable = editing && !el.matches(".pagehead, [data-lcolumns], [data-lpinned]");
       if (movable) el.setAttribute("draggable", "true");
       else if (el.dataset.ldrag) el.removeAttribute("draggable");
       el.dataset.ldrag = movable ? "1" : "";

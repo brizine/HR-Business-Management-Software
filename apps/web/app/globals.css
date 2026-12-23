@@ -3443,6 +3443,15 @@ button.hp-card:hover { border-color: var(--primary); }
 .prop-items > .prop-item.wide > * { grid-column: 1 / -1; }
 .prop-items > .prop-item.wide > .prop-label { grid-column: 1; }
 .prop-value { font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* A property's Access Notes and Notes: always the last rows of the box, across it, whatever order the layout gives the
+   rest (!important beats the order the layout sets on each item), so nothing above them moves as they grow. */
+.prop-items > .prop-item.prop-note { order: 9998 !important; }
+.prop-items > .prop-item.prop-note[data-note="notes"] { order: 9999 !important; }
+.prop-items > .prop-item.prop-save { order: 10000 !important; }
+.prop-note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.prop-note-text.clamped { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.prop-note-more { font-size: 13px; justify-self: start; }
+@media print { .prop-note-text.clamped { display: block; -webkit-line-clamp: unset; overflow: visible; } }
 .prop-item select, .prop-item input:not([type="checkbox"]), .prop-item textarea { width: 100%; }
 /* z-index 0 keeps the map's own layers (Leaflet puts them at 400 to 1000) under the side menu's pop-outs, as on the other maps. */
 .prop-image-map { width: 100%; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); overflow: hidden; z-index: 0; }

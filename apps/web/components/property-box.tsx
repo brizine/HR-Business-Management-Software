@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MoveWorkTicks, type AssignCounts } from "@/components/assign-truck";
 import {
   NOTICE_CHANNELS, NOTICE_CHANNEL_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, PROPERTY_TREAT, PROPERTY_TREAT_LABELS, followPropertyTotal, formatCustomValue, formatTaxRate, propertyFieldValues,
@@ -26,7 +26,8 @@ import { Inherited, usualTax, useUsualBilling } from "@/lib/inherited";
  * the company added), the Pin Location (its map), the Measurement (its saved Property Measure), the tags, the scheduling
  * choices and the card-on-file switch. Edit turns the fields into boxes to type in; Save writes them to the property.
  * Each is a cell of the same size, so they sit side by side: the map and the measurement open across the box from a
- * link, and only long notes, the open map or measurement, and the card warning take a whole row.
+ * link, and only the open map or measurement and the card warning take a whole row. Access Notes and Notes are always
+ * the box's last rows, across it: however long they grow, nothing above them moves.
  */
 
 type Tag = Parameters<typeof TagChips>[0]["tags"][number];
@@ -79,10 +80,33 @@ function PanelCell({ lkey, label, noun, has, canAdd, children }: {
 }
 
 /**
- * Access Notes and Notes: a cell like the rest while they're short, across the whole box once they run long (or have
- * more than one line), and while they're being typed in.
+ * Access Notes and Notes: always the last rows of the box, across its whole width, whatever order the layout gives
+ * the rest. As cells among the others they took a row of their own once they ran long, and every field after them
+ * moved.
  */
-const NOTE_CELL = 60;
+const isNote = (f: CustomFieldDef) => f.builtin === "accessNotes" || f.builtin === "notes";
+
+/** A note's words: the first few lines, with Show more when there are more, so a long note can't stretch the box. */
+function NoteText({ text }: { text: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    const check = () => setMore(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const seen = new ResizeObserver(check);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [text, open]);
+  return (
+    <>
+      <div ref={ref} className={`prop-note-text${open ? "" : " clamped"}`} data-note-text>{text}</div>
+      {(more || open) && <button type="button" className="linkbtn prop-note-more no-print" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show more"}</button>}
+    </>
+  );
+}
 
 /** The property's own details edited beside its fields: the address, the label, the tags and the sales tax rate. */
 type Core = { street: string; city: string; state: string; zip: string; name: string; propertyType: string; taxRate: string; tagIds: string[] };
@@ -90,8 +114,6 @@ const coreOf = (p: Property): Core => ({
   street: p.street ?? "", city: p.city ?? "", state: p.state ?? "OK", zip: p.zip ?? "", name: p.name ?? "", propertyType: p.propertyType ?? "",
   taxRate: p.taxRate != null ? String(p.taxRate) : "", tagIds: p.tagIds ?? [],
 });
-const wide = (f: CustomFieldDef, v: CustomValue | undefined, editing: boolean) =>
-  (f.builtin === "accessNotes" || f.builtin === "notes") && (editing || (typeof v === "string" && (v.trim().length > NOTE_CELL || v.trim().includes("\n"))));
 
 export function PropertyBox({ property: p, tags, onSaved, aside }: { property: Property; tags: Tag[]; onSaved: () => void; /** The property's account, at the box's right. */ aside?: React.ReactNode }) {
   const { can } = useAuth();
@@ -185,9 +207,11 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
         {fields.map((f) => {
           const v = editing ? editing[f.id] : values[f.id];
           return (
-            <div key={f.id} className={`prop-item${wide(f, v, !!editing) ? " wide" : ""}`} aria-label={f.name}>
+            <div key={f.id} className={`prop-item${isNote(f) ? " wide prop-note" : ""}`} aria-label={f.name} data-note={isNote(f) ? f.builtin : undefined} data-lpinned={isNote(f) ? "1" : undefined}>
               <label className="prop-label" htmlFor={editing ? `cf-${f.id}` : undefined}>{f.name}</label>
-              {editing ? <FieldInput f={f} value={v} onChange={(x) => set(f.id, x)} /> : (
+              {editing ? <FieldInput f={f} value={v} onChange={(x) => set(f.id, x)} /> : isNote(f) ? (
+                <div className="prop-value">{typeof v === "string" && v.trim() ? <NoteText text={v} /> : <span className="muted">—</span>}</div>
+              ) : (
                 <div className="prop-value">
                   {/* With automatic map codes on, no code means the pin is outside every outline (or there's no pin to go by). */}
                   {f.builtin === "mapCode" && autoCodes && !p.mapCode
@@ -215,7 +239,7 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
             : <div className="prop-value">{p.taxRate != null ? formatTaxRate(p.taxRate) : taxInUse ? <Inherited value={taxInUse.value} from={taxInUse.from} /> : <span className="muted">The customer&apos;s, else the company&apos;s</span>}</div>}
         </div>
         {editing && (
-          <div className="prop-item wide" aria-label="Save details">
+          <div className="prop-item wide prop-save" aria-label="Save details" data-lpinned="1">
             <ErrorBox error={save.error} />
             <div className="row">
               <button type="button" className="btn primary" disabled={save.busy || !core.street.trim()} onClick={() => save.run(async () => {

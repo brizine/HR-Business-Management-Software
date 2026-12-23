@@ -1264,9 +1264,12 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   customer's, else the company's; the rate in use shows with where it comes from, such as "8.25% (the customer's
   rate)", "None (the customer is tax exempt)" or "7% (your usual rate)"). **Pre Visit Notification** left on
   **Same as the customer** names the customer's choice, such as "Same as the customer (Text ahead)". Every item is
-  a cell of the same size with its title above its value, so they sit side by side across the box; only long
-  **Access Notes** or **Notes** (more than about 60 letters, or more than one line), an open **Pin Location** or
-  **Measurement**, and the **card on file** warning take a whole row. On a phone the box shows two cells a row.
+  a cell of the same size with its title above its value, so they sit side by side across the box; only an open
+  **Pin Location** or **Measurement** and the **card on file** warning take a whole row. **Access Notes** and
+  **Notes** are always the last two rows of the box, across its whole width, so however long they grow no other
+  field moves. A long note shows its first four lines with **Show more** (it prints in full). These two stay at the
+  bottom whatever order the layout editor gives the rest; they can still be hidden there. On a phone the box shows
+  two cells a row.
   **Preferred
   payment** (blank: the same as the customer's), **Pays with** (the card or bank account this property pays with;
   blank: the customer's default) and **Bill to email** (where this property's invoices, receipts and billing notices
