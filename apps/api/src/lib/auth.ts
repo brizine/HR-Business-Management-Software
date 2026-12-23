@@ -174,6 +174,14 @@ export function requireRole(min: Role, area?: PermissionArea) {
   };
 }
 
+/**
+ * preHandler for what only the owner may do, deleting above all. The owner by their own role: a level set for an
+ * area on the Permissions page never counts here.
+ */
+export async function requireOwner(req: FastifyRequest) {
+  if (req.user.role !== "owner") throw new HttpError(403, "Only the owner can do that");
+}
+
 export function isManager(req: FastifyRequest, area?: PermissionArea) {
   return hasRole(roleIn(req, area), "manager");
 }

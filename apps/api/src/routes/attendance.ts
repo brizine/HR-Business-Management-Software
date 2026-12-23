@@ -4,9 +4,10 @@ import { z } from "zod";
 import { DELETED_DAY, INACTIVE_STATUSES, attendanceDeleteDaySchema, attendanceOverrideSchema, attendanceRulesSchema, hasRole } from "@crewdesk/shared";
 import { db } from "../db";
 import { attendanceOverrides, companies, employees, timeEntries } from "../db/schema";
-import { authenticate, requireRole, roleIn } from "../lib/auth";
+import { authenticate, requireOwner, requireRole, roleIn } from "../lib/auth";
+import { BinEntry, binDay } from "../lib/recycleBin";
 import { HttpError, notFound, parse } from "../lib/errors";
-import { attendanceRulesFor, computeAttendance } from "../lib/attendance";
+import { attendanceRulesFor, computeAttendance, deleteDay } from "../lib/attendance";
 
 /** Attendance comes from the time clock, so the Time clock area controls access. */
 const AREA = "time" as const;
@@ -45,12 +46,12 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /**
-   * Owners and admins delete a day from attendance: a no-show that shouldn't count, a late mark, a day entered by
-   * mistake. Its punches are deleted (their hours come off the timesheet) and a scheduled day is marked deleted, so it
-   * shows no status and carries no points. Restoring it (PUT /override with status null) brings back what the
-   * schedule shows; the punches stay deleted.
+   * The owner deletes a day from attendance: a no-show that shouldn't count, a late mark, a day entered by mistake.
+   * Its punches are deleted (their hours come off the timesheet) and a scheduled day is marked deleted, so it shows no
+   * status and carries no points. All of it goes to the recycle bin: putting it back returns the punches and whatever
+   * the day said before.
    */
-  app.post("/delete-day", { preHandler: requireRole("admin", AREA) }, async (req) => {
+  app.post("/delete-day", { preHandler: requireOwner }, async (req) => {
     const body = parse(attendanceDeleteDaySchema, req.body);
     const { companyId, sub } = req.user;
     const [who] = await db.select().from(employees).where(and(eq(employees.id, body.employeeId), eq(employees.companyId, companyId)));
@@ -59,16 +60,11 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!day) throw new HttpError(404, "There's nothing on that day to delete");
     const punchIds = day.punches.map((p) => p.id);
     await db.transaction(async (tx) => {
-      if (punchIds.length) await tx.delete(timeEntries).where(and(inArray(timeEntries.id, punchIds), eq(timeEntries.companyId, companyId), eq(timeEntries.employeeId, body.employeeId)));
-      if (day.shifts.length) {
-        const values = { companyId, employeeId: body.employeeId, date: body.date, status: DELETED_DAY, note: body.note || null, points: null, setById: sub, updatedAt: new Date() };
-        await tx.insert(attendanceOverrides).values(values).onConflictDoUpdate({ target: [attendanceOverrides.employeeId, attendanceOverrides.date], set: values });
-      } else {
-        // Not scheduled: with its punches gone there's nothing left of the day.
-        await tx.delete(attendanceOverrides).where(and(eq(attendanceOverrides.employeeId, body.employeeId), eq(attendanceOverrides.date, body.date)));
-      }
+      const bin = new BinEntry(tx, { companyId, kind: "attendance_day", byId: sub, label: `Attendance day: ${who.firstName} ${who.lastName}`, detail: `${binDay(body.date)}${punchIds.length ? ` · ${punchIds.length} clock ${punchIds.length === 1 ? "punch" : "punches"}` : ""}` });
+      await deleteDay(tx, bin, { companyId, employeeId: body.employeeId, date: body.date, punchIds, scheduled: day.shifts.length > 0, note: body.note || null, byId: sub });
+      await bin.save();
     });
-    return { deletedPunches: punchIds.length, restorable: day.shifts.length > 0 };
+    return { deletedPunches: punchIds.length, restorable: true };
   });
 
   /** Owners and admins change a day on the calendar (or put it back to automatic). */

@@ -38,6 +38,7 @@ function Breaks({ e }: { e: { breaks?: { startedAt: string; endedAt: string | nu
 }
 
 function ManagerView() {
+  const isOwner = useAuth().me?.user.role === "owner";
   const [week, setWeek] = useState(0);
   const from = weekStart(week);
   const to = weekStart(week + 1);
@@ -142,10 +143,10 @@ function ManagerView() {
                 <td>{e.approvedAt ? <Badge value="approved" /> : <Badge value="pending" />}</td>
                 <td className="row" style={{ gap: 4 }}>
                   <button className="btn sm" onClick={() => setEditing(e.id)}>Edit</button>
-                  <button className="btn sm danger" onClick={() => {
-                    if (!confirm(`Delete this time entry (in ${fmtDateTime(e.clockIn)}${e.clockOut ? `, out ${fmtDateTime(e.clockOut)}` : ", still clocked in"})? Its hours come off the timesheet. This can't be undone.`)) return;
+                  {isOwner && <button className="btn sm danger" onClick={() => {
+                    if (!confirm(`Delete this time entry (in ${fmtDateTime(e.clockIn)}${e.clockOut ? `, out ${fmtDateTime(e.clockOut)}` : ", still clocked in"})? Its hours come off the timesheet. It goes to the Recycle Bin, where you can put it back.`)) return;
                     api(`/time/entries/${e.id}`, { method: "DELETE" }).then(() => { entries.reload(); sheets.reload(); }, (err) => alert(err.message));
-                  }}>Delete</button>
+                  }}>Delete</button>}
                   <button className="btn sm" onClick={() => showTrail({ employeeId: selected!, name: sheets.data?.find((s) => s.employeeId === selected)?.name ?? "", date: new Intl.DateTimeFormat("en-CA").format(new Date(e.clockIn)) })}>Location trail</button>
                 </td>
               </tr>

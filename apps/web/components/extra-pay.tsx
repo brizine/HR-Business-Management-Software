@@ -94,8 +94,9 @@ function ExtraPayForm({ employeeId, defaultDate, onAdded, onCancel }: { employee
  * pass the period's dates to list everyone's extra pay in it.
  */
 export function ExtraPayBox({ employeeId, from, to, title = "Extra Pay", onChange }: { employeeId?: string; from?: string; to?: string; title?: string; onChange?: () => void }) {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const admin = can("admin", "payroll");
+  const isOwner = me?.user.role === "owner";
   const qs = new URLSearchParams({ ...(employeeId ? { employeeId } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString();
   const list = useApi<Item[]>(`/extra-pay?${qs}`);
   const [adding, setAdding] = useState(false);
@@ -127,7 +128,7 @@ export function ExtraPayBox({ employeeId, from, to, title = "Extra Pay", onChang
               <td><strong>{money(x.amountCents)}</strong></td>
               <td className="muted">{x.note ?? ""}</td>
               <td className="muted">{x.createdBy ?? "—"}</td>
-              <td>{admin && <button className="btn sm danger" disabled={remove.busy} onClick={() => confirm(`Remove this ${EXTRA_PAY_LABELS[x.kind].toLowerCase()} of ${money(x.amountCents)}?`) && remove.run(async () => changed((await api<{ warning: string | null }>(`/extra-pay/${x.id}`, { method: "DELETE" })).warning))}>Remove</button>}</td>
+              <td>{isOwner && <button className="btn sm danger" disabled={remove.busy} onClick={() => confirm(`Delete this ${EXTRA_PAY_LABELS[x.kind].toLowerCase()} of ${money(x.amountCents)}? It goes to the Recycle Bin, where you can put it back.`) && remove.run(async () => changed((await api<{ warning: string | null }>(`/extra-pay/${x.id}`, { method: "DELETE" })).warning))}>Delete</button>}</td>
             </tr>
           ))}</tbody>
         </table>

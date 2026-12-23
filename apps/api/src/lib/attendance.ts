@@ -17,6 +17,7 @@ import {
 import { db } from "../db";
 import { attendanceOverrides, companies, employees, ptoPolicies, ptoRequests, shifts, timeEntries } from "../db/schema";
 import { localParts } from "./tz";
+import type { BinEntry } from "./recycleBin";
 
 const DAY = 86_400_000;
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
@@ -155,3 +156,19 @@ export async function computeAttendance(companyId: string, from: string, to: str
 }
 
 export const statusText = (s: AttendanceStatus) => ATTENDANCE_LABELS[s];
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/**
+ * Takes one person's day off attendance, into a recycle-bin entry: its punches go (and whatever the day said
+ * before), and a scheduled day is marked deleted so it doesn't read as a no-show. Putting the entry back undoes all of it.
+ */
+export async function deleteDay(tx: Tx, bin: BinEntry, d: { companyId: string; employeeId: string; date: string; punchIds: string[]; scheduled: boolean; note: string | null; byId: string }) {
+  await bin.take("time_entries", d.punchIds);
+  const before = await tx.select({ id: attendanceOverrides.id }).from(attendanceOverrides).where(and(eq(attendanceOverrides.employeeId, d.employeeId), eq(attendanceOverrides.date, d.date)));
+  await bin.take("attendance_overrides", before.map((o) => o.id));
+  if (d.scheduled) {
+    await tx.insert(attendanceOverrides).values({ companyId: d.companyId, employeeId: d.employeeId, date: d.date, status: DELETED_DAY, note: d.note, points: null, setById: d.byId, updatedAt: new Date() });
+    bin.madeRow("attendance_overrides", { employee_id: d.employeeId, date: d.date, status: DELETED_DAY });
+  }
+}
+

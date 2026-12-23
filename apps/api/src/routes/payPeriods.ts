@@ -5,8 +5,9 @@ import { DELETED_DAY, INACTIVE_STATUSES, hasRole, isInactive, payScheduleSchema,
 import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { accountingPostings, attendanceOverrides, companies, employees, extraPay, payPeriodApprovers, payPeriods, timeEntries } from "../db/schema";
-import { computeAttendance } from "../lib/attendance";
-import { authenticate, requireRole, roleIn } from "../lib/auth";
+import { computeAttendance, deleteDay } from "../lib/attendance";
+import { authenticate, requireOwner, requireRole, roleIn } from "../lib/auth";
+import { BinEntry, binDay } from "../lib/recycleBin";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { notify, staffWithRole } from "../lib/notify";
 import { buildPayrollLines, linesForPayPeriod } from "../lib/payroll";
@@ -178,7 +179,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return updated;
   });
 
-  /* ── Deleting a pay period entered by mistake (left over from testing, say). The owner only. ── */
+  /* ── Deleting a pay period entered by mistake (left over from testing, say). The owner only; to the recycle bin. ── */
 
   /** A pay period that can still be deleted: there, and not approved. */
   const deletable = async (companyId: string, id: string) => {
@@ -206,7 +207,7 @@ const routes: FastifyPluginAsync = async (app) => {
   };
 
   /** What deleting this pay period would take with it, for the owner to read before deciding. */
-  app.get<{ Params: { id: string } }>("/:id/contents", { preHandler: requireRole("owner") }, async (req) => {
+  app.get<{ Params: { id: string } }>("/:id/contents", { preHandler: requireOwner }, async (req) => {
     const period = await deletable(req.user.companyId, req.params.id);
     const { punches, extras } = await contentsOf(req.user.companyId, period);
     const byPerson = new Map<string, { name: string; entries: number; cents: number }>();
@@ -219,31 +220,34 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /**
-   * Deletes a pay period for good: it leaves every list and count, and the daily check doesn't record it again (its
+   * Deletes a pay period: it leaves every list, count and report, and the daily check doesn't record it again (its
    * dates are kept, hidden, for that). With `hours`, the clock punches and extra pay dated in it are deleted too, for
    * everyone: a scheduled day whose punches go is marked deleted in attendance, so it doesn't read as a no-show.
-   * Approved time off and holidays are left alone. An approved period is reopened first.
+   * Approved time off and holidays are left alone. An approved period is reopened first. It all goes to the recycle
+   * bin as one entry: putting that back returns the pay period, waiting for approval, and the hours with it.
    */
-  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireRole("owner") }, async (req) => {
+  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireOwner }, async (req) => {
     const { hours } = parse(z.object({ hours: z.boolean() }), req.body);
     const { companyId, sub } = req.user;
     const period = await deletable(companyId, req.params.id);
     const inside = hours ? await contentsOf(companyId, period) : { punches: [], extras: [] };
     let punches = 0;
     await db.transaction(async (tx) => {
+      const bin = new BinEntry(tx, { companyId, kind: "pay_period", byId: sub, label: `Pay period ${binDay(period.periodStart)} to ${binDay(period.periodEnd)}` });
       for (const who of inside.punches) {
         for (const day of who.days) {
-          punches += (await tx.delete(timeEntries).where(and(inArray(timeEntries.id, day.punchIds), eq(timeEntries.companyId, companyId), eq(timeEntries.employeeId, who.employeeId))).returning({ id: timeEntries.id })).length;
-          if (day.scheduled) {
-            const values = { companyId, employeeId: who.employeeId, date: day.date, status: DELETED_DAY, note: "Deleted with its pay period", points: null, setById: sub, updatedAt: new Date() };
-            await tx.insert(attendanceOverrides).values(values).onConflictDoUpdate({ target: [attendanceOverrides.employeeId, attendanceOverrides.date], set: values });
-          } else {
-            await tx.delete(attendanceOverrides).where(and(eq(attendanceOverrides.employeeId, who.employeeId), eq(attendanceOverrides.date, day.date)));
-          }
+          punches += day.punchIds.length;
+          await deleteDay(tx, bin, { companyId, employeeId: who.employeeId, date: day.date, punchIds: day.punchIds, scheduled: day.scheduled, note: "Deleted with its pay period", byId: sub });
         }
       }
-      if (inside.extras.length) await tx.delete(extraPay).where(and(eq(extraPay.companyId, companyId), inArray(extraPay.id, inside.extras.map((x) => x.id))));
+      await bin.take("extra_pay", inside.extras.map((x) => x.id));
+      bin.changed("pay_periods", period.id, { status: "pending", removed_by_id: null, removed_at: null });
       await tx.update(payPeriods).set({ status: "removed", removedById: sub, removedAt: new Date(), approvedById: null, approvedAt: null, approvalNote: null, approvedLines: null }).where(eq(payPeriods.id, period.id));
+      const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+      bin.describe(!hours ? "The pay period only: its hours were kept"
+        : punches || inside.extras.length ? `With ${[punches ? count(punches, "clock punch", "clock punches") : null, inside.extras.length ? count(inside.extras.length, "extra pay entry", "extra pay entries") : null].filter(Boolean).join(" and ")}`
+        : "Nothing was dated in it");
+      await bin.save();
     });
     return { deleted: true, punches, extraPay: inside.extras.length };
   });

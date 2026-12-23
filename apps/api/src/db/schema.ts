@@ -5275,3 +5275,42 @@ export const offsiteFiles = pgTable("offsite_files", {
   bytes: doublePrecision("bytes").notNull().default(0),
   copiedAt: timestamp("copied_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** What a recycle-bin entry holds, enough to put it all back. Table and column names are the database's own. */
+export interface BinPayload {
+  /** The rows that were deleted: the item itself and everything the database deleted with it. */
+  tables: { table: string; rows: Record<string, unknown>[] }[];
+  /** Links the database cleared on rows that stayed (ON DELETE SET NULL), set again when the item is put back. */
+  unlinks: { table: string; column: string; ids: string[]; value: string }[];
+  /** Rows the delete itself made (a day marked "deleted"), taken away again when the item is put back. */
+  remove?: { table: string; match: Record<string, string> }[];
+  /** Fields the delete changed on a row that stayed, set back when the item is put back. */
+  revert?: { table: string; id: string; set: Record<string, unknown> }[];
+}
+
+/**
+ * The recycle bin: what was deleted, as it was, so the owner can put it back. Only the owner sees it. An entry stays
+ * until the owner deletes it for good; nothing empties the bin by itself.
+ */
+export const recycleBin = pgTable(
+  "recycle_bin",
+  {
+    id: id(),
+    companyId: companyId(),
+    /** What kind of thing it was (BIN_KINDS in the shared package), for the list's filter. */
+    kind: text("kind").notNull(),
+    /** What it was, in words: "Clock punch: Tina Tech". */
+    label: text("label").notNull(),
+    /** More about it: the date, the amount, what went with it. */
+    detail: text("detail"),
+    deletedById: uuid("deleted_by_id").references(() => employees.id, { onDelete: "set null" }),
+    /** Kept as text too, in case that person is later removed. */
+    deletedByName: text("deleted_by_name"),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow(),
+    /** How many rows it holds. */
+    rows: integer("rows").notNull().default(0),
+    payload: jsonb("payload").$type<BinPayload>().notNull(),
+  },
+  (t) => [index("recycle_bin_company_idx").on(t.companyId, t.deletedAt)],
+);
+

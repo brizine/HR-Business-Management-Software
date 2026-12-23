@@ -31,6 +31,7 @@ import workOrderRoutes from "./routes/workOrders";
 import inspectionRoutes from "./routes/inspections";
 import payrollRoutes from "./routes/payroll";
 import payPeriodRoutes from "./routes/payPeriods";
+import recycleBinRoutes from "./routes/recycleBin";
 import permissionRoutes from "./routes/permissions";
 import companyRoutes from "./routes/company";
 import dashboardRoutes from "./routes/dashboard";
@@ -220,6 +221,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(inspectionRoutes, { prefix: "/inspections" });
   await app.register(payrollRoutes, { prefix: "/payroll" });
   await app.register(payPeriodRoutes, { prefix: "/pay-periods" });
+  await app.register(recycleBinRoutes, { prefix: "/recycle-bin" });
   await app.register(permissionRoutes, { prefix: "/permissions" });
   await app.register(companyRoutes, { prefix: "/company" });
   await app.register(dashboardRoutes, { prefix: "/dashboard" });

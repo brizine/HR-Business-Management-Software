@@ -34,6 +34,7 @@ export function useSettingsParts() {
     { href: "/settings/permissions", label: "Permissions", about: "Who can do what, person by person, and what each role gets.", show: me?.user.role === "owner" || !!me?.access?.managesPermissions },
     { href: firstList?.href ?? "/settings/lists", label: "Lists & Fields", about: "Drop-down lists, tags, Map Codes and custom fields.", show: !!firstList },
     { href: "/settings/backups", label: "Backups", about: "Last night's backup, its copies in two clouds, test restores and the history.", show: can("admin", "customers") },
+    { href: "/settings/recycle-bin", label: "Recycle Bin", about: "What has been deleted, by anyone: put it back, or delete it for good.", show: me?.user.role === "owner" },
     { href: "/settings/integrations", label: "Integrations", about: "Accounting, online payments, texting, email replies, Claude and the API.", show: Object.values(integrations).some(Boolean) },
   ].filter((p) => p.show);
 }

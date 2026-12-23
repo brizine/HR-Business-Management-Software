@@ -185,8 +185,10 @@ describe("fixing attendance and flexible rules", () => {
     // Overlapping an existing punch is refused.
     expect((await call("POST", "/time/entries", "keeper", { employeeId: ID.crew, clockIn: at("2026-10-14", 9), clockOut: at("2026-10-14", 10) })).status).toBe(409);
     // Removing it puts the day back.
+    // (Deleting a punch is the owner's alone: it goes to the recycle bin.)
     expect((await call("DELETE", `/time/entries/${added.body.id}`, "lead")).status).toBe(403);
-    expect((await call("DELETE", `/time/entries/${added.body.id}`, "keeper")).status).toBe(200);
+    expect((await call("DELETE", `/time/entries/${added.body.id}`, "keeper")).status).toBe(403);
+    expect((await call("DELETE", `/time/entries/${added.body.id}`, "owner")).status).toBe(200);
     expect((await crewDays()).find((d) => d.date === "2026-10-14").auto).toBe("no_show");
   });
 
@@ -258,8 +260,9 @@ describe("deleting days from attendance", () => {
     expect(p.days.map((d: any) => [d.date, d.status])).toEqual([["2026-11-02", "no_show"], ["2026-11-03", "tardy"], ["2026-11-04", "unscheduled"]]);
     const pointsBefore = p.points.total;
 
-    // Only owners and admins.
+    // Only the owner.
     expect((await call("POST", "/attendance/delete-day", "lead", { employeeId: ID.crew, date: "2026-11-02" })).status).toBe(403);
+    expect((await call("POST", "/attendance/delete-day", "keeper", { employeeId: ID.crew, date: "2026-11-02" })).status).toBe(403);
     expect((await call("POST", "/attendance/delete-day", "owner", { employeeId: ID.crew, date: "2026-11-05" })).status).toBe(404);
 
     // The no-show: gone from the days, its point too; listed as deleted with who and why.
@@ -280,8 +283,8 @@ describe("deleting days from attendance", () => {
     const entries = (await call("GET", `/time/entries?employeeId=${ID.crew}`, "keeper")).body as any[];
     expect(entries.some((e) => e.clockIn === at("2026-11-03", 8, 30))).toBe(false);
 
-    // A day with no shift: its punches go and nothing is left to restore.
-    expect((await call("POST", "/attendance/delete-day", "owner", { employeeId: ID.crew, date: "2026-11-04" })).body).toEqual({ deletedPunches: 1, restorable: false });
+    // A day with no shift: its punches go (to the recycle bin, like the rest).
+    expect((await call("POST", "/attendance/delete-day", "owner", { employeeId: ID.crew, date: "2026-11-04" })).body).toEqual({ deletedPunches: 1, restorable: true });
     p = await days();
     expect(p.days).toEqual([]);
     expect(p.deletedDays.map((d: any) => d.date)).toEqual(["2026-11-02", "2026-11-03"]);

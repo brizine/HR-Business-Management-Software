@@ -362,7 +362,7 @@ Connect other software to Crewdesk (Zapier, your website's forms, accounting or 
 
 **Settings** (in the left menu, or **All settings** under your name) opens a page with a button for each part, with a
 line about each: My Info, Security, Notifications, Company Info, Company Defaults, Layout Editor, Permissions, Lists &
-Fields, Website, Backups and Integrations (each shown to those who can use it). Opening a part replaces those buttons with the part's
+Fields, Website, Backups, Recycle Bin (the owner only) and Integrations (each shown to those who can use it). Opening a part replaces those buttons with the part's
 own, along the top of its page:
 
 - **All Settings** comes first and goes back to the page of parts.
@@ -548,6 +548,26 @@ The parts:
   who manage permissions; see [Claude](#claude)) and **API and Webhooks** (admins; see [API and Webhooks](#api-and-webhooks)).
   Its button shows for anyone who can see one of them; its sections are the buttons along the top. Old links to Settings → Claude and Settings → API open these
   sections.
+
+## Recycle Bin
+
+**Settings → Recycle Bin** (the owner only) holds what has been deleted in Crewdesk, by anyone. A deleted item is
+off every list, count and report straight away; the Recycle Bin keeps a copy of it, with everything that went with
+it, so you can put it back.
+
+- **What goes there today:** clock punches, attendance days, extra pay and pay periods. Deleting any of these is the
+  owner's alone. More kinds of record are being added, each with a **Delete** for the owner on its page.
+- **The list** is newest first: what it was, when it was deleted and who deleted it. **Show** narrows it to one
+  kind, and **Search** finds a name, a date or the person who deleted it.
+- **Put back** returns an item as it was, with what went with it: a punch with its breaks, an attendance day with its
+  punches and the status it had, a pay period with the hours and extra pay deleted with it. If it can't go back,
+  Crewdesk says why and leaves it in the bin: something it belonged to has since been deleted for good, or something
+  else now uses the same day, name or number.
+- **Delete for good** removes an item from the bin. Tick several and use **Delete ticked for good**, or
+  **Empty the Recycle Bin** for everything (with a kind chosen under **Show**, only that kind). It asks first, and
+  it can't be undone.
+- **Nothing leaves the bin by itself.** Items stay until you delete them for good.
+- Nobody else sees this page, whatever their permissions.
 
 ## Backups
 
@@ -5664,10 +5684,11 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 - **Usual lengths** (Attendance → Rules & settings → Lunch and Breaks): usually 30 minutes for lunch and 15
   for a break. The clock turns red past them; 0 shows no limit. Managers see who's on a break (amber) in **On
   the Clock Now**, and who's out at lunch under it.
-- Owners and admins see who's on the clock now and weekly timesheets with overtime, can fix, add or delete
+- Owners and admins see who's on the clock now and weekly timesheets with overtime, can fix or add
   punches, and approve time. Under **Timesheets**, **Entries** lists someone's punches for the week: **Edit**
-  changes the times (with a reason) and **Delete** removes one made by mistake (its hours come off the
-  timesheet). To add a missed punch or delete a whole day, such as a no-show, use the Attendance calendar.
+  changes the times (with a reason). **Delete** (the owner only) removes one made by mistake: its hours come off the
+  timesheet and it goes to the [Recycle Bin](#recycle-bin). To add a missed punch, or (the owner) to delete a whole
+  day such as a no-show, use the Attendance calendar.
 - **Who manages time:** everything beyond your own punches (everyone's timesheets and attendance, fixing,
   adding and deleting punches, approving time, location trails, job sites and the time clock alerts) takes
   **admin** in **Time clock**. Owners and admins have it; to give it to someone else, such as a crew lead, set
@@ -5695,15 +5716,18 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 - **Calendar** (opens first): each day coloured: green worked as scheduled, yellow late or left
   early, red no-show, blue called in sick, grey excused/time off; ⏰ means clocked in earlier than
   allowed; ✎ means changed by an owner/admin. Pick the person in the Filters box.
-- **Click a day** to see its punches. Owners and admins can **Fix times**, **Remove** a punch, or
+- **Click a day** to see its punches. Owners and admins can **Fix times** or
   **+ Add a missed punch**; the day's colour and points update and the timesheet changes too.
   Owners and admins can **Change status or points** (for example mark called in sick) with a note.
-- **Delete day** (owners and admins): takes a day off someone's attendance, such as a no-show for a shift
+  Only the owner can **Delete** a punch (a duplicate, or one made by mistake); it goes to the
+  [Recycle Bin](#recycle-bin).
+- **Delete day** (the owner only): takes a day off someone's attendance, such as a no-show for a shift
   that was cancelled, or a day entered by mistake. It shows no status and carries no points, and its
-  punches are deleted too (their hours come off the timesheet). Add a reason if you like. The shift
-  stays on the schedule. A deleted scheduled day shows as **Deleted** on the calendar (only owners and
-  admins see it; **Show days → Deleted days** picks them out). Click it to see who deleted it and why, and
-  **Restore this day** to bring it back as the schedule shows it; deleted punches don't come back.
+  punches go with it (their hours come off the timesheet). Add a reason if you like. The shift
+  stays on the schedule. The day goes to the [Recycle Bin](#recycle-bin) as one item: **Put back** there
+  returns it as it was, punches included. A deleted scheduled day also shows as **Deleted** on the calendar
+  (only owners and admins see it; **Show days → Deleted days** picks them out). Click it to see who deleted it
+  and why; **Restore this day** there brings the day back as the schedule shows it, without its punches.
 - **Report:** everyone's totals for a date range (on time, late, left early, no-shows, sick,
   excused, early clock-ins, on-time rate, points), with filters.
 - **Rules & settings** (owners/admins change them): late buffer, leaving-early buffer, no-show
@@ -5868,7 +5892,8 @@ template, and one-click hire.
   period its date falls in. Bonuses, commissions and other pay are added to the estimated gross;
   reimbursements are listed but not counted as wages. The CSV has Bonus, Commission, Other Pay and
   Reimbursements columns. Extra pay dated in an approved pay period isn't included until that period
-  is reopened and approved again. **Remove** deletes an entry made by mistake.
+  is reopened and approved again. **Delete** (the owner only) takes off an entry made by mistake; it goes to the
+  [Recycle Bin](#recycle-bin).
 - **Approved pay periods are locked:** their figures are saved when approved, so a later raise or
   correction doesn't change them (you'll see a 🔒 note). To recalculate one, an admin clicks
   **Reopen for approval**, then it's approved again.
@@ -5876,8 +5901,9 @@ template, and one-click hire.
   testing, has a **Delete…** button on its row in **Pay Periods** and at the top of its own page. The box lists
   what is dated in that period, person by person: clock punches (how many, on how many days, and the hours) and
   extra pay. Then choose **Delete the pay period and these hours**, or **Delete the pay period only**.
-  - Either way the pay period comes off every list, count and report for good, and Crewdesk doesn't record that
-    period again. **It can't be brought back.**
+  - Either way the pay period comes off every list, count and report, and Crewdesk doesn't record that
+    period again. It goes to the [Recycle Bin](#recycle-bin) as one item; **Put back** there returns the pay
+    period, waiting for approval again, with whatever was deleted with it.
   - With its hours, those clock punches and extra pay entries are deleted too, for everyone listed: they come off
     timesheets, attendance and payroll. A scheduled day whose punches go is marked deleted in attendance, so it
     doesn't read as a no-show. Approved time off and paid holidays aren't touched.

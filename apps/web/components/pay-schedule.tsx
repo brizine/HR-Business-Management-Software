@@ -193,7 +193,8 @@ type PeriodContents = { hours: { name: string; punches: number; hours: number; d
 
 /**
  * The owner deletes a pay period entered by mistake (left over from testing, say). The box first lists what is dated
- * in it, person by person, and the owner chooses: the period and those hours, or the period only. It can't be undone.
+ * in it, person by person, and the owner chooses: the period and those hours, or the period only. It goes to the
+ * Recycle Bin as one item.
  */
 export function DeletePayPeriod({ period, onClose, onDone }: { period: { id: string; periodStart: string; periodEnd: string }; onClose: () => void; onDone: () => void }) {
   const inside = useApi<PeriodContents>(`/pay-periods/${period.id}/contents`);
@@ -206,7 +207,7 @@ export function DeletePayPeriod({ period, onClose, onDone }: { period: { id: str
     <div className="cal-modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) onClose(); }}>
       <div className="cal-modal card stack" role="dialog" aria-modal="true" aria-label="Delete pay period" style={{ width: "min(640px, 100%)" }} data-delete-period>
         <h2 style={{ margin: 0 }}>Delete pay period {fmtDate(period.periodStart)} – {fmtDate(period.periodEnd)}?</h2>
-        <p style={{ margin: 0 }}>For a pay period entered by mistake or left over from testing. It comes off every list, count and report, and <strong>can&apos;t be brought back</strong>.</p>
+        <p style={{ margin: 0 }}>For a pay period entered by mistake or left over from testing. It comes off every list, count and report. It goes to the <strong>Recycle Bin</strong> (Settings), where you can put it back.</p>
         {!d ? (inside.error ? null : <p className="muted" style={{ margin: 0 }}>Checking what&apos;s in it…</p>) : has ? (
           <>
             <p style={{ margin: 0 }}><strong>Dated in this pay period:</strong></p>
@@ -214,7 +215,7 @@ export function DeletePayPeriod({ period, onClose, onDone }: { period: { id: str
               {d.hours.map((h) => <tr key={`h-${h.name}`}><td>{h.name}</td><td>{n(h.punches, "clock punch", "clock punches")} on {n(h.days, "day", "days")}</td><td style={{ textAlign: "right" }}>{h.hours.toFixed(2)} hours</td></tr>)}
               {d.extraPay.map((x) => <tr key={`x-${x.name}`}><td>{x.name}</td><td>{n(x.entries, "extra pay entry", "extra pay entries")}</td><td style={{ textAlign: "right" }}>{money(x.cents)}</td></tr>)}
             </tbody></table>
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>Deleting these takes them off timesheets, attendance and payroll for good. Approved time off and paid holidays aren&apos;t touched.</p>
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>Deleting these takes them off timesheets, attendance and payroll; putting the pay period back from the Recycle Bin returns them. Approved time off and paid holidays aren&apos;t touched.</p>
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
               <button type="button" className="btn danger" disabled={act.busy} onClick={() => go(true)}>Delete the pay period and these hours</button>
               <button type="button" className="btn" disabled={act.busy} onClick={() => go(false)} title="The pay period goes; the hours stay on timesheets and attendance">Delete the pay period only</button>

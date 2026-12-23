@@ -4,7 +4,8 @@ import { z } from "zod";
 import { extraPaySchema } from "@crewdesk/shared";
 import { db } from "../db";
 import { employees, extraPay, payPeriods } from "../db/schema";
-import { authenticate, requireRole } from "../lib/auth";
+import { authenticate, requireOwner, requireRole } from "../lib/auth";
+import { binDay, binDelete } from "../lib/recycleBin";
 import { notFound, parse } from "../lib/errors";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -42,10 +43,17 @@ const routes: FastifyPluginAsync = async (app) => {
     return { added: rows.length, items: rows, warning: await approvedPeriodFor(req.user.companyId, body.date) };
   });
 
-  app.delete<{ Params: { id: string } }>("/:id", { preHandler: requireRole("admin", "payroll") }, async (req) => {
-    const [row] = await db.delete(extraPay).where(and(eq(extraPay.id, req.params.id), eq(extraPay.companyId, req.user.companyId))).returning();
+  /** The owner deletes an entry made by mistake. It goes to the recycle bin. */
+  app.delete<{ Params: { id: string } }>("/:id", { preHandler: requireOwner }, async (req) => {
+    const { companyId, sub } = req.user;
+    const [row] = await db.select({ x: extraPay, first: employees.firstName, last: employees.lastName }).from(extraPay)
+      .innerJoin(employees, eq(employees.id, extraPay.employeeId)).where(and(eq(extraPay.id, req.params.id), eq(extraPay.companyId, companyId)));
     if (!row) notFound("Extra pay");
-    return { ok: true, warning: await approvedPeriodFor(req.user.companyId, row.date) };
+    await db.transaction((tx) => binDelete(tx, {
+      companyId, kind: "extra_pay", byId: sub, label: `Extra pay: ${row.first} ${row.last}`,
+      detail: `${row.x.kind} of $${(row.x.amountCents / 100).toFixed(2)} on ${binDay(row.x.date)}${row.x.note ? ` · ${row.x.note}` : ""}`,
+    }, "extra_pay", [row.x.id]));
+    return { ok: true, warning: await approvedPeriodFor(companyId, row.x.date) };
   });
 
   /** Approved pay periods keep their saved figures; say so when extra pay is dated inside one. */

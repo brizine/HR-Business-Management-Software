@@ -99,9 +99,10 @@ describe("extra pay", () => {
     expect((await crewLine()).otherPayCents).toBe(0);
     await call("POST", `/pay-periods/${period.id}/reopen`, "owner", {});
     expect((await crewLine()).otherPayCents).toBe(1_000);
-    // Removing it (admins).
+    // Deleting it (the owner only; it goes to the recycle bin).
     expect((await call("DELETE", `/extra-pay/${late.body.items[0].id}`, "boss")).status).toBe(403);
-    expect((await call("DELETE", `/extra-pay/${late.body.items[0].id}`, "admin")).status).toBe(200);
+    expect((await call("DELETE", `/extra-pay/${late.body.items[0].id}`, "admin")).status).toBe(403);
+    expect((await call("DELETE", `/extra-pay/${late.body.items[0].id}`, "owner")).status).toBe(200);
     expect((await crewLine()).otherPayCents).toBe(0);
   });
 });

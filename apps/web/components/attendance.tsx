@@ -101,6 +101,7 @@ function DayEditor({ employeeId, date, day, onSaved, onClose }: { employeeId: st
  */
 function PunchFixer({ employeeId, date, day, onSaved }: { employeeId: string; date: string; day: AttendanceDay | undefined; onSaved: () => void }) {
   const { busy, error, run } = useAction();
+  const isOwner = useAuth().me?.user.role === "owner";
   const [editing, setEditing] = useState<string | null>(null); // a punch id, or "new"
   const [inAt, setInAt] = useState("");
   const [outAt, setOutAt] = useState("");
@@ -127,7 +128,7 @@ function PunchFixer({ employeeId, date, day, onSaved }: { employeeId: string; da
         <div key={p.id} className="row" style={{ gap: 8, fontSize: 13 }}>
           <span>In {time(Date.parse(p.clockIn))} · Out {p.clockOut ? time(Date.parse(p.clockOut)) : "— (still clocked in or forgot)"}</span>
           <button type="button" className="btn primary sm" onClick={() => open(p)}>Fix times</button>
-          <button type="button" className="btn sm danger" disabled={busy} onClick={() => confirm("Remove this punch? Use this for a duplicate or a mistake.") && run(async () => { await api(`/time/entries/${p.id}`, { method: "DELETE" }); onSaved(); })}>Remove</button>
+          {isOwner && <button type="button" className="btn sm danger" disabled={busy} onClick={() => confirm("Delete this punch? Use this for a duplicate or a mistake. It goes to the Recycle Bin, where you can put it back.") && run(async () => { await api(`/time/entries/${p.id}`, { method: "DELETE" }); onSaved(); })}>Delete</button>}
         </div>
       ))}
       {editing && (
@@ -146,8 +147,8 @@ function PunchFixer({ employeeId, date, day, onSaved }: { employeeId: string; da
 }
 
 /**
- * Owner/admin: delete a day from attendance (a no-show that shouldn't count, a day entered by mistake). Its punches are
- * deleted too; a scheduled day can be restored later (its punches can't).
+ * The owner: delete a day from attendance (a no-show that shouldn't count, a day entered by mistake). Its punches are
+ * deleted too. The owner only; it all goes to the Recycle Bin and can be put back from there.
  */
 function DeleteDay({ employeeId, date, day, onDone, onClose }: { employeeId: string; date: string; day: AttendanceDay; onDone: () => void; onClose: () => void }) {
   const [note, setNote] = useState("");
@@ -162,8 +163,9 @@ function DeleteDay({ employeeId, date, day, onDone, onClose }: { employeeId: str
       <strong>Delete {what} ({longDay(date)})?</strong>
       <span style={{ fontSize: 13 }}>
         It comes off their attendance: no status and no points.
-        {n ? ` Its ${n} punch${n === 1 ? "" : "es"} ${n === 1 ? "is" : "are"} deleted for good, so the hours come off the timesheet.` : ""}
-        {day.shifts.length ? ` You can restore the day later${n ? " (not the punches)" : ""}. The shift stays on the schedule.` : ""}
+        {n ? ` Its ${n} punch${n === 1 ? "" : "es"} ${n === 1 ? "goes" : "go"} with it, so the hours come off the timesheet.` : ""}
+        {" "}It goes to the Recycle Bin (Settings), where you can put it back as it was{n ? ", punches included" : ""}.
+        {day.shifts.length ? " The shift stays on the schedule." : ""}
       </span>
       {day.shifts.length > 0 && <label>Reason (optional)<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="e.g. Shift was cancelled; scheduled by mistake" /></label>}
       <ErrorBox error={error} />
@@ -174,8 +176,9 @@ function DeleteDay({ employeeId, date, day, onDone, onClose }: { employeeId: str
 
 /** A month of one person's attendance: each day coloured; owners/admins click a day to change it. */
 export function AttendanceCalendar({ employeeId, compact = false, highlight = "" }: { employeeId: string; compact?: boolean; highlight?: string }) {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const canFixPunches = can("admin", "time");
+  const isOwner = me?.user.role === "owner";
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [picked, setPicked] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -254,7 +257,7 @@ export function AttendanceCalendar({ employeeId, compact = false, highlight = ""
                 {data.data?.canEdit && (
                   <div className="row" style={{ gap: 6 }}>
                     <button className="btn primary sm" onClick={() => setEditing(true)}>Change status or points</button>
-                    {pickedDay && <button className="btn danger sm" onClick={() => setDeleting(true)}>Delete day</button>}
+                    {pickedDay && isOwner && <button className="btn danger sm" onClick={() => setDeleting(true)}>Delete day</button>}
                   </div>
                 )}
               </div>

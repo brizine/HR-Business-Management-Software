@@ -5,7 +5,8 @@ import { z } from "zod";
 import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { companies, employees, jobSites, locationPings, ptoLedger, ptoPolicies, shifts, timeBreaks, timeEntries } from "../db/schema";
-import { authenticate, requireRole, roleIn } from "../lib/auth";
+import { authenticate, requireOwner, requireRole, roleIn } from "../lib/auth";
+import { binDelete, binWhen } from "../lib/recycleBin";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { activeSites, checkPunch, locationPolicies, type PunchCheck } from "../lib/geofence";
 import { approversFor, except, notify } from "../lib/notify";
@@ -391,10 +392,17 @@ const routes: FastifyPluginAsync = async (app) => {
     return row;
   });
 
-  /** Owners and admins delete a punch made by mistake (e.g. a duplicate). */
-  app.delete<{ Params: { id: string } }>("/entries/:id", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const [row] = await db.delete(timeEntries).where(and(eq(timeEntries.id, req.params.id), eq(timeEntries.companyId, req.user.companyId))).returning();
+  /** The owner deletes a punch made by mistake (e.g. a duplicate). It goes to the recycle bin. */
+  app.delete<{ Params: { id: string } }>("/entries/:id", { preHandler: requireOwner }, async (req) => {
+    const { companyId, sub } = req.user;
+    const [row] = await db.select({ e: timeEntries, first: employees.firstName, last: employees.lastName, tz: companies.timezone }).from(timeEntries)
+      .innerJoin(employees, eq(employees.id, timeEntries.employeeId)).innerJoin(companies, eq(companies.id, timeEntries.companyId))
+      .where(and(eq(timeEntries.id, req.params.id), eq(timeEntries.companyId, companyId)));
     if (!row) notFound("Time entry");
+    await db.transaction((tx) => binDelete(tx, {
+      companyId, kind: "punch", byId: sub, label: `Clock punch: ${row.first} ${row.last}`,
+      detail: `${binWhen(row.e.clockIn, row.tz)} to ${row.e.clockOut ? binWhen(row.e.clockOut, row.tz) : "still clocked in"}`,
+    }, "time_entries", [row.e.id]));
     return { ok: true };
   });
 
