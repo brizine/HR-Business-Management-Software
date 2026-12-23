@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { formatMoney, invoiceBalance } from "@crewdesk/shared";
-import { creditApplications, customerCredits, invoicePayments, invoices } from "../db/schema";
+import { companies, creditApplications, customerCredits, invoicePayments, invoices } from "../db/schema";
 import type { Tx } from "./crm";
 import { HttpError } from "./errors";
 import { refreshInvoice } from "./invoices";
@@ -24,7 +24,11 @@ const lockCustomer = (tx: Tx, customerId: string) => tx.execute(sql`select pg_ad
 export async function nextCreditNumber(tx: Tx, companyId: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`credit-numbers:${companyId}`}))`);
   const [{ n }] = await tx.select({ n: sql<number | null>`max(${customerCredits.number})` }).from(customerCredits).where(eq(customerCredits.companyId, companyId));
-  return (n ?? 0) + 1;
+  // Never a number used before, even one whose credit was since deleted: the books may still hold "CR-n".
+  const [co] = await tx.select({ floor: companies.creditNumberFloor }).from(companies).where(eq(companies.id, companyId));
+  const next = Math.max(n ?? 0, co?.floor ?? 0) + 1;
+  await tx.update(companies).set({ creditNumberFloor: next }).where(eq(companies.id, companyId));
+  return next;
 }
 
 export const creditLeft = (c: Pick<Credit, "amountCents" | "appliedCents" | "status">) => (c.status === "void" ? 0 : c.amountCents - c.appliedCents);

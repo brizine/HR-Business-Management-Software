@@ -4,7 +4,8 @@ import { z } from "zod";
 import { billToEmail, customerName, formatAddress, formatMoney, prepaymentSchema, prepayTotals, splitIncome } from "@crewdesk/shared";
 import { db } from "../db";
 import { accountingPostings, companies, customers, employees, invoicePayments, invoices, prepayments, properties, propertyAssignments, serviceTypes } from "../db/schema";
-import { authenticate, requireRole } from "../lib/auth";
+import { authenticate, requireRole, requireOwner } from "../lib/auth";
+import { deletePrepaymentToBin, voidPrepaymentIn } from "../lib/moneyDeletion";
 import { HttpError, parse } from "../lib/errors";
 import { customerInCompany } from "../lib/crm";
 import { companyToday } from "../lib/payRates";
@@ -142,19 +143,19 @@ const routes: FastifyPluginAsync = async (app) => {
     return refundPrepaymentRest(req.user.companyId, req.params.id, { reference: reference || null, refundedOn: refundedOn || null, by: req.user.sub });
   });
 
-  /** Voids a pay link nobody used, or a cash/check prepayment entered by mistake (nothing used from it). */
+  /**
+   * Voids a pay link nobody used, or a cash/check prepayment entered by mistake (nothing used from it). In the books,
+   * one received this month comes out; one received in an earlier month stays on its day and is reversed today.
+   */
   app.post<{ Params: { id: string } }>("/:id/void", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const { reason } = parse(z.object({ reason: z.string().trim().min(1, "Give a reason").max(300) }), req.body);
-    const [p] = await db.select().from(prepayments).where(and(eq(prepayments.id, req.params.id), eq(prepayments.companyId, req.user.companyId)));
-    if (!p) throw new HttpError(404, "Prepayment not found");
-    if (p.status === "void") throw new HttpError(400, "It's already void");
-    if (p.status === "pending") throw new HttpError(400, "A bank payment for it is on its way; wait for it to clear, then refund it");
-    if (p.appliedCents > 0 || p.appliedDiscountCents > 0) throw new HttpError(400, "It has paid invoices. Void those payments first, or refund what's left");
-    if ((p.method === "card" || p.method === "ach") && p.status !== "requested") throw new HttpError(400, "It was paid online; refund it instead");
-    const [u] = await db.update(prepayments).set({ status: "void", voidedAt: new Date(), voidReason: reason, payTokenExpiresAt: new Date() }).where(eq(prepayments.id, p.id)).returning();
-    queueBillingSync(() => syncPrepayment(req.user.companyId, p.id, req.user.sub));
+    const u = await db.transaction((tx) => voidPrepaymentIn(tx, req.user.companyId, req.params.id, reason));
+    queueBillingSync(() => syncPrepayment(req.user.companyId, u.id, req.user.sub));
     return u;
   });
+
+  /** The owner deletes a prepayment typed in by mistake: voided by the same rule, then to the recycle bin. */
+  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireOwner }, async (req) => deletePrepaymentToBin(req.user.companyId, req.params.id, req.user.sub));
 
   app.post<{ Params: { id: string } }>("/:id/sync", async (req) => {
     const [p] = await db.select({ id: prepayments.id }).from(prepayments).where(and(eq(prepayments.id, req.params.id), eq(prepayments.companyId, req.user.companyId)));

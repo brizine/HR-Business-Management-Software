@@ -33,6 +33,12 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 export const companies = pgTable("companies", {
   id: id(),
   name: text("name").notNull(),
+  /**
+   * The highest credit (CR-) and prepayment (PP-) number ever given out. A number is never used twice, even after
+   * its record is deleted: the books may still hold entries under it.
+   */
+  creditNumberFloor: integer("credit_number_floor").notNull().default(0),
+  prepaymentNumberFloor: integer("prepayment_number_floor").notNull().default(0),
   /** Stripe connection (Settings → Integrations): publishable key, test or live, the webhook Crewdesk made. */
   stripe: jsonb("stripe").$type<{ publishableKey: string; mode: "test" | "live"; webhookEndpointId?: string | null; accountName?: string | null; connectedAt?: string; webhookEvents?: number }>(),
   /** Stripe secret key and webhook signing secret, encrypted. */
@@ -2674,6 +2680,8 @@ export const prepayments = pgTable(
     bigcapitalAsIncome: boolean("bigcapital_as_income").notNull().default(false),
     /** Its Bigcapital journals hold it in 2400 Customer Prepayments until it pays invoices (anything else is redone). */
     bigcapitalIn2400: boolean("bigcapital_in_2400").notNull().default(false),
+    /** Voided in a later month than it was received: its journal stays on its day, and this one takes the money back out of 2400 on the day it was voided. */
+    bigcapitalVoidJournalId: text("bigcapital_void_journal_id"),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
@@ -2758,6 +2766,8 @@ export const customerCredits = pgTable(
     /** A prepayment's discount on one invoice (only ever used with that prepayment). */
     prepaymentId: uuid("prepayment_id").references(() => prepayments.id, { onDelete: "cascade" }),
     bigcapitalCreditNoteId: text("bigcapital_credit_note_id"),
+    /** Voided in a later month than its date: it stays in its month in the books and is reversed on the day it was voided, with an invoice the credit note is applied to. */
+    bigcapitalVoid: jsonb("bigcapital_void").$type<{ invoiceId?: string; applicationId?: string }>(),
     createdById: uuid("created_by_id").references(() => employees.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },

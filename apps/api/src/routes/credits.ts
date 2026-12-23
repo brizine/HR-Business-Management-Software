@@ -3,7 +3,8 @@ import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { applyCreditSchema, creditSchema, formatAddress, voidCreditSchema } from "@crewdesk/shared";
 import { db } from "../db";
 import { accountingPostings, creditApplications, customerCredits, employees, invoices, properties, propertyAssignments } from "../db/schema";
-import { authenticate, requireRole } from "../lib/auth";
+import { authenticate, requireRole, requireOwner } from "../lib/auth";
+import { deleteCreditToBin } from "../lib/moneyDeletion";
 import { HttpError, parse } from "../lib/errors";
 import { customerInCompany } from "../lib/crm";
 import { companyToday } from "../lib/payRates";
@@ -88,6 +89,9 @@ const routes: FastifyPluginAsync = async (app) => {
     queueBillingSync(() => syncCredit(companyId, c.id, sub));
     return c;
   });
+
+  /** The owner deletes a credit typed in by mistake: voided by the same rule as Void, then to the recycle bin. */
+  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireOwner }, async (req) => deleteCreditToBin(req.user.companyId, req.params.id, req.user.sub));
 
   /** "Send to Bigcapital now" for one credit. */
   app.post<{ Params: { id: string } }>("/:id/sync", async (req) => {

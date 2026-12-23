@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { coveredShare, formatMoney, prepaySplit } from "@crewdesk/shared";
-import { creditApplications, customerCredits, invoiceLines, invoicePayments, invoices, prepaymentRefunds, prepayments } from "../db/schema";
+import { companies, creditApplications, customerCredits, invoiceLines, invoicePayments, invoices, prepaymentRefunds, prepayments } from "../db/schema";
 import type { Tx } from "./crm";
 import { HttpError } from "./errors";
 import { refreshInvoice } from "./invoices";
@@ -23,7 +23,11 @@ type Prepayment = typeof prepayments.$inferSelect;
 export async function nextPrepaymentNumber(tx: Tx, companyId: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`prepayment-numbers:${companyId}`}))`);
   const [{ n }] = await tx.select({ n: sql<number | null>`max(${prepayments.number})` }).from(prepayments).where(eq(prepayments.companyId, companyId));
-  return (n ?? 0) + 1;
+  // Never a number used before, even one whose prepayment was since deleted: the books may still hold "PP-n".
+  const [co] = await tx.select({ floor: companies.prepaymentNumberFloor }).from(companies).where(eq(companies.id, companyId));
+  const next = Math.max(n ?? 0, co?.floor ?? 0) + 1;
+  await tx.update(companies).set({ prepaymentNumberFloor: next }).where(eq(companies.id, companyId));
+  return next;
 }
 
 /** Cash still to use (only once it's paid). */

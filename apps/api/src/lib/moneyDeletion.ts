@@ -18,9 +18,9 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { customerName, formatMoney } from "@crewdesk/shared";
 import { db } from "../db";
-import { accountingPostings, customers, invoicePayments, invoices, paymentRefunds } from "../db/schema";
-import { REVERSED_REASON, syncCredit, syncInvoice, syncPayment } from "./billingSync";
-import { removeInvoiceCredits } from "./credits";
+import { accountingPostings, customerCredits, customers, invoicePayments, invoices, paymentRefunds, prepayments } from "../db/schema";
+import { REVERSED_REASON, syncCredit, syncInvoice, syncPayment, syncPrepayment } from "./billingSync";
+import { removeInvoiceCredits, voidCredit } from "./credits";
 import { HttpError, notFound } from "./errors";
 import { refreshInvoice } from "./invoices";
 import { companyToday } from "./payRates";
@@ -42,7 +42,9 @@ export async function voidPaymentIn(tx: Tx, companyId: string, invoiceId: string
   if (p.method === "card" || p.method === "ach") throw new HttpError(400, "Card and bank payments are refunded, not voided");
   if (p.refundedCents > 0) throw new HttpError(400, "Part of this payment was refunded, so it can't be voided. Refund the rest instead");
   const today = await companyToday(companyId);
-  const reversed = p.method !== "prepaid" && p.status === "completed" && !!p.bigcapitalPaymentId && p.receivedOn.slice(0, 7) < today.slice(0, 7);
+  // In the books (one paid from a prepayment has both its payment and its journal out of 2400 there) from an earlier month.
+  const inBooks = p.method === "prepaid" ? !!(p.bigcapitalPaymentId && p.bigcapitalJournalId) : !!p.bigcapitalPaymentId;
+  const reversed = p.status === "completed" && inBooks && p.receivedOn.slice(0, 7) < today.slice(0, 7);
   await tx.update(invoicePayments).set({ status: "void", voidedAt: new Date() }).where(eq(invoicePayments.id, p.id));
   if (reversed) {
     await tx.insert(paymentRefunds).values({
@@ -57,7 +59,7 @@ export async function voidPaymentIn(tx: Tx, companyId: string, invoiceId: string
 }
 
 /** The books said no (or couldn't be reached): what they said, for the owner. Nothing is deleted. */
-async function booksMustHaveTaken(companyId: string, kind: "invoice" | "payment", sourceIds: string[], what: string) {
+async function booksMustHaveTaken(companyId: string, kind: "invoice" | "payment" | "credit" | "prepayment", sourceIds: string[], what: string) {
   if (!sourceIds.length) return;
   const failed = await db.select({ error: accountingPostings.error }).from(accountingPostings)
     .where(and(eq(accountingPostings.companyId, companyId), eq(accountingPostings.kind, kind), inArray(accountingPostings.sourceId, sourceIds), eq(accountingPostings.status, "failed")));
@@ -128,9 +130,6 @@ export async function deletePaymentToBin(companyId: string, invoiceId: string, p
   if (left > 0) {
     const inBooks = !!(p.bigcapitalPaymentId || p.bigcapitalJournalId);
     if (p.refundedCents > 0) throw new HttpError(400, "Part of this payment was paid back. Refund the rest; then its record can be deleted");
-    if (p.method === "prepaid" && earlier && inBooks) {
-      throw new HttpError(400, "This was paid from a prepayment in an earlier month. Reversing that in the current month isn't built yet, so it wasn't deleted and nothing was changed.");
-    }
     const done = await db.transaction((tx) => voidPaymentIn(tx, companyId, invoiceId, p.id, byId));
     credits = done.credits;
     books = done.reversed ? `reversed in the books on ${binDay(today)}` : inBooks ? "out of the books" : "not in the books";
@@ -155,3 +154,79 @@ export async function deletePaymentToBin(companyId: string, invoiceId: string, p
   });
   return { ok: true, books };
 }
+
+/**
+ * Voids a prepayment: a pay link nobody used, or a cash or check prepayment entered by mistake (nothing used from
+ * it). The Void button and the owner's Delete both come through here. For the books, see syncPrepayment: voided in
+ * the month it was received, its journal comes out; in a later month, it stays on its day and is reversed that day.
+ */
+export async function voidPrepaymentIn(tx: Tx, companyId: string, prepaymentId: string, reason: string) {
+  const [p] = await tx.select().from(prepayments).where(and(eq(prepayments.id, prepaymentId), eq(prepayments.companyId, companyId))).for("update");
+  if (!p) throw new HttpError(404, "Prepayment not found");
+  if (p.status === "void") throw new HttpError(400, "It's already void");
+  if (p.status === "pending") throw new HttpError(400, "A bank payment for it is on its way; wait for it to clear, then refund it");
+  if (p.appliedCents > 0 || p.appliedDiscountCents > 0) throw new HttpError(400, "It has paid invoices. Void those payments first, or refund what's left");
+  if ((p.method === "card" || p.method === "ach") && p.status !== "requested") throw new HttpError(400, "It was paid online; refund it instead");
+  const [u] = await tx.update(prepayments).set({ status: "void", voidedAt: new Date(), voidReason: reason, payTokenExpiresAt: new Date() }).where(eq(prepayments.id, p.id)).returning();
+  return u;
+}
+
+/** A prepayment typed in by mistake, deleted by the owner. */
+export async function deletePrepaymentToBin(companyId: string, prepaymentId: string, byId: string) {
+  const [p] = await db.select().from(prepayments).where(and(eq(prepayments.id, prepaymentId), eq(prepayments.companyId, companyId)));
+  if (!p) notFound("Prepayment");
+  // Payments it made on invoices (voided or not) still point at it: those records go first.
+  const used = await db.select({ id: invoicePayments.id }).from(invoicePayments).where(eq(invoicePayments.prepaymentId, p.id));
+  if (used.length) throw new HttpError(400, `It paid ${used.length === 1 ? "an invoice" : `${used.length} invoices`}. Delete ${used.length === 1 ? "that payment" : "those payments"} on the invoice${used.length === 1 ? "" : "s"} first; then this can be deleted`);
+  if ((p.method === "card" || p.method === "ach" || p.stripePaymentId) && p.status !== "requested") throw new HttpError(400, "Card and bank prepayments moved real money: they are refunded, not deleted");
+  if (p.status === "pending") throw new HttpError(400, "A bank payment for it is still clearing");
+  const wasVoid = p.status === "void";
+  // Paid back in full by the office: real money came in and went back out. Its record can go; the books keep both entries.
+  const paidBack = !wasVoid && p.refundedCents > 0 && p.refundedCents >= p.amountCents;
+  if (!wasVoid && !paidBack && p.refundedCents > 0) throw new HttpError(400, "Part of this prepayment was refunded. Refund the rest; then its record can be deleted");
+  const wasInBooks = !!p.bigcapitalReceiptId;
+  let books = "the books keep it and its refund";
+  if (!paidBack) {
+    if (!wasVoid) await db.transaction((tx) => voidPrepaymentIn(tx, companyId, p.id, "Entered by mistake (deleted)"));
+    await syncPrepayment(companyId, p.id, byId);
+    await booksMustHaveTaken(companyId, "prepayment", [p.id], "the prepayment");
+    const [after] = await db.select().from(prepayments).where(eq(prepayments.id, p.id));
+    books = after.bigcapitalVoidJournalId ? (wasVoid ? "reversed in the books" : `reversed in the books on ${binDay(await companyToday(companyId))}`)
+      : wasInBooks ? "out of the books" : wasVoid ? "nothing more for the books" : "not in the books";
+  }
+  const how = p.method === "check" ? "check" : p.method ?? "pay link, never paid";
+  await db.transaction(async (tx) => {
+    const entry = new BinEntry(tx, {
+      companyId, byId, kind: "prepayment", label: `Prepayment PP-${p.number}: ${await nameOf(p.customerId)}`,
+      detail: `${formatMoney(p.amountCents)} ${how}${p.receivedOn ? ` · received ${binDay(p.receivedOn)}` : ""} · ${paidBack ? `already refunded in full, ${books}` : `${wasVoid ? "already void" : "voided"}, ${books}`}`,
+    });
+    await entry.take("prepayments", [p.id]);
+    await entry.save();
+  });
+  return { ok: true, books };
+}
+
+/** A credit typed in by mistake, deleted by the owner. It comes off any invoices it was used on (they owe it again). */
+export async function deleteCreditToBin(companyId: string, creditId: string, byId: string) {
+  const [c] = await db.select().from(customerCredits).where(and(eq(customerCredits.id, creditId), eq(customerCredits.companyId, companyId)));
+  if (!c) notFound("Credit");
+  if (c.prepaymentId) throw new HttpError(400, "This credit is the discount that came with a prepayment. It goes with that prepayment, not on its own");
+  const wasVoid = c.status === "void";
+  const wasInBooks = !!c.bigcapitalCreditNoteId;
+  if (!wasVoid) await db.transaction((tx) => voidCredit(tx, companyId, c.id, "Entered by mistake (deleted)"));
+  await syncCredit(companyId, c.id, byId);
+  await booksMustHaveTaken(companyId, "credit", [c.id], "the credit");
+  const [after] = await db.select().from(customerCredits).where(eq(customerCredits.id, c.id));
+  const books = after.bigcapitalVoid ? (wasVoid ? "reversed in the books" : `reversed in the books on ${binDay(await companyToday(companyId))}`)
+    : wasInBooks ? "out of the books" : wasVoid ? "nothing more for the books" : "not in the books";
+  await db.transaction(async (tx) => {
+    const entry = new BinEntry(tx, {
+      companyId, byId, kind: "credit", label: `Credit CR-${c.number}: ${await nameOf(c.customerId)}`,
+      detail: `${formatMoney(c.amountCents)} · dated ${binDay(c.issuedOn)} · ${wasVoid ? "already void" : "voided"}, ${books}`,
+    });
+    await entry.take("customer_credits", [c.id]);
+    await entry.save();
+  });
+  return { ok: true, books };
+}
+
