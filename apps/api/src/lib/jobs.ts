@@ -11,6 +11,7 @@ import { pruneEmailLog } from "./emailHealth";
 import { runWeather } from "./weather";
 import { drainCustomerMessages, releaseScheduledMessages } from "./customerMessages";
 import { releaseHeldNotices } from "./heldNotices";
+import { runPrevisit } from "./previsit";
 import { resumePriceNotices } from "./packagePrices";
 import { refreshAddresses } from "./addresses";
 import { retryBillingSyncs } from "./billingSync";
@@ -104,6 +105,8 @@ async function runChecks(now: Date) {
   lap("checks: estimate reminders");
   await pollInboundTexts().catch((err) => console.error("checking texts failed", err));
   lap("checks: texts received");
+  await runPrevisit(now).catch((err) => console.error("pre visit notifications failed", err));
+  lap("checks: pre visit notifications");
   // Texts lined up in a send to many that a restart left waiting (not waited for: they go out a few a minute).
   await releaseScheduledTexts(now).catch((err) => console.error("scheduled texts failed", err));
   await resumeTextQueue().catch((err) => console.error("sending queued texts failed", err));
@@ -538,6 +541,8 @@ export function startScheduler(intervalMs = 5 * 60_000) {
   setInterval(run(single("scheduled emails (1 min)", () => releaseScheduledMessages()), "scheduled customer emails"), 60_000).unref();
   // Office notices held for a moment (an accepted estimate waiting for its card, a card just saved) go when due.
   setInterval(run(single("held notices (1 min)", () => releaseHeldNotices()), "held office notices"), 60_000).unref();
+  // Pre visit notifications: the daily send and sweep for tomorrow at their times, and what's queued, outside quiet hours.
+  setInterval(run(single("pre visit notifications (1 min)", () => runPrevisit()), "pre visit notifications"), 60_000).unref();
   setInterval(run(addresses, "address refresh"), 3_600_000).unref();
   const stripe = run(single("Stripe checks (hourly)", () => runStripeChecks()), "Stripe checks");
   setTimeout(stripe, 90_000).unref();

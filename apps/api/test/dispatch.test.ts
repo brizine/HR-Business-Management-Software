@@ -375,9 +375,11 @@ describe("the plan's board: a lane is a crew's day in order", () => {
     const next = (await call("GET", `/dispatch/next-working-day?after=${today}`, "mgr")).body.date;
     expect(next > today).toBe(true);
     expect([0, 6]).not.toContain(new Date(`${next}T12:00:00Z`).getUTCDay());
+    await call("POST", "/previsit/send", "mgr", { date: today });
     const south = (await call("POST", "/dispatch/rain", "mgr", { date: today, crewId: ID.south, to: "waitlist", reason: "rain", notify: true })).body;
-    // Ada's work order was South's only open one today; texting isn't connected, so she isn't texted.
-    expect(south).toMatchObject({ moved: 1, to: null, texted: 0, notTexted: 1 });
+    // Ada's work order was South's only open one today. She'd been told about today (Send now), so she hears it's
+    // off; texting isn't connected, so she isn't texted.
+    expect(south).toMatchObject({ moved: 1, to: null, queued: 1, texted: 0, notTexted: 1 });
     const [row] = await db.select().from(visits).where(eq(visits.id, ID.a));
     expect(row).toMatchObject({ date: null, backReason: "Rain", releaseOn: today });
     const all = (await call("POST", "/dispatch/rain", "mgr", { date: today, crewId: "all", to: "next", reason: "wind", note: "Gusts over 20" })).body;

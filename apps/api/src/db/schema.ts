@@ -117,6 +117,8 @@ export const companies = pgTable("companies", {
   textingOptions: jsonb("texting_options").$type<import("@crewdesk/shared").TextingOptions>(),
   /** Dispatch: how drive times are measured, where routes start and end, and the business address located (lib/dispatch). */
   dispatchSettings: jsonb("dispatch_settings").$type<Partial<import("@crewdesk/shared").DispatchSettings>>(),
+  /** Pre visit notifications: the daily send and sweep times, quiet hours (Settings → Pre visit notifications). */
+  previsit: jsonb("previsit").$type<Partial<import("@crewdesk/shared").PrevisitSettings>>(),
   /** The key for the service that times drives with traffic (HERE or TomTom), encrypted. Which service is in dispatchSettings. */
   trafficKey: text("traffic_key"),
   /**
@@ -3250,6 +3252,8 @@ export const visits = pgTable(
      * it's confirmed (POST /dispatch/confirm), which may send the notice then.
      */
     pendingDispatch: boolean("pending_dispatch").notNull().default(false),
+    /** The day the customer was told about (their pre visit notification went out for it); cleared when it moves. */
+    notifiedFor: date("notified_for"),
     earlyReason: text("early_reason"),
     earlyById: uuid("early_by_id").references((): AnyPgColumn => employees.id, { onDelete: "set null" }),
     earlyAt: timestamp("early_at", { withTimezone: true }),
@@ -4755,6 +4759,50 @@ export const visitDispatchNotes = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("visit_dispatch_notes_visit_idx").on(t.visitId)],
+);
+
+/**
+ * A pre visit notification to a customer: queued when the daily send (or a move, or Send now) decides they should
+ * hear, sent when the clock allows (outside quiet hours), with what happened kept for the board's panel.
+ */
+export const previsitNotices = pgTable(
+  "previsit_notices",
+  {
+    id: id(),
+    companyId: companyId(),
+    visitId: uuid("visit_id").notNull().references(() => visits.id, { onDelete: "cascade" }),
+    /** scheduled, moved, request (moved at the customer's request) or put_off (back to the waiting list). */
+    change: text("change").notNull(),
+    vars: jsonb("vars").$type<Record<string, string>>(),
+    /** The day it tells them about (null for put_off). */
+    forDate: date("for_date"),
+    queuedAt: timestamp("queued_at", { withTimezone: true }).notNull().defaultNow(),
+    queuedBy: uuid("queued_by").references(() => employees.id, { onDelete: "set null" }),
+    /** How it was queued: auto (the daily send), sweep, now (Send now), move (a day change), same_day. */
+    source: text("source").notNull().default("auto"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    sentBy: uuid("sent_by").references(() => employees.id, { onDelete: "set null" }),
+    /** Sent inside quiet hours by an admin's say-so. */
+    override: boolean("override").notNull().default(false),
+    /** text, email, call (the office phones), none (no way to reach them) or skipped. */
+    result: jsonb("result").$type<{ texted: number; emailed: number; call: boolean; notTexted: number; notEmailed: number; pref: string | null }>(),
+    skipped: text("skipped"),
+  },
+  (t) => [index("previsit_notices_visit_idx").on(t.visitId), index("previsit_notices_due_idx").on(t.companyId, t.sentAt)],
+);
+
+/** One day's pre visit notifications: when the daily send and the sweep ran, and whether the office is holding it. */
+export const previsitDays = pgTable(
+  "previsit_days",
+  {
+    companyId: companyId(),
+    date: date("date").notNull(),
+    autoAt: timestamp("auto_at", { withTimezone: true }),
+    sweepAt: timestamp("sweep_at", { withTimezone: true }),
+    heldUntil: timestamp("held_until", { withTimezone: true }),
+    heldBy: uuid("held_by").references(() => employees.id, { onDelete: "set null" }),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.date] })],
 );
 
 /** Shapes drawn on the dispatch map (territories, neighbourhoods), shared by the whole company. */

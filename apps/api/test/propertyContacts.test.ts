@@ -163,9 +163,12 @@ describe("property contacts", () => {
     // The waiting list knows three contacts would be told (the landlord asked for nothing).
     expect(await waiting(ID.wo)).toMatchObject({ badges: [], customer: { notifyBefore: "none" }, property: { notifyContacts: 3 } });
     mail.length = 0; texts.length = 0;
-    const r = await call("POST", "/waitlist/schedule", "office", { visitIds: [ID.wo], date: plus(today, 3), notify: true });
+    // Put on a day: nothing yet (they hear the evening before, or from Send now, as here).
+    expect((await call("POST", "/waitlist/schedule", "office", { visitIds: [ID.wo], date: plus(today, 3), notify: true })).body).toMatchObject({ scheduled: 1, queued: 0 });
+    expect(mail.length + texts.length).toBe(0);
+    const r = await call("POST", "/previsit/send", "office", { date: plus(today, 3) });
     // Tina by email (nothing picked, so email first), Sam by text, and Pat is called.
-    expect(r.body).toMatchObject({ scheduled: 1, emailed: 1, notEmailed: 0, texted: 1, notTexted: 0, toCall: ["Pat Manager (property manager)"] });
+    expect(r.body).toMatchObject({ sent: 1, emailed: 1, notEmailed: 0, texted: 1, notTexted: 0, toCall: ["Pat Manager (property manager)"] });
     expect(mailTo("tina")).toHaveLength(1);
     expect(mailTo("tina")[0]).toMatchObject({ fromName: "Rentals Co", replyTo: "office@contacts.test" });
     // The company's "Reschedule" templates, with the contact's own name where the customer's would be.
@@ -177,12 +180,13 @@ describe("property contacts", () => {
     expect(mailTo("lana")).toHaveLength(0);
     expect(mailTo("ned")).toHaveLength(0);
 
-    // Not asked to notify: nothing goes out.
+    // They've been told about the day, so a move tells them it moved, each their own way.
     mail.length = 0; texts.length = 0;
-    await call("POST", "/dispatch/edit", "office", { visitIds: [ID.wo], to: "board", date: plus(today, 4), routeOrder: "keep", notify: false });
-    expect(mail.length + texts.length).toBe(0);
+    expect((await call("POST", "/dispatch/edit", "office", { visitIds: [ID.wo], to: "board", date: plus(today, 4), routeOrder: "keep" })).body).toMatchObject({ queued: 1, emailed: 1, texted: 1, toCall: ["Pat Manager (property manager)"] });
+    expect(mail.length + texts.length).toBe(2);
 
     // Sam replies STOP: no more texts to Sam, and the office is told one wasn't sent.
+    mail.length = 0; texts.length = 0;
     await receiveText(companyId, { id: `in_${suffix}_1`, from: "+14055550143", body: "STOP", at: new Date() });
     expect((await contact(ID.sam)).textOptOutAt).toBeTruthy();
     const moved = await call("POST", "/dispatch/edit", "office", { visitIds: [ID.wo], to: "board", date: plus(today, 5), routeOrder: "keep", notify: true });
@@ -261,9 +265,10 @@ describe("property contacts", () => {
     const next = (await call("POST", "/visits", "office", { title: "Round 2", customerId: ID.landlord, propertyId: ID.rental, scheduling: "waitlist", lines: [{ serviceTypeId: ID.fert, description: "Fertilizer", quantity: 1, unitPriceCents: 5000 }] })).body.id;
     expect((await call("GET", `/visits/${next}`, "office")).body.property.contacts.map((c: any) => c.name)).toEqual(["Tina Renter", "Sam Spouse", "Neighbor"]);
     expect((await waiting(next)).property.notifyContacts).toBe(2);
-    const r = await call("POST", "/waitlist/schedule", "office", { visitIds: [next], date: plus(today, 7), notify: true });
+    await call("POST", "/waitlist/schedule", "office", { visitIds: [next], date: plus(today, 7), notify: true });
+    const r = await call("POST", "/previsit/send", "office", { date: plus(today, 7) });
     // Tina has only a cell phone now, so hers is a text too; Pat isn't on the call list any more.
-    expect(r.body).toMatchObject({ texted: 2, emailed: 0, toCall: [] });
+    expect(r.body).toMatchObject({ sent: 1, texted: 2, emailed: 0, toCall: [] });
     // The search box still finds a past contact, marked.
     expect((await call("GET", "/search?q=pat%20manager", "office")).body.results.find((h: any) => h.kind === "property").sub).toMatch(/^Property manager: Pat Manager \(moved out\)/);
     expect((await call("POST", `/properties/${ID.rental}/contacts/${ID.pat}/end`, "office", { back: true })).body.endDate).toBeNull();

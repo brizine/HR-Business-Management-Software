@@ -74,6 +74,7 @@ import backupReportRoutes from "./routes/backupReport";
 import weatherRoutes from "./routes/weather";
 import templateRoutes, { emailImageRoutes, trackRoutes } from "./routes/templates";
 import customerNoticeRoutes, { publicServiceRoutes, reviewClickRoutes } from "./routes/customerNotices";
+import previsitRoutes from "./routes/previsit";
 import { campaignTrackRoutes, emailEventRoutes } from "./routes/emailEvents";
 import docRoutes from "./routes/docs";
 import visitFormRoutes from "./routes/visitForms";
@@ -276,6 +277,7 @@ async function apiRoutes(app: FastifyInstance) {
   await app.register(emailEventRoutes, { prefix: "/public/email-events" });
   await app.register(publicServiceRoutes, { prefix: "/public/service" });
   await app.register(customerNoticeRoutes, { prefix: "/customer-notices" });
+  await app.register(previsitRoutes, { prefix: "/previsit" });
   await app.register(emailImageRoutes, { prefix: "/public/email-image" });
   await app.register(publicEstimateRoutes, { prefix: "/public/estimates" });
   await app.register(publicCardLinkRoutes, { prefix: "/public/card-links" });

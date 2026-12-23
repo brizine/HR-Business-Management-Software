@@ -30,6 +30,8 @@ export type WaitRow = {
   customer: { id: string; name: string; notifyBefore: NotifyBefore; tagIds: string[]; balanceCents?: number; source?: string | null; custom?: CustomValues };
   property: { id: string; address: string; street: string; city: string | null; zip: string | null; lat: number | null; lng: number | null; mapCode: string | null; sqFt: number | null; pets: string | null; tagIds: string[]; notifyContacts?: number; preferredPayment?: string; custom?: CustomValues };
   needsCard: boolean; badges: WaitBadge[];
+  /** The day the customer was told about (their pre visit notification went out for it), if any. */
+  notifiedFor?: string | null;
 };
 export type Crew = { id: string; name: string; color: string; dailyHours: number };
 export type WaitData = { today: string; requireCard: boolean; rows: WaitRow[]; crews: Crew[] };
@@ -1030,6 +1032,9 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
   const [notify, setNotify] = useState(rows.some((r) => r.badges.includes("text_ahead") || r.badges.includes("email_ahead") || r.badges.includes("call_ahead")));
   /** Pending dispatch: on the board for the office only; nothing goes to techs or customers until the day is confirmed. */
   const [pending, setPending] = useState(false);
+  const previsit = useApi<{ sendAt: string; sweepAt: string; quiet: { start: string; end: string } }>("/previsit/settings");
+  /** Of the ones already on a day, how many customers were told about it (they hear about the move right away). */
+  const movingTold = rows.filter((r) => r.date && r.notifiedFor === r.date).length;
   const [earlyReason, setEarlyReason] = useState("");
   // Pre Visit Notification when it's put on a day: which prebuilt message goes (their words are Resources → Templates).
   const [message, setMessage] = useState<PrevisitMessage>("scheduled");
@@ -1084,15 +1089,16 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
     e.preventDefault();
     act.run(async () => {
       const body = to === "waitlist"
-        ? { visitIds: scheduled.map((x) => x.id), to, reason, note, notify }
-        : { visitIds: rows.map((x) => x.id), to, date, ...(crewId === KEEP ? {} : { crewId: crewId || null }), ...(windowStart ? { windowStart, windowEnd: windowEnd || null } : {}), routeOrder, makePreferred: makePreferred && !!aCrew && notAssigned.length > 0, notify: notify && !pending, pending, message, earlyReason: early.length ? earlyReason : null, moveLater: moveLater && followed.length > 0 };
-      const r = await api<{ to: "board" | "waitlist"; moved: number; scheduled: number; early: number; later?: number } & Told>("/dispatch/edit", { method: "POST", body });
+        ? { visitIds: scheduled.map((x) => x.id), to, reason, note }
+        : { visitIds: rows.map((x) => x.id), to, date, ...(crewId === KEEP ? {} : { crewId: crewId || null }), ...(windowStart ? { windowStart, windowEnd: windowEnd || null } : {}), routeOrder, makePreferred: makePreferred && !!aCrew && notAssigned.length > 0, pending, message, earlyReason: early.length ? earlyReason : null, moveLater: moveLater && followed.length > 0 };
+      const r = await api<{ to: "board" | "waitlist"; moved: number; scheduled: number; early: number; later?: number; queued?: number } & Told>("/dispatch/edit", { method: "POST", body });
       const where = dayLabel(date, { weekday: "long", month: "short", day: "numeric" });
       const parts = [r.to === "waitlist" ? `${r.moved} back on the waiting list (${BACK_REASON_LABELS[reason].toLowerCase()}).`
         : scheduled.length === rows.length ? `Updated ${r.scheduled} for ${where}${aCrew ? ` (${crewName(aCrew, crews)})` : ""}.`
         : `Scheduled ${r.scheduled} for ${where}${aCrew ? ` (${crewName(aCrew, crews)})` : ""}.`];
       if (r.later) parts.push(`${r.later} later service${r.later === 1 ? "" : "s"} moved by as many days.`);
-      parts.push(...toldParts(r));
+      if (r.queued) parts.push(`${r.queued} customer${r.queued === 1 ? " who'd" : "s who'd"} been told about the day ${r.queued === 1 ? "hears" : "hear"} the change:`, ...(toldParts(r).length ? toldParts(r) : ["held for quiet hours; it goes out when they end."]));
+      else if (r.to === "board") parts.push("Customers who asked hear the evening before.");
       onDone(parts.join(" "));
     });
   };
@@ -1188,13 +1194,15 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
             </label>
           )}
           {to === "board" ? (<>
-            <label className="check" title="Puts them on the day for the office only: techs don't see them on their phones or route sheets, no notice goes to the customer, and no “before a work order” automation runs, until you confirm the day on the dispatch board (Confirm pending), which can send the notices then."><input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} /> Pending dispatch (hold notices and automations until confirmed)</label>
-            {!pending && <label className="check" data-previsit-box="" title={toText || toEmail || toCall || toContacts ? `Each the way they asked: ${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call: you'll get the list`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")}` : !moving.length ? "Nothing to send: their day isn't changing" : "None of them asked to be told"}><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> Reschedule Notification, Email &amp; Text</label>}
-            {!pending && <p className="muted" style={{ margin: "-4px 0 0 24px", fontSize: 12 }} data-wording="">The words are your “{PREVISIT_MESSAGES.find((m) => m.key === message)?.label ?? "Reschedule"}” email and text: <a href="/templates" target="_blank" rel="noopener">change them in Resources → Templates</a>.</p>}
+            <label className="check" title="Puts them on the day for the office only: techs don't see them on their phones or route sheets, no notice goes to the customer, and no “before a work order” automation runs, until you confirm the day on the dispatch board (Confirm pending)."><input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} /> Pending dispatch (hold off techs and automations until confirmed)</label>
+            <p className="muted" style={{ margin: "-2px 0 0", fontSize: 12 }} data-wording="">
+              {moving.length && movingTold ? `${movingTold} of these ${moving.length === 1 ? "was" : "were"} already told about ${moving.length === 1 ? "its" : "their"} day: ${movingTold === 1 ? "that customer hears" : "those customers hear"} it moved right away (outside quiet hours). ` : ""}
+              Everyone else who asked hears the evening before{previsit.data ? ` (${fmtClock(previsit.data.sendAt)}, Settings → Pre visit notifications)` : ""}, or from Send now on the dispatch board.
+            </p>
           </>) : (
-            <label className="check"><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> Tell customers it's put off, the way each asked{toText || toEmail || toCall || toContacts ? ` (${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call: you'll get the list`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")})` : " (none of them asked to be told)"}</label>
+            <p className="muted" style={{ margin: "-2px 0 0", fontSize: 12 }}>{movingTold ? `${movingTold} of these ${movingTold === 1 ? "customer was" : "customers were"} already told about the day: ${movingTold === 1 ? "they hear" : "they hear"} it's put off, the way each asked (outside quiet hours).` : "None of these customers had been told about the day yet, so nothing is sent."}</p>
           )}
-          {to === "board" && !pending && notify && toText + toEmail + toContacts > 0 && <PrevisitPicker message={message} setMessage={setMessage} date={date} windowStart={windowStart} windowEnd={windowEnd} first={moving[0] ?? rows[0]} />}
+          {to === "board" && !pending && movingTold > 0 && <PrevisitPicker message={message} setMessage={setMessage} date={date} windowStart={windowStart} windowEnd={windowEnd} first={moving[0] ?? rows[0]} />}
         </div>
         <ErrorBox error={act.error} />
         <div className="row">
@@ -1231,6 +1239,9 @@ export function BackToWaitlist({ visitId, onDone }: { visitId: string; onDone: (
 /** Who was told about a change of day, as the server reports it. */
 export type Told = { texted: number; notTexted: number; emailed: number; notEmailed: number; toCall: string[] };
 /** That report in sentences: "Texted 3.", "Emailed 2.", who couldn't be reached and who to call. */
+/** "15:00" → "3:00 PM". */
+export const fmtClock = (t: string) => { const [h, m] = t.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+
 export function toldParts(r: Told): string[] {
   const parts: string[] = [];
   if (r.texted) parts.push(`Texted ${r.texted}.`);

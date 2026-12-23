@@ -29,6 +29,7 @@ export function useSettingsParts() {
     { href: "/settings/security", label: "Security", about: "Two-factor sign-in, your password and the devices you're signed in on.", show: true },
     { href: "/settings/notifications", label: "Notifications", about: "What reaches you, and how: phone, email or text.", show: true },
     { href: "/settings/company-info", label: "Company Info", about: "Name, logo, address, contact details and time zone, and tools to try things out.", show: true },
+    { href: "/settings/previsit", label: "Pre visit notifications", about: "When customers who asked hear about tomorrow's work (the evening before), and quiet hours.", show: canDefaults },
     { href: "/settings/defaults", label: "Company Defaults", about: "How Crewdesk works for your company: billing, late fees, estimates, scheduling, customer messages and more.", show: canDefaults },
     { href: "/settings/company", label: "Layout Editor", about: "Arrange the boxes and fields on each page.", show: can("owner", "company") },
     { href: "/settings/permissions", label: "Permissions", about: "Who can do what, person by person, and what each role gets.", show: me?.user.role === "owner" || !!me?.access?.managesPermissions },

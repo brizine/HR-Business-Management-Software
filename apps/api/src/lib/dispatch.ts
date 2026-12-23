@@ -16,7 +16,7 @@ import { geocode } from "./geocode";
 import { driveMatrix, measureLegs, type Step } from "./routing";
 import { clearTrafficCache, sealTrafficKey, trafficTimes, type Drive } from "./traffic";
 import { correctLegs, fitCompany, storedModel } from "./driveLearning";
-import { nobodyTold, visitTeller, type VisitNotice } from "./visitNotices";
+import { nobodyTold, visitTeller, type Told, type VisitNotice } from "./visitNotices";
 import { eventDayText } from "./templates";
 import { moveLaterServices, movedBy } from "./laterServices";
 import { billingSettings } from "./invoices";
@@ -25,6 +25,7 @@ import { companyToday } from "./payRates";
 import { addDaysYmd, localParts } from "./tz";
 import { companyZone, dayStarts, estimateMinutes, minuteOfDay, waitingList, type WaitRow } from "./waitlist";
 import { followTruckDay, truckPeopleByDate, truckPeopleOn } from "./truckDays";
+import { flush as sendPrevisit, onDayChange, toldDays, type PrevisitTell } from "./previsit";
 
 /**
  * Dispatch, for both boards: the day's (or week's) work orders and to-dos as "events", the routes
@@ -693,7 +694,7 @@ export function newDayFields(v: Pick<Visit, "status" | "startedAt" | "completedA
 }
 
 /** Moves events to another day, keeping who does them (and a multi-day one's length). Skipped ones re-open; completed ones can't move. */
-export async function rescheduleEvents(companyId: string, b: { keys: string[]; date: string }) {
+export async function rescheduleEvents(companyId: string, b: { keys: string[]; date: string }, tell: PrevisitTell = {}) {
   const r = await rowsFor(companyId, b.keys);
   if (r.visitRows.some((v) => v.status === "completed") || r.todoRows.some((t) => t.doneAt)) throw new HttpError(400, "Completed ones can't be rescheduled. Take them out of the selection.");
   if (r.visitRows.some((v) => !v.date)) throw new HttpError(400, "One of those is on the waiting list; schedule it from there.");
@@ -714,14 +715,18 @@ export async function rescheduleEvents(companyId: string, b: { keys: string[]; d
     }
     // Ones that had their truck's people for the old day take the truck's people for the new one.
     await followTruckDay(tx, companyId, r.visitRows.map((v) => ({ visitId: v.id, crewId: v.crewId, from: v.date, to: b.date })));
-    return unrouteIn(tx, r);
+    // Customers already told about the old day hear it moved; the rest hear the evening before the new day.
+    const q = await onDayChange(tx, { companyId, by: tell.by ?? null, message: tell.message, reason: tell.reason, rows: r.visitRows.map((v) => ({ visitId: v.id, from: v.date, to: b.date, wasTold: v.notifiedFor, pending: v.pendingDispatch })) });
+    return { ...(await unrouteIn(tx, r)), queued: q.queued };
   });
   await refreshRoutes(companyId, done.routeIds);
-  return { rescheduled: b.keys.length, reopened, unrouted: done.removed };
+  // What's queued goes now (outside quiet hours).
+  const told = done.queued ? await sendPrevisit(companyId, { by: tell.by ?? null }) : nobodyTold();
+  return { rescheduled: b.keys.length, reopened, unrouted: done.removed, queued: done.queued, ...told };
 }
 
 /** Back to the waiting list: the scheduled day becomes the earliest date; the latest is kept, set, or left empty. */
-export async function toWaitlist(companyId: string, b: { keys: string[]; dueBy: "keep" | string | null }, reason = "Moved from dispatch") {
+export async function toWaitlist(companyId: string, b: { keys: string[]; dueBy: "keep" | string | null }, reason = "Moved from dispatch", tell: PrevisitTell = {}) {
   const r = await rowsFor(companyId, b.keys);
   if (r.todoRows.length) throw new HttpError(400, "To-dos can't go on the waiting list; only work orders can. Take the to-dos out of the selection.");
   if (r.visitRows.some((v) => v.status === "completed")) throw new HttpError(400, "Completed work orders can't go back to the waiting list");
@@ -736,10 +741,13 @@ export async function toWaitlist(companyId: string, b: { keys: string[]; dueBy: 
         waitingSince: new Date(), backReason: reason, updatedAt: new Date(),
       }).where(eq(visits.id, v.id));
     }
-    return unrouteIn(tx, r);
+    // Customers already told about the day hear it's off for now.
+    const q = await onDayChange(tx, { companyId, by: tell.by ?? null, reason: tell.reason, rows: r.visitRows.map((v) => ({ visitId: v.id, from: v.date, to: null, wasTold: v.notifiedFor, pending: v.pendingDispatch })) });
+    return { ...(await unrouteIn(tx, r)), queued: q.queued };
   });
   await refreshRoutes(companyId, done.routeIds);
-  return { moved: r.visitRows.length, unrouted: done.removed };
+  const told = done.queued ? await sendPrevisit(companyId, { by: tell.by ?? null }) : nobodyTold();
+  return { moved: r.visitRows.length, unrouted: done.removed, queued: done.queued, ...told };
 }
 
 /** A copy of each (same day, people and services), open and not on a route or an invoice. */
@@ -1026,21 +1034,11 @@ export async function rainDay(companyId: string, by: string, b: { date: string; 
   const why = `${BACK_REASON_LABELS[b.reason]}${b.note ? `: ${b.note}` : ""}`;
   const toDate = b.to === "next" ? b.toDate ?? (await nextWorkingDay(companyId, b.date)) : null;
   if (toDate && toDate <= b.date) throw new HttpError(400, "Pick a later day to move them to");
-  if (toDate) await rescheduleEvents(companyId, { keys, date: toDate });
-  else await toWaitlist(companyId, { keys, dueBy: "keep" }, why);
-  // Each customer hears once, the way they asked: a text, an email, or the office calls.
-  const teller = visitTeller(companyId, by, { once: true });
-  if (b.notify) {
-    // The words are the company's "Moved for the weather" or "Back to the waiting list" templates.
-    const vars = { EVENT_CHANGE_REASON: BACK_REASON_PHRASES[b.reason], EVENT_PREVIOUS_DATE: eventDayText(b.date) };
-    for (const e of await eventsFor(companyId, keys, false)) {
-      if (!e.customer) continue;
-      const notice: VisitNotice = { change: toDate ? "moved" : "put_off", visitId: e.id, vars };
-      await teller.tell(e.notifyBefore, e.customer, notice);
-      await teller.tellContacts(e.propertyId, notice);
-    }
-  }
-  return { moved: rows.length, to: toDate, ...teller.told };
+  // Customers already told about the day hear it moved (the company's "Moved for the weather" or "Back to the
+  // waiting list" words), right away outside quiet hours; the rest hear the evening before the new day.
+  const tell: PrevisitTell = { by, message: "moved", reason: BACK_REASON_PHRASES[b.reason] };
+  const done: Partial<Told & { queued: number }> = toDate ? await rescheduleEvents(companyId, { keys, date: toDate }, tell) : await toWaitlist(companyId, { keys, dueBy: "keep" }, why, tell);
+  return { moved: rows.length, to: toDate, ...nobodyTold(), queued: 0, ...done };
 }
 
 /* ───────────── The dispatch board's list, and Edit work orders ───────────── */
@@ -1143,31 +1141,20 @@ export async function editPreview(companyId: string, b: { visitIds: string[]; da
  * ones that need a card on file, and ones before their eligible date unless a reason is given.
  */
 export async function editWorkOrders(companyId: string, by: string, b: DispatchEditInput) {
+  const wasTold = await toldDays(db, b.visitIds);
   // Work orders already held as pending dispatch: the customer isn't told about moves until they're confirmed.
   const pendingIds = new Set((await db.select({ id: visits.id }).from(visits).where(and(eq(visits.companyId, companyId), inArray(visits.id, b.visitIds), eq(visits.pendingDispatch, true)))).map((r) => r.id));
   const base = await waitingList(companyId, { ids: b.visitIds });
   if (base.rows.length !== new Set(b.visitIds).size) throw new HttpError(404, "Some of those work orders weren't found. Reload the page.");
   const rows = base.rows;
-  /** Each customer hears the way they asked (a text or an email, once each); the ones who want a call are listed. */
-  const tell = async (list: WaitRow[], notice: (r: WaitRow) => VisitNotice) => {
-    const teller = visitTeller(companyId, by, { once: true });
-    if (!b.notify || !list.length) return teller.told;
-    // The property's own preference, else the customer's.
-    const prefs = new Map((await db.select({ id: properties.id, p: properties.notifyBefore }).from(properties).where(inArray(properties.id, list.map((r) => r.property.id)))).map((p) => [p.id, p.p]));
-    for (const r of list) {
-      await teller.tell(prefs.get(r.property.id) ?? r.customer.notifyBefore, r.customer, notice(r));
-      await teller.tellContacts(r.property.id, notice(r));
-    }
-    return teller.told;
-  };
 
   if (b.to === "waitlist") {
     const scheduled = rows.filter((r) => r.date);
     if (!scheduled.length) throw new HttpError(400, "Those are on the waiting list already");
     const why = `${BACK_REASON_LABELS[b.reason!]}${b.note ? `: ${b.note}` : ""}`;
-    const done = await toWaitlist(companyId, { keys: scheduled.map((r) => eventKey("visit", r.id)), dueBy: "keep" }, why);
-    const told = await tell(scheduled, (r) => ({ change: "put_off", visitId: r.id, vars: { EVENT_CHANGE_REASON: BACK_REASON_PHRASES[b.reason!], EVENT_PREVIOUS_DATE: eventDayText(r.date!) } }));
-    return { to: "waitlist" as const, moved: done.moved, scheduled: 0, early: 0, ...told };
+    const done = await toWaitlist(companyId, { keys: scheduled.map((r) => eventKey("visit", r.id)), dueBy: "keep" }, why, { by, reason: BACK_REASON_PHRASES[b.reason!] });
+    const { moved: n, unrouted: _u, ...told } = done;
+    return { to: "waitlist" as const, moved: n, scheduled: 0, early: 0, ...told };
   }
 
   const date = b.date!;
@@ -1232,13 +1219,15 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
       await setLane(companyId, by, { date, crewId, keys: w.keys });
     }
   }
-  // The Previsit notification picked ("Reschedule" unless another): the work order's new day and arrival window fill it in.
-  const message = b.message ?? "scheduled";
-  const told = await tell(rows.filter((r) => r.date !== date && !b.pending && !pendingIds.has(r.id)), (r) => ({
-    change: message, visitId: r.id,
-    vars: { ...(r.date ? { EVENT_PREVIOUS_DATE: eventDayText(r.date) } : {}), ...(message === "moved" ? { EVENT_CHANGE_REASON: PREVISIT_WEATHER_REASON } : {}) },
-  }));
-  return { to: "board" as const, moved: moved.length, scheduled: rows.length, early: early.length, later, ...told };
+  // Customers already told about the old day hear it moved now, in the wording picked ("Reschedule" unless another);
+  // everyone else hears the evening before the new day (or now, for today's board).
+  const message = (b.message ?? "scheduled") as PrevisitTell["message"];
+  const q = await onDayChange(db, {
+    companyId, by, message, reason: message === "moved" ? PREVISIT_WEATHER_REASON : undefined,
+    rows: rows.map((r) => ({ visitId: r.id, from: r.date, to: date, wasTold: wasTold.get(r.id) ?? null, pending: b.pending || pendingIds.has(r.id) })),
+  });
+  const told = q.queued ? await sendPrevisit(companyId, { by }) : nobodyTold();
+  return { to: "board" as const, moved: moved.length, scheduled: rows.length, early: early.length, later, ...told, queued: q.queued };
 }
 
 /* ───────────── Notes, trucks, people ───────────── */
@@ -1308,16 +1297,10 @@ export async function confirmPending(companyId: string, by: string, b: DispatchC
   if (b.crewId !== undefined) where.push(b.crewId === null ? isNull(visits.crewId) : eq(visits.crewId, b.crewId));
   const ids = (await db.select({ id: visits.id }).from(visits).where(and(...where))).map((r) => r.id);
   if (!ids.length) return { confirmed: 0, told: 0, toCall: [] as string[] };
+  const dated = await db.select({ id: visits.id, date: visits.date }).from(visits).where(inArray(visits.id, ids));
   await db.update(visits).set({ pendingDispatch: false, updatedAt: new Date() }).where(inArray(visits.id, ids));
-  const teller = visitTeller(companyId, by);
-  if (b.notify) {
-    const { rows } = await waitingList(companyId, { ids });
-    const prefs = new Map((await db.select({ id: properties.id, p: properties.notifyBefore }).from(properties).where(inArray(properties.id, rows.map((r) => r.property.id)))).map((p) => [p.id, p.p]));
-    for (const r of rows) {
-      const notice: VisitNotice = { change: "scheduled", visitId: r.id };
-      await teller.tell(prefs.get(r.property.id) ?? r.customer.notifyBefore, r.customer, notice);
-      await teller.tellContacts(r.property.id, notice);
-    }
-  }
-  return { confirmed: ids.length, ...teller.told };
+  // Confirmed: the customers hear the evening before (or now, for today's board); the daily send and sweep pick them up.
+  const q = await onDayChange(db, { companyId, by, rows: dated.map((v) => ({ visitId: v.id, from: null, to: v.date, wasTold: null })) });
+  const told = q.queued ? await sendPrevisit(companyId, { by }) : nobodyTold();
+  return { confirmed: ids.length, ...told, queued: q.queued };
 }
