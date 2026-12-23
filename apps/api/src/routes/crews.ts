@@ -4,6 +4,7 @@ import { INACTIVE_STATUSES, crewPeople, crewSchema, type CrewInput } from "@crew
 import { db } from "../db";
 import { assets, crewMembers, crews, employees, visitAssignees, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
+import { assetForCrew, linkCrewsToAssets } from "../lib/crewAssets";
 import { crewStartChanged } from "../lib/crewDays";
 import { truckPeopleByDate } from "../lib/truckDays";
 import { retimeRoutes } from "../lib/dispatch";
@@ -49,17 +50,38 @@ const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
   const manager = { preHandler: requireRole("manager", AREA) };
 
-  app.get<{ Querystring: { all?: string } }>("/", async (req) => crewList(req.user.companyId, req.query.all !== "1"));
+  app.get<{ Querystring: { all?: string } }>("/", async (req) => {
+    // Trucks named like a Fleet asset take it, so the two pages agree.
+    await linkCrewsToAssets(db, req.user.companyId);
+    return crewList(req.user.companyId, req.query.all !== "1");
+  });
 
   app.post("/", manager, async (req) => {
     const body = parse(crewSchema, req.body);
     const people = await checkPeople(req.user.companyId, body);
     const crew = await db.transaction(async (tx) => {
-      const [c] = await tx.insert(crews).values({ companyId: req.user.companyId, name: body.name, color: body.color, leadId: body.leadId ?? null, assetId: body.assetId ?? null, notes: body.notes ?? null, active: body.active, dailyHours: body.dailyHours, ...(body.startTime ? { startTime: body.startTime } : {}) }).returning();
+      // No vehicle picked: the same-named Fleet asset, or (when asked) a new vehicle named after the truck.
+      const vehicle = body.assetId ? { id: body.assetId, created: false } : body.createVehicle ? await assetForCrew(tx, req.user.companyId, body.name) : null;
+      const [c] = await tx.insert(crews).values({ companyId: req.user.companyId, name: body.name, color: body.color, leadId: body.leadId ?? null, assetId: vehicle?.id ?? null, notes: body.notes ?? null, active: body.active, dailyHours: body.dailyHours, ...(body.startTime ? { startTime: body.startTime } : {}) }).returning();
       if (people.length) await tx.insert(crewMembers).values(people.map((employeeId) => ({ crewId: c.id, employeeId })));
       return c;
     });
+    if (!crew.assetId) await linkCrewsToAssets(db, req.user.companyId);
     return (await crewList(req.user.companyId)).find((c) => c.id === crew.id);
+  });
+
+  /** Tie a truck to Fleet: the same-named asset, or a new vehicle named after it. */
+  app.post<{ Params: { id: string } }>("/:id/vehicle", manager, async (req) => {
+    const { companyId } = req.user;
+    const [crew] = await db.select().from(crews).where(and(eq(crews.id, req.params.id), eq(crews.companyId, companyId)));
+    if (!crew) notFound("Truck");
+    if (crew.assetId) return { ...(await crewList(companyId)).find((c) => c.id === crew.id), created: false };
+    const v = await db.transaction(async (tx) => {
+      const v = await assetForCrew(tx, companyId, crew.name);
+      await tx.update(crews).set({ assetId: v.id }).where(eq(crews.id, crew.id));
+      return v;
+    });
+    return { ...(await crewList(companyId)).find((c) => c.id === crew.id), created: v.created };
   });
 
   app.put<{ Params: { id: string } }>("/:id", manager, async (req) => {
@@ -70,7 +92,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const people = await checkPeople(companyId, body);
     let updated = 0;
     await db.transaction(async (tx) => {
-      await tx.update(crews).set({ name: body.name, color: body.color, leadId: body.leadId ?? null, assetId: body.assetId ?? null, notes: body.notes ?? null, active: body.active, dailyHours: body.dailyHours, ...(body.startTime ? { startTime: body.startTime } : {}) }).where(eq(crews.id, crew.id));
+      const vehicle = body.assetId ? { id: body.assetId } : body.createVehicle ? await assetForCrew(tx, companyId, body.name) : null;
+      await tx.update(crews).set({ name: body.name, color: body.color, leadId: body.leadId ?? null, assetId: vehicle?.id ?? null, notes: body.notes ?? null, active: body.active, dailyHours: body.dailyHours, ...(body.startTime ? { startTime: body.startTime } : {}) }).where(eq(crews.id, crew.id));
       // Its routes from today on start at the new time (days with a time of their own keep it).
       if (body.startTime && body.startTime !== crew.startTime) await crewStartChanged(tx, companyId, crew.id, { from: crew.startTime, to: body.startTime, today: await companyToday(companyId) });
       await tx.delete(crewMembers).where(eq(crewMembers.crewId, crew.id));
@@ -96,6 +119,8 @@ const routes: FastifyPluginAsync = async (app) => {
       const today = await companyToday(companyId);
       await retimeRoutes(companyId, { from: today, to: addDaysYmd(today, 14), crewId: crew.id, onlyTraffic: true });
     }
+    // Renamed with no vehicle: a same-named Fleet asset takes it.
+    if (!body.assetId && !body.createVehicle) await linkCrewsToAssets(db, companyId);
     return { ...(await crewList(companyId)).find((c) => c.id === crew.id), workOrdersUpdated: updated };
   });
 

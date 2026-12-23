@@ -49,6 +49,11 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
         {can("manager", "fleet") && <button className="btn" onClick={() => setEditing(!editing)}>{editing ? "Close" : "Edit"}</button>}
         {canDelete && <button type="button" className="btn danger" title="Delete this record and what goes with it, to the Recycle Bin (the owner only)" onClick={() => setDeleting(true)}>Delete…</button>}
       </PageHead>
+      {a.crew ? (
+        <p className="muted" style={{ marginTop: -6 }}>Goes out as <Link href="/crews" style={{ fontWeight: 600 }}><span className="visit-dot" style={{ background: a.crew.color }} />{a.crew.name}</Link> on the dispatch board{a.crew.active ? "" : " (inactive truck)"} · <Link href="/dispatch">dispatch board</Link> · <Link href={`/visits?crew=${a.crew.id}`}>its work orders</Link></p>
+      ) : a.type === "vehicle" ? (
+        <p className="muted" style={{ marginTop: -6 }}>Not tied to a truck yet. Work orders go to trucks (People → <Link href="/crews">Trucks &amp; Crews</Link>); give a truck this vehicle's name, or pick it under Vehicle in Fleet there, and the two are one.</p>
+      ) : null}
       {deleting && <DeleteWithHistory kind="asset" id={id} onClose={() => setDeleting(false)} onDone={() => { window.location.href = "/fleet"; }} />}
       {editing && (
         <div className="card">

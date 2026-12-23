@@ -20,11 +20,18 @@ export default function Crews() {
   const list = useApi<Crew[]>("/crews?all=1");
   const [editing, setEditing] = useState<Crew | "new" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const tie = useAction();
   useNewForm(() => { if (manager) setEditing("new"); });
+  /** One click: the same-named Fleet asset, or a new vehicle named after the truck. */
+  const addToFleet = (c: Crew) => tie.run(async () => {
+    const r = await api<Crew & { created: boolean }>(`/crews/${c.id}/vehicle`, { method: "POST", body: {} });
+    list.reload();
+    setNotice(r.created ? `Added “${r.assetName}” to Fleet as ${c.name}'s vehicle. Fill in its plate, VIN and mileage on its Fleet page.` : `${c.name} is now tied to “${r.assetName}” in Fleet.`);
+  });
   const crews = list.data ?? [];
   return (
     <>
-      <PageHead title="Trucks & Crews" sub="The trucks work orders go to: who rides each one (the lead first) and the vehicle it takes. One day can be changed on the dispatch boards.">
+      <PageHead title="Trucks & Crews" sub="The trucks work orders go to: who rides each one (the lead first) and the vehicle it takes. Each truck is tied to its vehicle in Fleet (same name links them by itself); Fleet keeps the mileage, maintenance and inspections. One day can be changed on the dispatch boards.">
         <Link className="btn" href="/visits">Work orders</Link>
         {manager && <button className="btn primary" onClick={() => setEditing("new")}>Add truck</button>}
       </PageHead>
@@ -33,7 +40,7 @@ export default function Crews() {
         <CrewForm crew={editing === "new" ? null : editing} onCancel={() => setEditing(null)} onDeleted={() => { setEditing(null); list.reload(); setNotice("Truck deleted. Its work orders keep their people."); }}
           onSaved={(c, updated) => { setEditing(null); list.reload(); setNotice(`Saved ${c.name}.${updated ? ` ${updated} open work order${updated === 1 ? "" : "s"} updated with the new people.` : ""}`); }} />
       )}
-      <ErrorBox error={list.error} />
+      <ErrorBox error={list.error ?? tie.error} />
       {crews.length ? (
         <div className="crew-grid" data-lkeep="1">
           {crews.map((c) => (
@@ -48,7 +55,8 @@ export default function Crews() {
                 ))}
                 {!c.members.length && <li className="muted">Nobody on this truck yet</li>}
               </ul>
-              {c.assetName && <div className="muted">Vehicle: {c.assetId ? <Link href={`/fleet/${c.assetId}`}>{c.assetName}</Link> : c.assetName}</div>}
+              {c.assetId && c.assetName ? <div className="muted">Vehicle in Fleet: <Link href={`/fleet/${c.assetId}`}>{c.assetName}</Link></div>
+                : c.active ? <div className="muted" title="Fleet is where the vehicle's plate, mileage, maintenance and inspections live. Tie this truck to it so the two aren't strangers.">No vehicle in Fleet yet{manager ? <> · <button type="button" className="linkbtn" disabled={tie.busy} onClick={() => addToFleet(c)}>Add to Fleet</button> <span title="Takes the Fleet asset with this truck's name if there is one, otherwise adds a new vehicle named after it.">ⓘ</span></> : ""}</div> : null}
               {c.notes && <div className="muted" style={{ whiteSpace: "pre-wrap" }}>{c.notes}</div>}
               <div className="row">
                 <Link className="btn" href={`/visits?crew=${c.id}`}>Work orders</Link>
@@ -62,12 +70,15 @@ export default function Crews() {
   );
 }
 
+const NEW_VEHICLE = "__new__";
+
 function CrewForm({ crew, onSaved, onCancel, onDeleted }: { crew: Crew | null; onSaved: (c: Crew, updated: number) => void; onCancel: () => void; onDeleted: () => void }) {
   const [name, setName] = useState(crew?.name ?? "");
   const [color, setColor] = useState(crew?.color ?? TODO_COLORS[0].key);
   const [leadId, setLeadId] = useState(crew?.leadId ?? "");
   const [members, setMembers] = useState<string[]>(crew?.memberIds.filter((id) => id !== crew.leadId) ?? []);
-  const [assetId, setAssetId] = useState(crew?.assetId ?? "");
+  /** A Fleet asset id, "" for none, or NEW: add a vehicle named after the truck (or take the same-named one). */
+  const [assetId, setAssetId] = useState(crew ? crew.assetId ?? "" : NEW_VEHICLE);
   const [notes, setNotes] = useState(crew?.notes ?? "");
   const [active, setActive] = useState(crew?.active ?? true);
   const [dailyHours, setDailyHours] = useState(String(crew?.dailyHours ?? 8));
@@ -78,12 +89,14 @@ function CrewForm({ crew, onSaved, onCancel, onDeleted }: { crew: Crew | null; o
   const save = useAction();
   const del = useAction();
   const team = (staff.data ?? []).filter((e) => !isInactive(e.status) || members.includes(e.id) || e.id === leadId);
+  const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const sameNamed = (assets.data ?? []).find((a: any) => a.status !== "retired" && (!a.crew || a.crew.id === crew?.id) && plain(a.name) === plain(name) && plain(name));
   const changedPeople = crew && (leadId !== (crew.leadId ?? "") || [...members].sort().join() !== crew.memberIds.filter((id) => id !== crew.leadId).sort().join());
   return (
     <form className="card stack todo-form" data-lkey="new-crew" onSubmit={(e) => {
       e.preventDefault();
       save.run(async () => {
-        const body = { name, color, leadId: leadId || null, memberIds: members, assetId: assetId || null, notes, active, dailyHours: Number(dailyHours) || 8, startTime: startTime || "08:00", updateOpenWorkOrders: !!changedPeople && updateOpen };
+        const body = { name, color, leadId: leadId || null, memberIds: members, assetId: assetId === NEW_VEHICLE ? null : assetId || null, createVehicle: assetId === NEW_VEHICLE, notes, active, dailyHours: Number(dailyHours) || 8, startTime: startTime || "08:00", updateOpenWorkOrders: !!changedPeople && updateOpen };
         const r = crew ? await api<Crew & { workOrdersUpdated?: number }>(`/crews/${crew.id}`, { method: "PUT", body }) : await api<Crew & { workOrdersUpdated?: number }>("/crews", { body });
         onSaved(r, r.workOrdersUpdated ?? 0);
       });
@@ -97,11 +110,13 @@ function CrewForm({ crew, onSaved, onCancel, onDeleted }: { crew: Crew | null; o
             {team.map((e) => <option key={e.id} value={e.id}>{e.firstName} {e.lastName}</option>)}
           </select>
         </label>
-        <label>Vehicle
+        <label>Vehicle in Fleet
           <select value={assetId} onChange={(e) => setAssetId(e.target.value)}>
+            <option value={NEW_VEHICLE}>{sameNamed ? `Tie to “${sameNamed.name}” (same name in Fleet)` : `Add “${name.trim() || "this truck"}” to Fleet as a new vehicle`}</option>
             <option value="">None</option>
-            {(assets.data ?? []).map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            {(assets.data ?? []).filter((a: any) => a.status !== "retired").map((a: any) => <option key={a.id} value={a.id}>{a.name}{a.crew && a.crew.id !== crew?.id ? ` (${a.crew.name}'s)` : ""}</option>)}
           </select>
+          <span className="muted field-hint">The same vehicle on both pages: Fleet keeps its plate, mileage and maintenance; this truck is what work orders go to.</span>
         </label>
         <label>Hours per day<input inputMode="decimal" required value={dailyHours} onChange={(e) => setDailyHours(e.target.value)} /><span className="muted field-hint">On the waiting list&apos;s workload strip</span></label>
         <label>Usual start time<TimeField required value={startTime} onChange={(v) => setStartTime(v)} /><span className="muted field-hint">When this truck&apos;s day starts. Arrival times on the dispatch boards and route sheets count from it; any one day can be changed on the board.</span></label>

@@ -79,6 +79,33 @@ describe("crews", () => {
     expect(after.crew).toBeNull();
     expect(after.assignees).toHaveLength(2);
   });
+
+  it("trucks and Fleet assets are tied by name, or made together", async () => {
+    // A truck named like a Fleet asset takes it by itself.
+    const t2 = (await call("POST", "/assets", "owner", { name: "Truck 2", type: "vehicle" })).body;
+    const c2 = await call("POST", "/crews", "office", { name: "truck-2", color: "#2563eb" });
+    expect(c2.body).toMatchObject({ assetId: t2.id, assetName: "Truck 2" });
+    // Fleet shows the truck on the asset, in the list and on its page.
+    expect((await call("GET", "/assets", "office")).body.find((a: any) => a.id === t2.id).crew).toMatchObject({ id: c2.body.id, name: "truck-2" });
+    expect((await call("GET", `/assets/${t2.id}`, "office")).body.crew).toMatchObject({ name: "truck-2", active: true });
+    // "Add truck" can make the Fleet vehicle at the same time.
+    const c3 = await call("POST", "/crews", "office", { name: "Truck 3", color: "#2563eb", createVehicle: true });
+    expect(c3.body.assetName).toBe("Truck 3");
+    expect((await call("GET", `/assets/${c3.body.assetId}`, "office")).body).toMatchObject({ name: "Truck 3", type: "vehicle", crew: { name: "Truck 3" } });
+    // A truck with no vehicle: one click ties it to the same-named asset (made first here), or makes one.
+    const c4 = (await call("POST", "/crews", "office", { name: "Truck 4", color: "#2563eb" })).body;
+    expect(c4.assetId).toBeNull();
+    const a4 = (await call("POST", "/assets", "owner", { name: "Truck 4", type: "vehicle" })).body;
+    // Making the asset linked the waiting truck.
+    expect((await call("GET", "/crews", "office")).body.find((c: any) => c.id === c4.id).assetId).toBe(a4.id);
+    const c5 = (await call("POST", "/crews", "office", { name: "Truck 5", color: "#2563eb" })).body;
+    const tied = await call("POST", `/crews/${c5.id}/vehicle`, "office", {});
+    expect(tied.body).toMatchObject({ created: true, assetName: "Truck 5" });
+    // An asset already on a truck isn't taken by a second truck of the same name.
+    const dup = (await call("POST", "/crews", "office", { name: "Truck 5", color: "#2563eb" })).body;
+    expect(dup.assetId).toBeNull();
+    for (const id of [c2.body.id, c3.body.id, c4.id, c5.id, dup.id]) await call("DELETE", `/crews/${id}`, "office");
+  });
 });
 
 describe("packages", () => {
