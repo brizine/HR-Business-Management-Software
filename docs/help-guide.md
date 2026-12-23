@@ -1608,12 +1608,18 @@ billing; admins change prices).
     cancelled package, and the customer and property stay active. **Edit package** opens a box with three tabs:
     **Services**, **Notes for the tech** and **Settings** (see *Edit package* just below).
   - **Edit package.** On the package's card (a property's page, or the customer's page).
-    Each tab has its own **Save**. What you change on one tab stays there while you look at another: a tab with
-    changes that aren't saved yet shows a **●** on its name, so go back to it and save. Closing the box without
-    saving drops them.
+    **One Save, at the foot of the box on every tab, saves the changes on all three tabs at once**: there is no
+    need to go back to the tab a change was made on. What you change on one tab stays there while you look at
+    another; a tab with changes that aren't saved yet shows a **●** on its name, and the foot of the box lists
+    them (**Not saved yet: Services, Settings**). Press **Save** from whichever tab you are on, and the line
+    above it says what was saved on each. If one tab still needs an answer (a scheduled service that asks whether
+    to take it off the schedule, a note with no services ticked), nothing is saved yet: Crewdesk opens that tab
+    and says what it needs; answer it and press Save again. Price changes typed in **Edit prices…** are saved by
+    the same Save. **Close**, the **×**, **Esc** or a click outside the box without saving drops the changes.
     - **Services:** a tick box for each of the package's services at this property, with its dates, where it
       stands (its WO number: on the waiting list, scheduled, done…) and its price; the season's total at the bottom
-      follows the tick boxes. **Untick a service to skip it at this property**, then **Save**:
+      follows the tick boxes. **Untick a service to skip it at this property**, then press **Save** at the foot
+      of the box (**Undo changes** puts the boxes back as they were):
       - Its work order comes off the waiting list and is kept as **Cancelled**, with its notes and prices. **Tick
         it again** (and Save) and the same work order goes back on the waiting list (on hold, while the package is
         paused). It isn't offered under Bring back: ticking it is how it comes back.
@@ -1634,13 +1640,15 @@ billing; admins change prices).
       **Ongoing**), who has read it (and on which work order) and who added it, with **Edit** and **Remove**.
       **Add a note**: the words, **For** **Every service in the package (Master note)** or **Only these
       services** (tick them), and **When**: **Ongoing**, or **From** a day **to** a day (either can be left blank).
+      **Add note** (or **Save note**) on the note saves just that note; the box's **Save** saves it too, with
+      whatever else is waiting.
       A note pops up when the tech taps Arrived on the work orders it's for, while its dates allow, and goes
       along with the package when it renews. (Notes for one work order only are added on that work order.)
     - **Settings:** the crew (also on its waiting work orders, and the ones on hold), **When the season ends**,
-      the yard, and notes for the office, with **Save**. **Edit prices…** changes what the property pays for its
+      the yard, and notes for the office (saved by the box's **Save**). **Edit prices…** changes what the property pays for its
       services: for good, from next season, or for this season only, and the yard (see *Changing a property's
       package prices* below). **Bill with Level Billing** (or the agreement it's on) is here too.
-    - **Close** with the **×**, **Esc**, or a click outside the box.
+    - **Close** with the **Close** button, the **×**, **Esc**, or a click outside the box.
   - **Pausing a package.** **Pause** keeps every round that's still on the waiting list as the work order it is,
     with its notes, its prices (a price you changed by hand included), its photos and its WO number. Each is
     marked **On hold** and leaves the waiting list, the dispatch boards and the crew's phones, and it can't be

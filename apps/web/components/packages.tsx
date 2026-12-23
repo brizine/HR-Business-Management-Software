@@ -970,18 +970,64 @@ type PackageNote = {
 type PackageNotes = { notes: PackageNote[]; rounds: { id: string; name: string }[] };
 type RoundsChanged = { skipped: string[]; back: string[]; takenOffSchedule: string[]; skippedFromNextSeason: string[]; monthsPassed: string[] };
 type EditTab = "services" | "notes" | "settings";
+/** The parts of the pop-up that can hold unsaved changes: the three tabs, and Edit prices (inside Settings). */
+type EditPart = EditTab | "prices";
+const EDIT_PARTS: EditPart[] = ["services", "notes", "settings", "prices"];
+const EDIT_PART_NAMES: Record<EditPart, string> = { services: "Services", notes: "Notes for the tech", settings: "Settings", prices: "Prices" };
+const partTab = (k: EditPart): EditTab => (k === "prices" ? "settings" : k);
+/**
+ * What a part hands the pop-up's one Save: why its changes can't be saved yet (null when they can), and the save
+ * itself, which throws when the server refuses and answers with what to tell the person.
+ */
+type PartSaver = { blocked: () => string | null; save: () => Promise<string | void> };
 
 function EditPackage({ e, today, onClose, onChanged }: { e: Enrollment; today: string; onClose: () => void; onChanged: (msg?: string) => void }) {
   const [tab, setTab] = useState<EditTab>("services");
   // What the last save of the Services tab changed (kept here: the tab starts again from the saved package).
   const [said, setSaid] = useState<string | null>(null);
-  // Which tabs hold changes that haven't been saved. Every tab stays in memory while the pop-up is open, so
+  // Which parts hold changes that haven't been saved. Every tab stays in memory while the pop-up is open, so
   // what was typed on one is still there after a look at another; closing the pop-up is what drops it.
-  const [unsaved, setUnsaved] = useState<Record<EditTab, boolean>>({ services: false, notes: false, settings: false });
+  const [unsaved, setUnsaved] = useState<Record<EditPart, boolean>>({ services: false, notes: false, settings: false, prices: false });
   const mark = useMemo(() => {
-    const one = (k: EditTab) => (on: boolean) => setUnsaved((u) => (u[k] === on ? u : { ...u, [k]: on }));
-    return { services: one("services"), notes: one("notes"), settings: one("settings") };
+    const one = (k: EditPart) => (on: boolean) => setUnsaved((u) => (u[k] === on ? u : { ...u, [k]: on }));
+    return { services: one("services"), notes: one("notes"), settings: one("settings"), prices: one("prices") };
   }, []);
+  // One Save, on every tab, for whatever is unsaved on any of them. Each part keeps its saver here up to date.
+  const savers = useRef<Partial<Record<EditPart, PartSaver | null>>>({});
+  const keep = useMemo(() => {
+    const one = (k: EditPart) => (saver: PartSaver | null) => { savers.current[k] = saver; };
+    return { services: one("services"), notes: one("notes"), settings: one("settings"), prices: one("prices") };
+  }, []);
+  const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const pending = EDIT_PARTS.filter((k) => unsaved[k]);
+  // A new change after a save: the "Saved" line was about the last one.
+  const waiting = pending.length > 0;
+  useEffect(() => { if (waiting) setResult((r) => (r?.ok ? null : r)); }, [waiting]);
+  const saveAll = async () => {
+    const todo = EDIT_PARTS.filter((k) => unsaved[k] && savers.current[k]);
+    if (!todo.length || saving) return;
+    // Anything that still needs an answer first: nothing is saved until every part can be.
+    for (const k of todo) {
+      const why = savers.current[k]!.blocked();
+      if (why) { setTab(partTab(k)); setResult({ ok: false, text: `Nothing was saved yet. ${EDIT_PART_NAMES[k]}: ${why}` }); return; }
+    }
+    setSaving(true); setResult(null);
+    const done: string[] = [];
+    try {
+      for (const k of todo) {
+        try {
+          const told = await savers.current[k]?.save();
+          done.push(`${EDIT_PART_NAMES[k]}: ${told || "saved."}`);
+        } catch (err) {
+          setTab(partTab(k));
+          setResult({ ok: false, text: `${done.length ? `Saved so far. ${done.join(" ")} ` : ""}${EDIT_PART_NAMES[k]} wasn't saved: ${(err as Error).message}` });
+          return;
+        }
+      }
+      setResult({ ok: true, text: `Saved. ${done.join(" ")}` });
+    } finally { setSaving(false); }
+  };
   const notes = useApi<PackageNotes>(`/packages/enrollments/${e.id}/tech-notes`);
   const count = notes.data?.notes.length ?? e.techNotes ?? 0;
   useEffect(() => {
@@ -1006,15 +1052,28 @@ function EditPackage({ e, today, onClose, onChanged }: { e: Enrollment; today: s
         </div>
         <div className="tabs" role="tablist" aria-label="Edit package">
           {tabs.map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} title={unsaved[k] ? "Has changes that aren't saved yet" : undefined}>
-              {l}{unsaved[k] && <span className="tab-unsaved" aria-label="not saved yet"> ●</span>}
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} title={pending.some((p) => partTab(p) === k) ? "Has changes that aren't saved yet" : undefined}>
+              {l}{pending.some((p) => partTab(p) === k) && <span className="tab-unsaved" aria-label="not saved yet"> ●</span>}
             </button>
           ))}
         </div>
         {/* All three stay mounted (the others hidden), so switching tabs doesn't lose what was typed. */}
-        <div role="tabpanel" data-edit-tab="services" style={{ display: tab === "services" ? undefined : "none" }}><PackageServices key={roundsKey} e={e} today={today} said={said} onSaid={setSaid} onChanged={onChanged} onUnsaved={mark.services} /></div>
-        <div role="tabpanel" data-edit-tab="notes" style={{ display: tab === "notes" ? undefined : "none" }}><PackageTechNotes e={e} info={notes} onChanged={() => onChanged()} onUnsaved={mark.notes} /></div>
-        <div role="tabpanel" data-edit-tab="settings" style={{ display: tab === "settings" ? undefined : "none" }}><PackageSettings e={e} today={today} onChanged={onChanged} onUnsaved={mark.settings} /></div>
+        <div role="tabpanel" data-edit-tab="services" style={{ display: tab === "services" ? undefined : "none" }}><PackageServices key={roundsKey} e={e} today={today} said={said} onSaid={setSaid} onChanged={onChanged} onUnsaved={mark.services} onSaver={keep.services} /></div>
+        <div role="tabpanel" data-edit-tab="notes" style={{ display: tab === "notes" ? undefined : "none" }}><PackageTechNotes e={e} info={notes} onChanged={() => onChanged()} onUnsaved={mark.notes} onSaver={keep.notes} /></div>
+        <div role="tabpanel" data-edit-tab="settings" style={{ display: tab === "settings" ? undefined : "none" }}><PackageSettings e={e} today={today} onChanged={onChanged} onUnsaved={mark.settings} onSaver={keep.settings} onPricesUnsaved={mark.prices} onPricesSaver={keep.prices} onSaveAll={saveAll} /></div>
+        {/* The one Save: the same on every tab, for whatever is unsaved on any of them. */}
+        <div className="edit-package-foot stack" data-edit-save>
+          {result && <p className={result.ok ? "notice" : "error"} role={result.ok ? "status" : "alert"} style={{ margin: 0 }} data-edit-save-result>{result.text}</p>}
+          <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+            <span className={pending.length ? undefined : "muted"} style={{ fontSize: 13 }} data-edit-pending>
+              {pending.length ? <>Not saved yet: <strong>{pending.map((k) => EDIT_PART_NAMES[k]).join(", ")}</strong></> : "Nothing waiting to be saved."}
+            </span>
+            <span className="row">
+              <button type="button" className="btn primary" disabled={saving || !pending.length} onClick={saveAll} title="Saves the changes on every tab">{saving ? "Saving…" : "Save"}</button>
+              <button type="button" className="btn" onClick={onClose}>Close</button>
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -1038,7 +1097,7 @@ function roundsChangedText(c: RoundsChanged, running: boolean) {
  * Done, started or invoiced ones can't be skipped. One with a date asks first. Skipping is for this season and the
  * renewals (until it's ticked again), or this season only.
  */
-function PackageServices({ e, today, said, onSaid, onChanged, onUnsaved }: { e: Enrollment; today: string; said: string | null; onSaid: (text: string | null) => void; onChanged: (msg?: string) => void; onUnsaved?: (on: boolean) => void }) {
+function PackageServices({ e, today, said, onSaid, onChanged, onUnsaved, onSaver }: { e: Enrollment; today: string; said: string | null; onSaid: (text: string | null) => void; onChanged: (msg?: string) => void; onUnsaved?: (on: boolean) => void; onSaver?: (saver: PartSaver | null) => void }) {
   const running = e.status === "active" || e.status === "paused";
   const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(e.rounds.map((r) => [r.roundId, r.included])));
   const [dated, setDated] = useState<Record<string, "remove" | "keep">>({});
@@ -1049,7 +1108,9 @@ function PackageServices({ e, today, said, onSaid, onChanged, onUnsaved }: { e: 
   const scheduled = (r: RoundOnProperty) => r.included && r.visit?.status === "open" && !!r.visit.date;
   const unpriced = (r: RoundOnProperty) => !r.included && r.unitPriceCents == null;
   const changes = e.rounds.filter((r) => isOn(r) !== r.included);
-  const anyChanges = changes.length > 0;
+  // Sent and taken by the server: nothing is waiting, though the package shown here is re-read a moment later.
+  const [sent, setSent] = useState(false);
+  const anyChanges = changes.length > 0 && !sent;
   useEffect(() => { onUnsaved?.(anyChanges); return () => onUnsaved?.(false); }, [anyChanges, onUnsaved]);
   const unticking = changes.filter((r) => !isOn(r));
   const asks = unticking.filter(scheduled);
@@ -1060,13 +1121,26 @@ function PackageServices({ e, today, said, onSaid, onChanged, onUnsaved }: { e: 
   const amountOf = (r: RoundOnProperty) => (r.included ? r.amountCents : r.unitPriceCents != null && !(running && roundMissed(r, today)) ? lineAmount({ quantity: r.quantity, unitPriceCents: r.unitPriceCents }) : 0);
   const total = e.rounds.filter((r) => isOn(r) || (scheduled(r) && dated[r.roundId] === "keep")).reduce((s, r) => s + amountOf(r), 0);
   const all = e.rounds.reduce((s, r) => s + amountOf(r), 0);
-  const send = (body: { scope?: "renewals" | "season"; rounds: { roundId: string; included: boolean; dated?: "remove" | "keep" }[] }) => save.run(async () => {
+  const put = async (body: { scope?: "renewals" | "season"; rounds: { roundId: string; included: boolean; dated?: "remove" | "keep" }[] }) => {
     const r = await api<{ changed: RoundsChanged }>(`/packages/enrollments/${e.id}/rounds`, { method: "PUT", body });
     const text = roundsChangedText(r.changed, running);
     onSaid(text);
     onChanged(`${e.packageName}: ${text}`);
-  });
-  const submit = () => send({ scope, rounds: changes.map((r) => ({ roundId: r.roundId, included: isOn(r), ...(scheduled(r) && !isOn(r) ? { dated: dated[r.roundId] } : {}) })) });
+    return text;
+  };
+  // The links on a row ("Keep it off at renewals too") save that one thing at once.
+  const send = (body: Parameters<typeof put>[0]) => save.run(() => put(body));
+  // The tick boxes wait for the pop-up's Save.
+  const blocked = () => (unanswered.length > 0 ? `say whether to take ${unanswered.map((r) => r.name).join(" and ")} off the schedule.`
+    : keepThisSeasonOnly ? "skipping a service this season only while it stays on the schedule changes nothing. Take it off the schedule, or skip it for renewals too."
+    : noneLeft && changes.length > 0 ? "that skips every service. Pause or cancel the package instead." : null);
+  const saveTicks = async () => {
+    const text = await put({ scope, rounds: changes.map((r) => ({ roundId: r.roundId, included: isOn(r), ...(scheduled(r) && !isOn(r) ? { dated: dated[r.roundId] } : {}) })) });
+    setSent(true);
+    return text;
+  };
+  useEffect(() => { onSaver?.(anyChanges ? { blocked, save: saveTicks } : null); });
+  useEffect(() => () => onSaver?.(null), [onSaver]);
   const status = (r: RoundOnProperty) => {
     const wo = r.visit ? visitNumber(r.visit.number) : null;
     if (isOn(r) && !r.included) {
@@ -1096,7 +1170,7 @@ function PackageServices({ e, today, said, onSaid, onChanged, onUnsaved }: { e: 
               <div className="pkg-svc-row">
                 <label className="check pkg-svc-name">
                   <input type="checkbox" checked={ticked} disabled={save.busy || locked(r) || (unpriced(r) && !ticked) || (!running && e.status !== "pending")}
-                    onChange={(ev) => { setOn({ ...on, [r.roundId]: ev.target.checked }); onSaid(null); }} aria-label={`${r.name} at this property`} />
+                    onChange={(ev) => { setOn({ ...on, [r.roundId]: ev.target.checked }); setSent(false); onSaid(null); }} aria-label={`${r.name} at this property`} />
                   <span><strong>{r.name}</strong> <span className="muted">· {e.status === "pending" ? "next season" : `${fmtDate(r.startDate)} – ${fmtDate(r.endDate)}`}</span></span>
                 </label>
                 <span className="pkg-svc-status muted">
@@ -1142,10 +1216,12 @@ function PackageServices({ e, today, said, onSaid, onChanged, onUnsaved }: { e: 
       {noneLeft && changes.length > 0 && <p className="warn-text" style={{ margin: 0 }}>That skips every service. Pause or cancel the package instead.</p>}
       {said && <p className="notice" role="status" style={{ margin: 0 }}>{said}</p>}
       <ErrorBox error={save.error} />
-      <div className="row">
-        <button type="button" className="btn primary" disabled={save.busy || !changes.length || unanswered.length > 0 || keepThisSeasonOnly || (noneLeft && changes.length > 0)} onClick={submit}>{save.busy ? "Saving…" : "Save"}</button>
-        {changes.length > 0 && <button type="button" className="btn" disabled={save.busy} onClick={() => { setOn(Object.fromEntries(e.rounds.map((r) => [r.roundId, r.included]))); setDated({}); }}>Undo changes</button>}
-      </div>
+      {anyChanges && (
+        <div className="row">
+          <button type="button" className="btn" disabled={save.busy} onClick={() => { setOn(Object.fromEntries(e.rounds.map((r) => [r.roundId, r.included]))); setDated({}); }}>Undo changes</button>
+          <span className="muted" style={{ fontSize: 13 }}>Not saved until you press Save, below.</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -1157,25 +1233,33 @@ const blankNote = (): NoteDraft => ({ body: "", scope: "package", roundIds: [], 
  * Edit package → Notes for the tech: the package's own notes at this property. Each is for every service (Master)
  * or only some of them, ongoing or between dates. They pop up for the tech on Arrived, on the work orders they're for.
  */
-function PackageTechNotes({ e, info, onChanged, onUnsaved }: { e: Enrollment; info: ReturnType<typeof useApi<PackageNotes>>; onChanged: () => void; onUnsaved?: (on: boolean) => void }) {
+function PackageTechNotes({ e, info, onChanged, onUnsaved, onSaver }: { e: Enrollment; info: ReturnType<typeof useApi<PackageNotes>>; onChanged: () => void; onUnsaved?: (on: boolean) => void; onSaver?: (saver: PartSaver | null) => void }) {
   const [draft, setDraft] = useState<NoteDraft | null>(null);
-  const drafting = !!draft;
-  useEffect(() => { onUnsaved?.(drafting); return () => onUnsaved?.(false); }, [drafting, onUnsaved]);
   const act = useAction();
   const d = info.data;
   const url = `/packages/enrollments/${e.id}/tech-notes`;
   const names = (ids: string[]) => ids.map((id) => d?.rounds.find((r) => r.id === id)?.name ?? "a removed service").join(", ");
-  const save = () => act.run(async () => {
+  // A note being written or changed is waiting to be saved; a new one with nothing typed yet isn't.
+  const was = draft?.id ? d?.notes.find((n) => n.id === draft.id) : null;
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const unchanged = !!draft && !!was && draft.body === was.body && draft.scope === was.scope && same(draft.roundIds, was.roundIds)
+    && (draft.when === "dates" ? draft.startDate : "") === (was.startDate ?? "") && (draft.when === "dates" ? draft.endDate : "") === (was.endDate ?? "");
+  const drafting = !!draft && (draft.id ? !unchanged : !!draft.body.trim());
+  useEffect(() => { onUnsaved?.(drafting); return () => onUnsaved?.(false); }, [drafting, onUnsaved]);
+  const putNote = async () => {
     if (!draft) return;
     const body = {
       body: draft.body, scope: draft.scope, roundIds: draft.scope === "round" ? draft.roundIds : [], serviceTypeIds: draft.scope === "service" ? draft.serviceTypeIds : [],
       startDate: draft.when === "dates" ? draft.startDate || null : null, endDate: draft.when === "dates" ? draft.endDate || null : null,
     };
     await api(draft.id ? `${url}/${draft.id}` : url, { method: draft.id ? "PUT" : "POST", body });
+    const told = draft.id ? "the note was changed." : "the note was added.";
     setDraft(null);
     info.reload();
     onChanged();
-  });
+    return told;
+  };
+  const save = () => act.run(putNote);
   const remove = (n: PackageNote) => act.run(async () => {
     await api(`${url}/${n.id}`, { method: "DELETE" });
     info.reload();
@@ -1184,6 +1268,11 @@ function PackageTechNotes({ e, info, onChanged, onUnsaved }: { e: Enrollment; in
   const edit = (n: PackageNote) => setDraft({ id: n.id, body: n.body, scope: n.scope, roundIds: n.roundIds, serviceTypeIds: n.serviceTypeIds, when: n.startDate || n.endDate ? "dates" : "ongoing", startDate: n.startDate ?? "", endDate: n.endDate ?? "" });
   const badDates = draft?.when === "dates" && (!draft.startDate && !draft.endDate || (!!draft.startDate && !!draft.endDate && draft.endDate < draft.startDate));
   const editingNote = draft?.id ? d?.notes.find((n) => n.id === draft.id) : null;
+  const blocked = () => (!draft ? null : !draft.body.trim() ? "the note has no words in it. Type it, or press Cancel on it."
+    : draft.scope === "round" && !draft.roundIds.length ? "tick the services the note is for, or choose Every service."
+    : badDates ? "check the note's dates: give a From or a To day, with To after From." : null);
+  useEffect(() => { onSaver?.(drafting ? { blocked, save: putNote } : null); });
+  useEffect(() => () => onSaver?.(null), [onSaver]);
   const form = draft && (
     <div className="stack tech-note-form" data-package-note-form>
       <label>{draft.id ? "Note for the tech" : "New note for the tech"}<textarea autoFocus maxLength={2000} value={draft.body} onChange={(ev) => setDraft({ ...draft, body: ev.target.value })} placeholder="Water the plugs well after aerating." /></label>
@@ -1252,7 +1341,13 @@ function PackageTechNotes({ e, info, onChanged, onUnsaved }: { e: Enrollment; in
 }
 
 /** Edit package → Settings: crew, what happens when the season ends, notes for the office, prices and level billing. */
-function PackageSettings({ e, today, onChanged, onUnsaved }: { e: Enrollment; today: string; onChanged: (msg?: string) => void; onUnsaved?: (on: boolean) => void }) {
+function PackageSettings({ e, today, onChanged, onUnsaved, onSaver, onPricesUnsaved, onPricesSaver, onSaveAll }: {
+  e: Enrollment; today: string; onChanged: (msg?: string) => void; onUnsaved?: (on: boolean) => void; onSaver?: (saver: PartSaver | null) => void;
+  /** Edit prices, inside this tab, has its own changes and its own saver. */
+  onPricesUnsaved?: (on: boolean) => void; onPricesSaver?: (saver: PartSaver | null) => void;
+  /** The pop-up's Save (Enter in a box here presses it). */
+  onSaveAll?: () => void;
+}) {
   const [renewal, setRenewal] = useState<PackageRenewal>(e.renewal);
   const [crewId, setCrewId] = useState(e.crew?.id ?? "");
   const [notes, setNotes] = useState(e.notes ?? "");
@@ -1260,24 +1355,39 @@ function PackageSettings({ e, today, onChanged, onUnsaved }: { e: Enrollment; to
   const [said, setSaid] = useState<string | null>(null);
   const save = useAction();
   const running = e.status === "active" || e.status === "paused";
-  const changed = renewal !== e.renewal || crewId !== (e.crew?.id ?? "") || notes !== (e.notes ?? "");
+  // What was last sent and taken: nothing is waiting, though the package shown here is re-read a moment later.
+  const [sent, setSent] = useState<string | null>(null);
+  const now = JSON.stringify([renewal, crewId, notes]);
+  const changed = (renewal !== e.renewal || crewId !== (e.crew?.id ?? "") || notes !== (e.notes ?? "")) && now !== sent;
   useEffect(() => { onUnsaved?.(changed); return () => onUnsaved?.(false); }, [changed, onUnsaved]);
+  const put = async () => {
+    await api(`/packages/enrollments/${e.id}`, { method: "PUT", body: { renewal, crewId, notes } });
+    setSent(now);
+    setSaid("Saved.");
+    onChanged(`${e.packageName}: settings saved.`);
+    return "saved.";
+  };
+  useEffect(() => { onSaver?.(changed ? { blocked: () => null, save: put } : null); });
+  useEffect(() => () => onSaver?.(null), [onSaver]);
   const yard = e.yard === "mixed" ? "Some rounds on part of the yard" : PACKAGE_YARD_LABELS[e.yard ?? "inherit"];
   return (
     <div className="stack" data-package-settings>
-      <form className="stack" onSubmit={(ev) => { ev.preventDefault(); save.run(async () => { await api(`/packages/enrollments/${e.id}`, { method: "PUT", body: { renewal, crewId, notes } }); setSaid("Saved."); onChanged(`${e.packageName}: settings saved.`); }); }}>
+      <form className="stack" onSubmit={(ev) => { ev.preventDefault(); if (onSaveAll) onSaveAll(); else save.run(put); }}>
         <div className="formgrid">
           <label title="Also goes on this package's work orders still on the waiting list">Truck<CrewSelect value={crewId} onChange={setCrewId} /></label>
           <label>When the season ends<select value={renewal} onChange={(ev) => setRenewal(ev.target.value as PackageRenewal)}>{PACKAGE_RENEWALS.map((r) => <option key={r} value={r}>{PACKAGE_RENEWAL_LABELS[r]}</option>)}</select></label>
           <label>Yard<input readOnly value={yard} title="Change it with Edit prices, below" /></label>
         </div>
         <label>Notes for the office <span className="muted">(optional; the tech doesn&apos;t see these)</span><textarea maxLength={2000} value={notes} onChange={(ev) => setNotes(ev.target.value)} /></label>
-        {said && !changed && <p className="notice" role="status" style={{ margin: 0 }}>{said}</p>}
+        {said && !changed && !onSaveAll && <p className="notice" role="status" style={{ margin: 0 }}>{said}</p>}
         <ErrorBox error={save.error} />
-        <div className="row">
-          <button className="btn primary" disabled={save.busy || !changed}>{save.busy ? "Saving…" : "Save"}</button>
-          {changed && <button type="button" className="btn" onClick={() => { setRenewal(e.renewal); setCrewId(e.crew?.id ?? ""); setNotes(e.notes ?? ""); }}>Undo changes</button>}
-        </div>
+        {changed && (
+          <div className="row">
+            {!onSaveAll && <button className="btn primary" disabled={save.busy}>{save.busy ? "Saving…" : "Save"}</button>}
+            <button type="button" className="btn" onClick={() => { setRenewal(e.renewal); setCrewId(e.crew?.id ?? ""); setNotes(e.notes ?? ""); }}>Undo changes</button>
+            {onSaveAll && <span className="muted" style={{ fontSize: 13 }}>Not saved until you press Save, below.</span>}
+          </div>
+        )}
       </form>
       {running && (
         <div className="stack" style={{ gap: 6, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
@@ -1285,7 +1395,7 @@ function PackageSettings({ e, today, onChanged, onUnsaved }: { e: Enrollment; to
             <span className="muted" style={{ fontSize: 13 }}>Prices: each service&apos;s regular price and this season&apos;s, with their history, and the yard it&apos;s done on.</span>
             {!pricing && <button type="button" className="btn" onClick={() => setPricing(true)}>Edit prices…</button>}
           </div>
-          {pricing && <EditPrices e={e} today={today} onClose={() => setPricing(false)} onDone={(msg) => { setPricing(false); onChanged(msg); }} />}
+          {pricing && <EditPrices e={e} today={today} onClose={() => setPricing(false)} onDone={(msg) => { setPricing(false); onChanged(msg); }} onUnsaved={onPricesUnsaved} onSaver={onPricesSaver} />}
         </div>
       )}
       {running && (
@@ -1324,7 +1434,7 @@ function priceChangeText(c: PriceChangeRow) {
  * rounds still to come this season, and every renewal). From next season: what it renews at; this season stays.
  * Temporary: this season only; it renews at the regular price.
  */
-function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: string; onClose: () => void; onDone: (msg: string) => void }) {
+function EditPrices({ e, today, onClose, onDone, onUnsaved, onSaver }: { e: Enrollment; today: string; onClose: () => void; onDone: (msg: string) => void; onUnsaved?: (on: boolean) => void; onSaver?: (saver: PartSaver | null) => void }) {
   const rounds = e.rounds.filter((r) => r.included && r.unitPriceCents != null);
   const [kind, setKind] = useState<PackagePriceChange>("permanent");
   // What each box starts on: this season's price for a temporary change, the regular price for the other two.
@@ -1377,21 +1487,30 @@ function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: strin
   const comingNow = coming.reduce((s, r) => s + amount(r, kind === "renewal" ? r.unitPriceCents! : next(r) ?? r.unitPriceCents!), 0);
   const renewsWas = rounds.reduce((s, r) => s + amount(r, r.regularPriceCents ?? r.unitPriceCents!), 0);
   const renewsNow = rounds.reduce((s, r) => s + amount(r, kind !== "temporary" ? next(r) ?? r.regularPriceCents ?? r.unitPriceCents! : r.regularPriceCents ?? r.unitPriceCents!), 0);
-  const submit = () => save.run(async () => {
+  /** Saves the yard and the prices; answers with what changed, in words. */
+  const apply = async (): Promise<string> => {
     // The yard first: its work orders still to come are done on the new part of the lawn.
     let yardWords = "";
     if (yardChanged) {
       const y = await api<{ workOrdersChanged: number }>(`/packages/enrollments/${e.id}/yard`, { method: "PUT", body: { yard } });
-      yardWords = `${e.packageName} is ${yard === "whole" ? "for the entire lawn" : (yard === "front" ? "front yard only" : "back yard only")} now (${y.workOrdersChanged} work order${y.workOrdersChanged === 1 ? "" : "s"} still to come changed, and every renewal). `;
-      if (!changed.length) { onDone(`${yardWords}Prices stay as they were.`); return; }
+      // Every choice in its own words ("Follows the property" and "Part of the lawn" are not "back yard only").
+      const yardSaid = yard === "inherit" ? "follows the property" : yard === "whole" ? "is for the entire lawn" : yard === "partial" ? "is for part of the lawn" : `is ${yard} yard only`;
+      yardWords = `${e.packageName} ${yardSaid} now (${y.workOrdersChanged} work order${y.workOrdersChanged === 1 ? "" : "s"} still to come changed, and every renewal). `;
+      if (!changed.length) return `${yardWords}Prices stay as they were.`;
     }
     const r = await api<{ changed: { rounds: number; workOrders: number; leftAlone: number } }>(`/packages/enrollments/${e.id}/prices`, { method: "PUT", body: { kind, rounds: changed.map((x) => ({ roundId: x.roundId, unitPriceCents: typed(x) })) } });
     const c = r.changed;
-    if (!c.rounds) { onDone(`${yardWords}${e.packageName}: no prices changed.`); return; }
+    if (!c.rounds) return `${yardWords}${e.packageName}: no prices changed.`;
     const head = `${e.packageName}: ${c.rounds} round${c.rounds === 1 ? "" : "s"} changed ${when}. ${kind === "renewal" ? "This season's work orders stay as they are." : `${c.workOrders} work order${c.workOrders === 1 ? "" : "s"} updated.`}`;
     const done = c.leftAlone ? ` ${c.leftAlone} already started, done or invoiced ${c.leftAlone === 1 ? "keeps" : "keep"} what ${c.leftAlone === 1 ? "it was" : "they were"} charged this season.` : "";
-    onDone(`${yardWords}${head}${done} ${kind !== "temporary" ? "It renews at the new prices." : "It renews at the regular prices."}`);
-  });
+    return `${yardWords}${head}${done} ${kind !== "temporary" ? "It renews at the new prices." : "It renews at the regular prices."}`;
+  };
+  const submit = () => save.run(async () => onDone(await apply()));
+  // Inside Edit package, the pop-up's one Save takes these changes too.
+  const waiting = changed.length > 0 || yardChanged;
+  useEffect(() => { onUnsaved?.(waiting); return () => onUnsaved?.(false); }, [waiting, onUnsaved]);
+  useEffect(() => { onSaver?.(waiting ? { blocked: () => (bad ? "check the prices: each needs an amount of 0 or more." : null), save: async () => { const msg = await apply(); onDone(msg); return msg; } } : null); });
+  useEffect(() => () => onSaver?.(null), [onSaver]);
   return (
     <form className="stack todo-form" style={{ margin: "8px 0" }} data-edit-prices onSubmit={(ev) => { ev.preventDefault(); submit(); }}>
       <strong>Edit prices: {e.packageName}</strong>
