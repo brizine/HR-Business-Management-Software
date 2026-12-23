@@ -915,6 +915,9 @@ export function WorkloadStrip({ today, selectedMinutes, onPick, reloadKey, day, 
         <span className="row" style={{ gap: 4, marginLeft: "auto" }}>
           <button type="button" className="btn sm" aria-label="Previous week" disabled={!past && from <= today} onClick={() => setFrom(!past && plusDays(from, -7) < today ? today : plusDays(from, -7))}>‹</button>
           <button type="button" className="btn sm" onClick={() => setFrom(today)} disabled={from === today}>This week</button>
+          {/* Jump to any date: the strip starts on it. */}
+          <input type="date" className="sm" value={from} min={past ? undefined : today} aria-label="Jump to a date" title="Show the week starting on this day" style={{ width: "auto", padding: "2px 6px" }}
+            onChange={(e) => { const d = e.target.value; if (/^\d{4}-\d{2}-\d{2}$/.test(d)) setFrom(!past && d < today ? today : d); }} />
           <button type="button" className="btn sm" aria-label="Next week" onClick={() => setFrom(plusDays(from, 7))}>›</button>
         </span>
       </div>
