@@ -191,7 +191,7 @@ export const CUSTOMER_COLUMNS: readonly CustomerColumn[] = [
   { key: "source", label: "Lead source", group: "Customer", sort: true },
   { key: "since", label: "Customer since", group: "Customer", sort: true },
   { key: "automationsOff", label: "Automations off", group: "Customer" },
-  { key: "phone", label: "Phone", group: "Contact", default: true },
+  { key: "phone", label: "Cell phone", group: "Contact", default: true },
   { key: "altPhone", label: "Other phone", group: "Contact" },
   { key: "email", label: "Email", group: "Contact", sort: true, default: true },
   { key: "delivery", label: "Invoices sent by", group: "Contact" },
