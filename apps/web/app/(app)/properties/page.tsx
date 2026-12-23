@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { PROPERTY_PAGE_SIZES, PROPERTY_TREAT_LABELS, parsePropertyFilters, propertyFilterFields, statusWord, type PropertyFilter } from "@crewdesk/shared";
 import { api } from "@/lib/api";
+import { AlreadyHere, useAddAnyway } from "@/components/already-here";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
@@ -279,18 +280,26 @@ function AddProperty({ tags, onCancel, onSaved }: { tags: any[]; onCancel: () =>
   const [value, setValue] = useState(propertyFormValue());
   const [billTo, setBillTo] = useState<{ id: string; name: string } | null>(null);
   const { busy, error, run } = useAction();
+  // What is already at this address: the same place entered twice is two places to schedule and bill.
+  const dup = useAddAnyway();
+  const look = { street: value.street, zip: value.zip };
   return (
     <form className="card stack" onSubmit={(e) => {
       e.preventDefault();
-      run(async () => { const p = await api<{ id: string }>("/properties", { body: { ...propertyBody(value), ...(billTo ? { billToCustomerId: billTo.id } : {}) } }); onSaved(p.id); });
+      run(async () => {
+        if (!(await dup.ok({ places: look }, "this property"))) return;
+        const p = await api<{ id: string }>("/properties", { body: { ...propertyBody(value), ...(billTo ? { billToCustomerId: billTo.id } : {}) } }); onSaved(p.id);
+      });
     }}>
       <h2 style={{ fontSize: 16, margin: 0 }}>New Property</h2>
       <PropertyFields value={value} onChange={setValue} tags={tags} />
+      <AlreadyHere places={look} />
       {billTo ? (
         <div className="row">Bill-to: <strong>{billTo.name}</strong><button type="button" className="btn" onClick={() => setBillTo(null)}>Change</button></div>
       ) : <CustomerPicker label="Bill-to customer (who gets the invoices; can be added later)" onPick={setBillTo} />}
       <ErrorBox error={error} />
       <div className="row"><button className="btn primary" disabled={busy}>Save property</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
+      {dup.dialog}
     </form>
   );
 }

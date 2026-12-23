@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { CUSTOMER_PAGE_SIZES, DEFAULT_CUSTOMER_COLUMNS, cancelEffectsText, describeFilter, filterField, parseCustomerFilters, type CustomerFilter } from "@crewdesk/shared";
 import { api } from "@/lib/api";
+import { AlreadyHere, useAddAnyway, type PersonLookup } from "@/components/already-here";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
@@ -352,14 +353,24 @@ function AddCustomer({ tags, lead, onCancel, onSaved }: { tags: any[]; lead?: bo
   const [property, setProperty] = useState(propertyFormValue());
   const { busy, error, run } = useAction();
   const billingAddress = { street: value.billingStreet, city: value.billingCity, state: value.billingState, zip: value.billingZip };
+  const prop = sameAsBilling ? { ...property, ...billingAddress } : property;
+  // Whoever may already be this person: by phone, email, name, company name, or the service address being added.
+  const dup = useAddAnyway();
+  const look: PersonLookup = {
+    phone: value.phone, altPhone: value.altPhone, email: value.email, billingEmail: value.billingEmail, first: value.firstName, last: value.lastName, company: value.companyName,
+    ...(withProperty ? { street: prop.street, zip: prop.zip } : {}),
+  };
   return (
     <form className="card stack" onSubmit={(e) => {
       e.preventDefault();
-      const prop = sameAsBilling ? { ...property, ...billingAddress } : property;
       const body = { ...customerBody(value), ...(withProperty ? { property: propertyBody(prop) } : {}) };
-      run(async () => { const c = await api<{ id: string }>("/customers", { body }); onSaved(c.id); });
+      run(async () => {
+        if (!(await dup.ok({ people: look }, value.status === "lead" ? "this lead" : "this customer"))) return;
+        const c = await api<{ id: string }>("/customers", { body }); onSaved(c.id);
+      });
     }}>
       <h2 style={{ fontSize: 16, margin: 0 }}>{lead ? "New Lead" : "New Customer"}</h2>
+      <AlreadyHere people={look} />
       <CustomerFields value={value} onChange={setValue} tags={tags} showStatus />
       <label className="check"><input type="checkbox" checked={withProperty} onChange={(e) => setWithProperty(e.target.checked)} /> Add their service address now (they&apos;ll be its bill-to)</label>
       {withProperty && (
@@ -386,6 +397,7 @@ function AddCustomer({ tags, lead, onCancel, onSaved }: { tags: any[]; lead?: bo
         <button className="btn primary" disabled={busy}>Save customer</button>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
       </div>
+      {dup.dialog}
     </form>
   );
 }

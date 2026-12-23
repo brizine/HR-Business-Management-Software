@@ -18,6 +18,7 @@ import { cardOnFileCheck } from "../lib/paymentMethods";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { assignCustomer, checkTags, customerInCompany, nextCustomerNumber, propertiesFollowCustomer, recordTagChanges, type Tx } from "../lib/crm";
+import { asId, customerMatches, type CustomerLookup } from "../lib/duplicates";
 import { offersFollowNumber } from "../lib/texting";
 import { saveCustomerContacts, saveCustomerContact } from "../lib/contactTexting";
 import { offersForNewCustomer, recordConsent } from "../lib/consents";
@@ -234,6 +235,15 @@ const routes: FastifyPluginAsync = async (app) => {
     // The property's pin (its address found on the map) and, from the pin, its map code.
     if (firstProperty) await placeProperty(companyId, firstProperty);
     return { ...created, name: customerName(created), propertyId: firstProperty };
+  });
+
+  /**
+   * Customers who may already be the person being added: the same phone, email, name, company name or service
+   * address. The forms that add a customer or a lead show these first; nothing is changed, and nothing is refused.
+   */
+  app.get<{ Querystring: CustomerLookup }>("/matches", async (req) => {
+    const { phone, altPhone, email, billingEmail, first, last, company, street, zip, except } = req.query;
+    return { rows: await customerMatches(req.user.companyId, { phone, altPhone, email, billingEmail, first, last, company, street, zip, except: asId(except) }) };
   });
 
   app.get<{ Params: { id: string } }>("/:id", async (req) => {

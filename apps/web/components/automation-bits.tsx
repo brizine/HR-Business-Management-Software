@@ -80,7 +80,11 @@ export function HwToggle({ on, onChange, disabled, label, title }: { on: boolean
 }
 
 /** Homeworks' Yes / No box ("Delete Automation — Are you sure you want to delete this Automation?"). */
-export function ConfirmDialog({ title, message, onYes, onNo, busy }: { title: string; message: ReactNode; onYes: () => void; onNo: () => void; busy?: boolean }) {
+export function ConfirmDialog({ title, message, onYes, onNo, busy, yes = "Yes", no: noWord = "No" }: {
+  title: string; message: ReactNode; onYes: () => void; onNo: () => void; busy?: boolean;
+  /** The buttons' own words, where Yes and No would leave it unclear what happens ("Add anyway" / "Go back"). */
+  yes?: string; no?: string;
+}) {
   const no = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     no.current?.focus();
@@ -94,8 +98,8 @@ export function ConfirmDialog({ title, message, onYes, onNo, busy }: { title: st
         <div className="hw-dialog-head"><span>{title}</span><button type="button" className="hw-dialog-x" aria-label="Close" onClick={onNo}>×</button></div>
         <div className="hw-dialog-body">{message}</div>
         <div className="hw-dialog-foot">
-          <button type="button" className="btn primary" disabled={busy} onClick={onYes}>Yes</button>
-          <button type="button" className="btn hw-soft" ref={no} onClick={onNo}>No</button>
+          <button type="button" className="btn primary" disabled={busy} onClick={onYes}>{yes}</button>
+          <button type="button" className="btn hw-soft" ref={no} onClick={onNo}>{noWord}</button>
         </div>
       </div>
     </div>

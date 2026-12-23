@@ -13,6 +13,7 @@ import { binConversation } from "../lib/binMessages";
 import { consentsFor } from "../lib/consents";
 import { recordTextAgreement, textAgreementFor } from "../lib/contactTexting";
 import { customerInCompany, type Tx } from "../lib/crm";
+import { customerMatches } from "../lib/duplicates";
 import { HttpError, parse } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { fillTemplateText, templateVars } from "../lib/templates";
@@ -548,39 +549,8 @@ const routes: FastifyPluginAsync = async (app) => {
    * email, name or service address. Nothing is changed.
    */
   app.get<{ Querystring: { phone?: string; first?: string; last?: string; email?: string; street?: string } }>("/matches", manager, async (req) => {
-    const { companyId } = req.user;
-    const clean = (v: string | undefined, max: number) => (v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
-    const esc = (v: string) => v.replace(/[%_\\]/g, (m) => `\\${m}`);
-    const ten = (req.query.phone ?? "").replace(/\D/g, "").slice(-10);
-    const email = clean(req.query.email, 200).toLowerCase();
-    const first = clean(req.query.first, 80).toLowerCase(), last = clean(req.query.last, 80).toLowerCase();
-    // "123 Main St" matches whatever starts "123 main".
-    const street = clean(req.query.street, 120).toLowerCase().split(" ").slice(0, 2).join(" ");
-    const cols = { id: customers.id, number: customers.number, kind: customers.kind, firstName: customers.firstName, lastName: customers.lastName, companyName: customers.companyName, status: customers.status, phone: customers.phone, email: customers.email };
-    const found = new Map<string, { id: string; name: string; number: number; status: string; why: string; detail: string }>();
-    const add = (rows: { id: string; number: number; kind: string; firstName: string | null; lastName: string | null; companyName: string | null; status: string; phone: string | null; email: string | null }[], why: string, detail?: (id: string) => string | undefined) => {
-      for (const c of rows) if (!found.has(c.id) && found.size < 8) found.set(c.id, { id: c.id, name: customerName(c), number: c.number, status: c.status, why, detail: detail?.(c.id) ?? (c.phone ? formatPhone(c.phone) : c.email ?? "") });
-    };
-    const mine = eq(customers.companyId, companyId);
-    const newest = [sql`${customers.status} = 'cancelled'`, desc(customers.createdAt)] as const;
-    if (ten.length === 10) {
-      add(await db.select(cols).from(customers).where(and(mine, or(sql`right(regexp_replace(coalesce(${customers.phone}, ''), '\\D', '', 'g'), 10) = ${ten}`, sql`right(regexp_replace(coalesce(${customers.altPhone}, ''), '\\D', '', 'g'), 10) = ${ten}`,
-        sql`exists (select 1 from customer_contacts k where k.customer_id = "customers"."id" and right(regexp_replace(coalesce(k.phone, ''), '\\D', '', 'g'), 10) = ${ten})`))).orderBy(...newest).limit(4), "Same phone number");
-    }
-    if (/^[^@\s]+@[^@\s]+$/.test(email)) {
-      add(await db.select(cols).from(customers).where(and(mine, or(sql`lower(${customers.email}) = ${email}`, sql`lower(${customers.billingEmail}) = ${email}`))).orderBy(...newest).limit(4), "Same email", () => email);
-    }
-    if (last.length >= 2) {
-      add(await db.select(cols).from(customers).where(and(mine, sql`lower(${customers.lastName}) = ${last}`, first ? sql`lower(coalesce(${customers.firstName}, '')) like ${`${esc(first.slice(0, 3))}%`}` : undefined)).orderBy(...newest).limit(4), first ? "Same name" : "Same last name");
-    }
-    if (/^\d+ \S{2,}/.test(street)) {
-      const rows = await db.select({ ...cols, street: properties.street, city: properties.city }).from(propertyAssignments)
-        .innerJoin(properties, eq(properties.id, propertyAssignments.propertyId)).innerJoin(customers, eq(customers.id, propertyAssignments.customerId))
-        .where(and(mine, isNull(propertyAssignments.endDate), sql`lower(${properties.street}) like ${`${esc(street)}%`}`)).orderBy(...newest).limit(4);
-      const at = new Map(rows.map((r) => [r.id, [r.street, r.city].filter(Boolean).join(", ")]));
-      add(rows, "Same service address", (id) => at.get(id));
-    }
-    return { rows: [...found.values()] };
+    const { phone, first, last, email, street } = req.query;
+    return { rows: await customerMatches(req.user.companyId, { phone, first, last, email, street }) };
   });
 
   /* ── Send Text Messages: who it can go to ── */

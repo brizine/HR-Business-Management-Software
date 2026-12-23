@@ -21,6 +21,7 @@ import { companyToday } from "../lib/payRates";
 import { billingSettings } from "../lib/invoices";
 import { cardOnFileCheck } from "../lib/paymentMethods";
 import { assignCustomer, checkTags, customerInCompany, leadIfBillToIsLead, propertyInCompany, recordTagChanges, type Tx } from "../lib/crm";
+import { asId, propertyMatches } from "../lib/duplicates";
 import { idList } from "./customers";
 import { propertyFilterSql } from "../lib/propertyFilters";
 import { retreatUpcomingWork } from "../lib/whereToTreat";
@@ -190,6 +191,15 @@ const routes: FastifyPluginAsync = async (app) => {
     // Its pin (the address found on the map) and, from the pin, its map code.
     await placeProperty(companyId, made.id);
     return propertyInCompany(db, companyId, made.id);
+  });
+
+  /**
+   * Properties already at a street address, with who is on each: the forms that add a property show these first
+   * (the same address typed twice is two places to schedule and bill). Nothing is changed, and nothing is refused.
+   */
+  app.get<{ Querystring: { street?: string; zip?: string; except?: string } }>("/matches", async (req) => {
+    const { street, zip, except } = req.query;
+    return { rows: await propertyMatches(req.user.companyId, { street, zip, except: asId(except) }) };
   });
 
   app.get<{ Params: { id: string } }>("/:id", async (req) => {

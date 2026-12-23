@@ -7,6 +7,7 @@ import {
   CUSTOMER_KIND_LABELS, customerName, statusWord, PROPERTY_ROLE_LABELS,
   cancelEffectsText, type CancelEffects, type CustomerKind, type PropertyRole } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
+import { AlreadyHere, useAddAnyway } from "@/components/already-here";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { LinkedTodos } from "@/components/todos";
@@ -329,14 +330,21 @@ function AddProperty({ customerId, tags, onDone }: { customerId: string; tags: a
   const [value, setValue] = useState(propertyFormValue());
   const [role, setRole] = useState<"bill_to" | "resident">("bill_to");
   const { busy, error, run } = useAction();
+  // What is already at this address (theirs, or someone else's): shown before a second one is made.
+  const dup = useAddAnyway();
+  const look = { street: value.street, zip: value.zip };
   return (
     <form className="card inset stack" style={{ marginTop: 12 }} onSubmit={(e) => {
       e.preventDefault();
       const body = { ...propertyBody(value), ...(role === "bill_to" ? { billToCustomerId: customerId } : { residentIds: [customerId] }) };
-      run(async () => { onDone(await api("/properties", { body })); });
+      run(async () => {
+        if (!(await dup.ok({ places: look }, "this property"))) return;
+        onDone(await api("/properties", { body }));
+      });
     }}>
       <p className="muted" style={{ margin: 0 }}>A new service address. To put this customer on an address that&apos;s already in Crewdesk, open that property and use &quot;Add a person&quot;.</p>
       <PropertyFields value={value} onChange={setValue} tags={tags} />
+      <AlreadyHere places={look} />
       <label>This customer is the
         <select value={role} onChange={(e) => setRole(e.target.value as "bill_to" | "resident")}>
           <option value="bill_to">Bill-to (gets the invoices)</option>
@@ -345,6 +353,7 @@ function AddProperty({ customerId, tags, onDone }: { customerId: string; tags: a
       </label>
       <ErrorBox error={error} />
       <div className="row"><button className="btn primary" disabled={busy}>Add property</button><button type="button" className="btn" onClick={() => onDone()}>Cancel</button></div>
+      {dup.dialog}
     </form>
   );
 }

@@ -6,6 +6,7 @@ import {
   ESTIMATE_STATUS_LABELS, INCOME_ACCOUNTS, formatPhoneTyping, bundleDiscountLabel, depositCents, describeDepositRule, estimateDiscountLabel, estimateLineAmount, estimateTotals, formatMoney, lineMaterialCents, lineTaxRate, priceFor, taxRateFor, type EstimateStatus as Status, lineTextFor, rewordForArea, withAreaNote, YARDS, YARD_LABELS, followsYard, yardOf, type Yard,
 } from "@crewdesk/shared";
 import { api, fmtDate, today } from "@/lib/api";
+import { AlreadyHere, useAddAnyway, type PersonLookup } from "./already-here";
 import { useMenus } from "@/components/menu-select";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
@@ -55,6 +56,9 @@ function NewLead({ onAdded, onCancel }: { onAdded: (c: { id: string; name: strin
   const sources = useMenus().leadSources;
   const [f, setF] = useState({ firstName: "", lastName: "", phone: "", email: "", street: "", city: "", state: "OK", zip: "", source: "" });
   const add = useAction();
+  // Whoever may already be this person: the estimate can go to them instead of a second record.
+  const dup = useAddAnyway();
+  const look: PersonLookup = { phone: f.phone, email: f.email, first: f.firstName, last: f.lastName, street: f.street, zip: f.zip };
   const field = (k: keyof typeof f, label: string, more: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label>{label}<input value={f[k]} onChange={(e) => setF({ ...f, [k]: k === "phone" ? formatPhoneTyping(e.target.value) : e.target.value })} {...more} /></label>
   );
@@ -62,6 +66,7 @@ function NewLead({ onAdded, onCancel }: { onAdded: (c: { id: string; name: strin
     if (!f.firstName.trim() && !f.lastName.trim()) throw new Error("Enter their name");
     if (!f.phone.trim() && !f.email.trim()) throw new Error("Enter a phone number or an email, so the estimate can be sent");
     if (!f.street.trim()) throw new Error("Enter the service address");
+    if (!(await dup.ok({ people: look }, "this lead"))) return;
     const c = await api<{ id: string; name: string; propertyId: string | null }>("/customers", {
       body: {
         status: "lead", firstName: f.firstName, lastName: f.lastName, phone: f.phone, email: f.email, source: f.source || undefined,
@@ -74,6 +79,7 @@ function NewLead({ onAdded, onCancel }: { onAdded: (c: { id: string; name: strin
   return (
     <div className="card stack" data-new-lead style={{ background: "var(--panel-2, transparent)" }}>
       <div><strong>New lead</strong> <span className="muted">· goes on the Customers list as a lead. They become a customer when they accept.</span></div>
+      <AlreadyHere people={look} useLabel="Use them for this estimate" onUse={(m) => onAdded({ id: m.id, name: m.name, propertyId: null })} />
       <div className="formgrid">
         {field("firstName", "First name", { maxLength: 100, autoFocus: true })}
         {field("lastName", "Last name", { maxLength: 100 })}
@@ -95,6 +101,7 @@ function NewLead({ onAdded, onCancel }: { onAdded: (c: { id: string; name: strin
         <button type="button" className="btn primary" disabled={add.busy} onClick={run}>Add the lead and carry on</button>
         <button type="button" className="btn" onClick={onCancel}>Pick an existing customer instead</button>
       </div>
+      {dup.dialog}
     </div>
   );
 }
