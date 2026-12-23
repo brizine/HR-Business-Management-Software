@@ -17,10 +17,11 @@ import {
 } from "@crewdesk/shared";
 import { db } from "../db";
 import { propertyInService, type Tx } from "../lib/crm";
-import { cancellations, companies, techNoteViews, techNotes, crewMembers, crews, crmTags, customers, employees, estimates, invoiceLines, invoicePayments, invoices, properties, propertyAssignments, propertyContacts, propertyPackages, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits } from "../db/schema";
+import { cancellations, companies, techNoteViews, techNotes, crewMembers, crews, crmTags, customers, employees, estimates, invoiceLines, invoicePayments, invoices, properties, propertyAssignments, propertyContacts, propertyPackages, serviceTypes, visitAssignees, visitFiles, visitFormEntries, visitLines, visitProducts, visitWeather, visits, visitSeries } from "../db/schema";
 import { followTruckDay, myTruckOn } from "../lib/truckDays";
 import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, entryPdf, formHistory, formsByVisit, formsFor, formsLocked, formsStillNeeded, syncVisitForms } from "../lib/visitForms";
 import { authenticate, isManager } from "../lib/auth";
+import { binVisits } from "../lib/binItems";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { retimeStops } from "../lib/stopTimes";
 import { callbackLinks, makeCallback } from "../lib/callbacks";
@@ -42,7 +43,7 @@ import { except, notify } from "../lib/notify";
 import { weatherAfterComplete } from "../lib/weather";
 import { refreshRoutes, unrouteIn } from "../lib/dispatch";
 import { moveLaterServices, movedBy } from "../lib/laterServices";
-import { changeSeries, createSeriesRow, customerSeries, pauseSeries, resumeSeries, seriesEdited, seriesInfo, seriesStopped, setSeriesSkips, skipAdjusted } from "../lib/visitSeries";
+import { changeSeries, createSeriesRow, customerSeries, pauseSeries, resumeSeries, seriesEdited, seriesInfo, setSeriesSkips, skipAdjusted } from "../lib/visitSeries";
 import { agreementsById, checkLevelLink, hasBillableSql, isCovered } from "../lib/levelBilling";
 import { VERIFY_FIRST, waitsForVerifying } from "../lib/instantStart";
 import { actionTime, alreadyDone, fieldActionMeta, recordAction } from "../lib/fieldActions";
@@ -1208,19 +1209,33 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  /** Delete one, or (scope=following) this and the later open ones in its series. Invoiced ones stay. */
+  /**
+   * Delete one, or (scope=following) this and the later open ones in its series. Invoiced ones stay. A finished work
+   * order is the owner's to delete. What is deleted goes to the recycle bin, off its route: put back, it is on its
+   * day again and the series (if it was told to make no more) carries on.
+   */
   app.delete<{ Params: { id: string }; Querystring: { scope?: string } }>("/:id", async (req) => {
     requireManager(req);
+    const { companyId, sub } = req.user;
     const v = await findVisit(req, req.params.id);
+    if (v.status === "completed" && req.user.role !== "owner") throw new HttpError(403, "Only the owner can delete a finished work order");
     const live = sql`exists (select 1 from invoices i where i.id = ${visits.invoiceId} and i.status <> 'void')`;
     if (v.invoiceId && (await db.select({ id: visits.id }).from(visits).where(and(eq(visits.id, v.id), live))).length) throw new HttpError(400, "This work order is on an invoice; void the invoice first");
-    const rows = req.query.scope === "following" && v.seriesId && v.date
-      ? await db.delete(visits).where(and(eq(visits.seriesId, v.seriesId), eq(visits.companyId, req.user.companyId), gte(visits.date, v.date),
-        or(and(inArray(visits.status, ["open", "on_site"]), sql`not ${live}`), eq(visits.id, v.id)))).returning({ id: visits.id })
-      : await db.delete(visits).where(eq(visits.id, v.id)).returning({ id: visits.id });
-    // "This and later": the series makes no more.
-    if (req.query.scope === "following" && v.seriesId) await seriesStopped(req.user.companyId, v.seriesId);
-    return { deleted: rows.length };
+    const following = req.query.scope === "following" && !!v.seriesId && !!v.date;
+    const done = await db.transaction(async (tx) => {
+      const ids = following
+        ? (await tx.select({ id: visits.id }).from(visits).where(and(eq(visits.seriesId, v.seriesId!), eq(visits.companyId, companyId), gte(visits.date, v.date!),
+          or(and(inArray(visits.status, ["open", "on_site"]), sql`not ${live}`), eq(visits.id, v.id))))).map((r) => r.id)
+        : [v.id];
+      const { routeIds } = await unrouteIn(tx, { visitIds: ids });
+      // "This and later": the series makes no more.
+      const [series] = following ? await tx.select({ stoppedAt: visitSeries.stoppedAt }).from(visitSeries).where(and(eq(visitSeries.id, v.seriesId!), eq(visitSeries.companyId, companyId))) : [];
+      const deleted = await binVisits(tx, { companyId, byId: sub }, ids, { asOne: following, revert: series ? { table: "visit_series", id: v.seriesId!, was: { stopped_at: series.stoppedAt } } : undefined });
+      if (series) await tx.update(visitSeries).set({ stoppedAt: new Date() }).where(eq(visitSeries.id, v.seriesId!));
+      return { deleted, routeIds };
+    });
+    await refreshRoutes(companyId, done.routeIds);
+    return { deleted: done.deleted };
   });
 };
 

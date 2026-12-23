@@ -3,6 +3,7 @@ import {
   BACK_REASON_LABELS, BACK_REASON_PHRASES, DEFAULT_START_TIME, PREVISIT_WEATHER_REASON, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, DISPATCH_ROUTING, END, NO_DAY_PLAN, START, TRAFFIC_DEFAULT_CAP, TRAFFIC_PROVIDERS, TRAFFIC_PROVIDER_NAMES, crewFactor, customerName, eventKey, visitStopped, visitWorkedMinutes, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
   type DayPlan, type DispatchEditInput, type DispatchRouting, type DispatchSettings, type DispatchSettingsInput, type DriveModel, type EventKind, type LearningInfo, type Leg, type Measured, type Pt, type RouteOrder, type RoutePointInput, type RouteSaveInput, type TrafficProvider,
 } from "@crewdesk/shared";
+import { binTodos, binVisits } from "./binItems";
 import { db } from "../db";
 import {
   companies, crewMembers, crews, customers, dispatchRoutes, dispatchStops, driveLearning, employees, holidays, invoices, properties, todoAssignees, todoFiles, todoNotes, todos,
@@ -764,20 +765,24 @@ export async function duplicateEvents(companyId: string, by: string, keys: strin
   return { duplicated: made.length, keys: made };
 }
 
-/** Deletes events (a work order on a live invoice stays). Their stops go with them and the routes close up. */
-export async function deleteEvents(companyId: string, keys: string[]) {
+/**
+ * Deletes events, each to the recycle bin as its own item. A work order on a live invoice stays (`kept`), and so does
+ * a finished one unless the owner is deleting (`keptFinished`). Their stops go with them and the routes close up.
+ */
+export async function deleteEvents(companyId: string, keys: string[], by: { id: string; owner: boolean }) {
   const r = await rowsFor(companyId, keys);
   const invIds = r.visitRows.map((v) => v.invoiceId).filter((x): x is string => !!x);
   const live = new Set((invIds.length ? await db.select({ id: invoices.id }).from(invoices).where(and(inArray(invoices.id, invIds), sql`${invoices.status} <> 'void'`)) : []).map((i) => i.id));
-  const visitIds = r.visitRows.filter((v) => !v.invoiceId || !live.has(v.invoiceId)).map((v) => v.id);
+  const free = r.visitRows.filter((v) => !v.invoiceId || !live.has(v.invoiceId));
+  const visitIds = free.filter((v) => by.owner || v.status !== "completed").map((v) => v.id);
   const done = await db.transaction(async (tx) => {
     const res = await unrouteIn(tx, { visitIds, todoIds: r.todoIds });
-    if (visitIds.length) await tx.delete(visits).where(inArray(visits.id, visitIds));
-    if (r.todoIds.length) await tx.delete(todos).where(inArray(todos.id, r.todoIds));
+    await binVisits(tx, { companyId, byId: by.id }, visitIds);
+    await binTodos(tx, { companyId, byId: by.id }, r.todoIds);
     return res;
   });
   await refreshRoutes(companyId, done.routeIds);
-  return { deleted: visitIds.length + r.todoIds.length, kept: r.visitRows.length - visitIds.length };
+  return { deleted: visitIds.length + r.todoIds.length, kept: r.visitRows.length - free.length, keptFinished: free.length - visitIds.length };
 }
 
 /* ───────────── Saving a route ───────────── */

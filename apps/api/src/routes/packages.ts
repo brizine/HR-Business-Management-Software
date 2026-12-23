@@ -13,6 +13,7 @@ import { db } from "../db";
 import { cancellations, crewMembers, crews, customers, employees, packageLines, packages, properties, propertyAssignments, propertyPackagePriceChanges, propertyPackageRounds, propertyPackages, serviceTypes, visitAssignees, visitFormEntries, visitLines, visits, techNotes } from "../db/schema";
 import { assignedTruckOf, truckPeopleOn } from "../lib/truckDays";
 import { authenticate, requireRole } from "../lib/auth";
+import { binDelete } from "../lib/recycleBin";
 import { cancelReasonFor, cancelVisits, holdVisits } from "../lib/cancelling";
 import { refreshRoutes } from "../lib/dispatch";
 import { propertyInCompany, propertyInService, type Tx } from "../lib/crm";
@@ -839,7 +840,8 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!p) notFound("Package");
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(propertyPackages).where(and(eq(propertyPackages.packageId, p.id), ne(propertyPackages.status, "cancelled")));
     if (n) throw new HttpError(400, `${n} ${n === 1 ? "property is" : "properties are"} on this package. Make it inactive instead, or cancel it on ${n === 1 ? "that property" : "those properties"} first.`);
-    await db.delete(packages).where(eq(packages.id, p.id));
+    // To the recycle bin, with its services, rounds and notes.
+    await db.transaction((tx) => binDelete(tx, { companyId: req.user.companyId, byId: req.user.sub, kind: "package", label: `Package: ${p.name}`, detail: p.active ? null : "Inactive" }, "packages", [p.id]));
     return { ok: true };
   });
 

@@ -555,12 +555,14 @@ The parts:
 off every list, count and report straight away; the Recycle Bin keeps a copy of it, with everything that went with
 it, so you can put it back.
 
-- **What goes there today:** clock punches, attendance days, extra pay and pay periods. Deleting any of these is the
-  owner's alone. More kinds of record are being added, each with a **Delete** for the owner on its page.
+- **What goes there today:** clock punches, attendance days, extra pay and pay periods (deleting any of these is the
+  owner's alone); work orders (a finished one is the owner's to delete), to-dos and packages, whoever deletes them.
+  More kinds of record are being added.
 - **The list** is newest first: what it was, when it was deleted and who deleted it. **Show** narrows it to one
   kind, and **Search** finds a name, a date or the person who deleted it.
 - **Put back** returns an item as it was, with what went with it: a punch with its breaks, an attendance day with its
-  punches and the status it had, a pay period with the hours and extra pay deleted with it. If it can't go back,
+  punches and the status it had, a pay period with the hours and extra pay deleted with it, a work order with its
+  lines, notes and photos (on its day, but off the truck's route it was on), a package with its rounds. If it can't go back,
   Crewdesk says why and leaves it in the bin: something it belonged to has since been deleted for good, or something
   else now uses the same day, name or number.
 - **Delete for good** removes an item from the bin. Tick several and use **Delete ticked for good**, or
@@ -1296,7 +1298,8 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     - A cancelled work order keeps its line items, prices, notes, photos and crew. It loses its date (the day
       it had is remembered and shown), so it is off the waiting list, the calendar, Dispatch, route sheets, the
       phone app, the customer's portal and every count, and it can never be invoiced. Nothing can be done to it
-      (edit, Arrived, Completed, Skip) until it's brought back. It can still be deleted for good.
+      (edit, Arrived, Completed, Skip) until it's brought back. It can still be deleted (to the
+      [Recycle Bin](#recycle-bin)).
     - **Where to see them:** the **Cancelled** tab of the **Work Orders** box on the customer's page and on the
       property's page, and **Show → Cancelled** on the Work orders page. A cancelled work order's own page says why it was cancelled, from when, by whom and the day it had.
     - **Reactivate** (the green **power button** on an inactive customer or property, then **Reactivate** in the
@@ -4163,7 +4166,11 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
 - **Changing one:** **Edit** on the work order (a recurring one asks: just this one, or this and the later ones
   that aren't done; moving the date moves them all by as many days, and work orders the series makes later copy
   the change too). Put it **On the waitlist** to take its date off. **Delete** (one, or this and later; deleting
-  "this and later" ends the series); work orders on an invoice stay.
+  "this and later" ends the series); work orders on an invoice stay. A **finished** work order can only be deleted
+  by the owner. A deleted work order goes to the [Recycle Bin](#recycle-bin), where the owner can put it back: it
+  returns on its day with its lines, notes and photos, off any truck's route, and "this and later" comes back
+  together with its series going again. The same goes for events deleted on the Dispatch board (each is its own
+  item in the bin; a finished one stays unless the owner is deleting).
 - **Recurring work orders:**
   - **How it repeats:** **Daily** (every N days, or every weekday), **Weekly** (every N weeks on the days you
     tick, such as Mon and Thu), **Monthly** (on a day of the month, or on the Nth weekday such as the second
@@ -4942,7 +4949,8 @@ Operations menu, the to-do button in the top bar, **+ New → To-do**, or the **
 - **Editing:** **Edit to-do** on the to-do sheet (whoever made it, or a manager). Like Homeworks, **Delete** and
   **Complete** sit at the top while you edit. For a recurring to-do you choose **just this one** or **this one and
   the later ones** that aren't done. Moving the date moves the later ones by the same number of days.
-  **Delete this and later** stops the series.
+  **Delete this and later** stops the series. A deleted to-do goes to the [Recycle Bin](#recycle-bin), where the
+  owner can put it back.
 - **Recurring to-dos** are made one per date (↻ marks them). A customer's or property's page and search show
   each series once, with how many more are coming.
 - **Your page:** the **My Tasks** box lists your to-dos for the next week, along with repair orders and

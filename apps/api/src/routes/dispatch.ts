@@ -78,7 +78,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post("/reschedule", async (req) => rescheduleEvents(req.user.companyId, parse(dispatchRescheduleSchema, req.body)));
   app.post("/waitlist", async (req) => toWaitlist(req.user.companyId, parse(dispatchToWaitlistSchema, req.body)));
   app.post("/duplicate", async (req) => duplicateEvents(req.user.companyId, req.user.sub, parse(dispatchKeysSchema, req.body).keys));
-  app.post("/delete", async (req) => deleteEvents(req.user.companyId, parse(dispatchKeysSchema, req.body).keys));
+  app.post("/delete", async (req) => deleteEvents(req.user.companyId, parse(dispatchKeysSchema, req.body).keys, { id: req.user.sub, owner: req.user.role === "owner" }));
   app.post("/unroute", async (req) => unroute(req.user.companyId, parse(dispatchKeysSchema, req.body).keys));
 
   /* ── The Dispatch board (the Crewdesk plan's): the scheduled work as a list, like the waiting list ── */

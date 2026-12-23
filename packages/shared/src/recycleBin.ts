@@ -9,6 +9,9 @@ export const BIN_KINDS = {
   attendance_day: "Attendance day",
   extra_pay: "Extra pay",
   pay_period: "Pay period",
+  work_order: "Work order",
+  todo: "To-do",
+  package: "Package",
 } as const;
 export type BinKind = keyof typeof BIN_KINDS;
 export const binKindLabel = (kind: string) => (BIN_KINDS as Record<string, string>)[kind] ?? "Other";

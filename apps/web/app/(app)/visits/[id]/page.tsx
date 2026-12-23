@@ -183,14 +183,15 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
               {v.completionNotes && <><dt>Crew notes</dt><dd style={{ whiteSpace: "pre-wrap" }}>{v.completionNotes}</dd></>}
               {v.createdBy && <><dt>Made by</dt><dd>{v.createdBy}</dd></>}
             </dl>
-            {v.canManage && !v.invoiced && (
+            {/* A finished work order is the owner's to delete. Whatever is deleted goes to the Recycle Bin. */}
+            {v.canManage && !v.invoiced && (v.status !== "completed" || me?.user.role === "owner") && (
               <div className="row">
                 {v.seriesId && !gone ? (
                   <>
-                    <button className="btn danger" disabled={act.busy} onClick={() => confirm("Delete just this work order?") && remove("one")}>Delete this one</button>
-                    <button className="btn danger" disabled={act.busy} onClick={() => confirm(`Delete this one and the later open ones (${v.seriesLeft})?`) && remove("following")}>Delete this and later</button>
+                    <button className="btn danger" disabled={act.busy} onClick={() => confirm("Delete just this work order? It goes to the Recycle Bin, where the owner can put it back.") && remove("one")}>Delete this one</button>
+                    <button className="btn danger" disabled={act.busy} onClick={() => confirm(`Delete this one and the later open ones (${v.seriesLeft})? They go to the Recycle Bin together, where the owner can put them back.`) && remove("following")}>Delete this and later</button>
                   </>
-                ) : <button className="btn danger" disabled={act.busy} onClick={() => confirm(held ? "Delete this work order for good? Its prices and notes go with it." : gone ? "Delete this cancelled work order for good? Its prices and notes go with it, and it can't be brought back." : "Delete this work order?") && remove("one")}>Delete</button>}
+                ) : <button className="btn danger" disabled={act.busy} onClick={() => confirm((held ? "Delete this work order? Its prices and notes go with it." : gone ? "Delete this cancelled work order? Its prices and notes go with it." : "Delete this work order?") + " It goes to the Recycle Bin, where the owner can put it back.") && remove("one")}>Delete</button>}
               </div>
             )}
           </div>

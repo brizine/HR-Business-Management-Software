@@ -15,6 +15,8 @@ import {
 import { fileView, sendStored, storeUpload } from "../lib/attachments";
 import { jobSources, newRecordCustom, updatedCustom } from "../lib/customFields";
 import { authenticate, isManager } from "../lib/auth";
+import { binTodos } from "../lib/binItems";
+import { refreshRoutes, unrouteIn } from "../lib/dispatch";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { localParts } from "../lib/tz";
@@ -474,13 +476,20 @@ const routes: FastifyPluginAsync = async (app) => {
     const t = await findTodo(req, req.params.id);
     if (!isManager(req, AREA) && t.createdById !== req.user.sub) throw new HttpError(403, "Only the person who made this to-do or a manager can delete it");
     const following = req.query.scope === "following" && !!t.seriesId;
-    const rows = await db.transaction(async (tx) => {
-      if (following) await tx.update(todoSeries).set({ stoppedAt: new Date() }).where(eq(todoSeries.id, t.seriesId!));
-      return following
-        ? tx.delete(todos).where(and(eq(todos.seriesId, t.seriesId!), eq(todos.companyId, req.user.companyId), gte(todos.date, t.date), or(isNull(todos.doneAt), eq(todos.id, t.id)))).returning({ id: todos.id })
-        : tx.delete(todos).where(eq(todos.id, t.id)).returning({ id: todos.id });
+    const { companyId, sub } = req.user;
+    // To the recycle bin: one item, or this and the later ones together, with the series set going again if put back.
+    const done = await db.transaction(async (tx) => {
+      const ids = following
+        ? (await tx.select({ id: todos.id }).from(todos).where(and(eq(todos.seriesId, t.seriesId!), eq(todos.companyId, companyId), gte(todos.date, t.date), or(isNull(todos.doneAt), eq(todos.id, t.id))))).map((r) => r.id)
+        : [t.id];
+      const { routeIds } = await unrouteIn(tx, { todoIds: ids });
+      const [series] = following ? await tx.select({ stoppedAt: todoSeries.stoppedAt }).from(todoSeries).where(eq(todoSeries.id, t.seriesId!)) : [];
+      const deleted = await binTodos(tx, { companyId, byId: sub }, ids, { asOne: following, revert: series ? { table: "todo_series", id: t.seriesId!, was: { stopped_at: series.stoppedAt } } : undefined });
+      if (series) await tx.update(todoSeries).set({ stoppedAt: new Date() }).where(eq(todoSeries.id, t.seriesId!));
+      return { deleted, routeIds };
     });
-    return { deleted: rows.length };
+    await refreshRoutes(companyId, done.routeIds);
+    return { deleted: done.deleted };
   });
 
   // ---- Notes for the dispatcher: anyone working on it adds them; whoever wrote one or a manager removes it.

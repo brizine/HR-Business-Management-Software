@@ -668,7 +668,7 @@ function PackageForm({ pkg, onDone }: { pkg: Package | null; onDone: () => void 
         <button className="btn primary" disabled={save.busy}>{save.busy ? "Saving…" : pkg ? "Save package" : "Add package"}</button>
         <button type="button" className="btn" onClick={onDone}>Cancel</button>
         {pkg && <button type="button" className="btn danger" style={{ marginLeft: "auto" }} disabled={del.busy}
-          onClick={() => confirm(`Delete the ${pkg.name} package? This can't be undone.`) && del.run(async () => { await api(`/packages/${pkg.id}`, { method: "DELETE" }); onDone(); })}>Delete</button>}
+          onClick={() => confirm(`Delete the ${pkg.name} package? It goes to the Recycle Bin, where the owner can put it back.`) && del.run(async () => { await api(`/packages/${pkg.id}`, { method: "DELETE" }); onDone(); })}>Delete</button>}
       </div>
       {pkg && <PropertiesOnPackage packageId={pkg.id} />}
     </form>
