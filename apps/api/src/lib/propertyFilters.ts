@@ -45,6 +45,7 @@ export function propertyFilterSql(r: PropertyFilter, companyId: string, custom: 
     case "tags": return tagOp(sql`${P}."tag_ids"`);
     case "customerTags": return tagOp(sql`coalesce(${B}."tag_ids", '{}'::uuid[])`);
     case "lawn": return numOp(sql`${P}."lawn_sq_ft"`, r.op, r.v, r.v2);
+    case "lawnArea": return enumOp(sql`coalesce(${P}."lawn_area", 'whole')`);
     case "truck": {
       if (!vals.length) return null;
       const ids = vals.filter(uuid), none = vals.includes("none");

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { PROPERTY_PAGE_SIZES, parsePropertyFilters, propertyFilterFields, statusWord, type PropertyFilter } from "@crewdesk/shared";
+import { PROPERTY_PAGE_SIZES, PROPERTY_TREAT_LABELS, parsePropertyFilters, propertyFilterFields, statusWord, type PropertyFilter } from "@crewdesk/shared";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
@@ -26,6 +26,8 @@ const BUILT_IN_VIEWS: PropertyView[] = [
   { name: "No bill-to customer", status: "all", q: "", filters: [{ f: "hasBillTo", op: "no" }] },
   { name: "An automation turned off here", status: "active", q: "", filters: [{ f: "automationOff", op: "off" }] },
   { name: "Commercial and HOA", status: "active", q: "", filters: [{ f: "propertyType", op: "is", v: ["Commercial", "HOA"] }] },
+  { name: "Front yard only", status: "active", q: "", filters: [{ f: "lawnArea", op: "is", v: ["front"] }] },
+  { name: "Part of the lawn (see notes)", status: "active", q: "", filters: [{ f: "lawnArea", op: "is", v: ["partial"] }] },
 ];
 
 function Properties() {
@@ -241,7 +243,7 @@ function Properties() {
           <table className="cl-table">
             <thead><tr>
               <th className="no-print cl-check"><input type="checkbox" aria-label="Select all on this page" checked={allMatching || allOnPage} onChange={(e) => { setAllMatching(false); setPicked(e.target.checked ? rows.map((p) => p.id) : []); }} /></th>
-              <th>Address</th><th>Bill-to</th><th>MC</th><th>Lawn</th><th>Assigned truck</th><th>Tags</th><th>Status</th>
+              <th>Address</th><th>Bill-to</th><th>MC</th><th>Lawn</th><th>Treat</th><th>Assigned truck</th><th>Tags</th><th>Status</th>
             </tr></thead>
             <tbody>{rows.map((p) => (
               <tr key={p.id} className={allMatching || picked.includes(p.id) ? "picked" : undefined}>
@@ -254,6 +256,7 @@ function Properties() {
                 <td>{p.billTo ? <Link href={`/customers/${p.billTo.id}`}>{p.billTo.name}</Link> : <span className="muted">No bill-to</span>}</td>
                 <td>{p.mapCode ?? <span className="muted">No MC</span>}</td>
                 <td>{p.lawnSqFt ? `${Math.round(p.lawnSqFt).toLocaleString()} sq ft` : "—"}</td>
+                <td>{p.lawnArea && p.lawnArea !== "whole" ? <span className="badge lb">{PROPERTY_TREAT_LABELS[p.lawnArea as keyof typeof PROPERTY_TREAT_LABELS] ?? p.lawnArea}</span> : <span className="muted">Entire</span>}</td>
                 <td>{truckName(p.assignedCrewId) ?? <span className="muted">None</span>}</td>
                 <td><TagChips ids={p.tagIds} tags={tags} /></td>
                 <td><Badge value={p.status} text={statusWord(p.status)} /></td>

@@ -1,5 +1,5 @@
 "use client";
-import { TREATED_AREAS, TREATED_AREA_LABELS, areaFieldId, asTreatedArea, lawnAreaNote, lineSqFt, sizeChoices, type LawnArea, type LawnSizes, type TreatedArea } from "@crewdesk/shared";
+import { TREATED_AREAS, TREATED_AREA_LABELS, areaFieldId, asTreatedArea, lawnAreaNote, lineSqFt, sizeChoices, type LawnArea, type LawnSizes, type TreatedArea, LAWN_AREA_SOURCE_LABELS, type LawnAreaSource } from "@crewdesk/shared";
 import { useCustomFields } from "./custom-fields";
 
 /**
@@ -44,21 +44,23 @@ export function useSizes(): Sizes {
 
 const n = (v: number) => (Math.round(v * 100) / 100).toLocaleString("en-US");
 
-export function LineAreaPicker({ value, onChange, property, label, sizes }: { value: AreaDraft; onChange: (a: AreaDraft) => void; property: LawnSizes | null | undefined; label: string; sizes: Sizes }) {
+export function LineAreaPicker({ value, onChange, property, label, sizes, source }: { value: AreaDraft; onChange: (a: AreaDraft) => void; property: LawnSizes | null | undefined; label: string; sizes: Sizes; source?: LawnAreaSource | null }) {
   const size = (lawnArea: string) => {
     const v = lineSqFt({ lawnArea }, property);
     return v ? `: ${n(v)}` : property ? ": not on file" : "";
   };
-  const known = value.lawnArea === "custom" || sizes.choices.some((c) => c.key === value.lawnArea);
+  const known = value.lawnArea === "custom" || value.lawnArea === "partial" || sizes.choices.some((c) => c.key === value.lawnArea);
   const blank = value.lawnArea !== "custom" && !!property && !lineSqFt({ lawnArea: value.lawnArea }, property);
   return (
     <div className="line-area">
       <select aria-label={label} title="The property size this line is priced from. Its price, time and product amounts are worked out from it." value={value.lawnArea}
         onChange={(e) => onChange({ lawnArea: e.target.value, lawnAreaSqFt: e.target.value === "custom" ? value.lawnAreaSqFt : "" })}>
         {sizes.choices.map((c) => <option key={c.key} value={c.key}>{c.name}{size(c.key)}</option>)}
+        <option value="partial">Part of the lawn (see notes){size("whole")}</option>
         {!known && <option value={value.lawnArea}>{areaFieldId(value.lawnArea) ? "A field that's been deleted" : value.lawnArea}{size(value.lawnArea)}</option>}
         <option value="custom">A size you type…</option>
       </select>
+      {source && source !== "default" && <span className="muted" title="Where this line's part of the lawn was decided. A change there reaches this line until somebody sets it here.">{LAWN_AREA_SOURCE_LABELS[source]}</span>}
       {value.lawnArea === "custom" && <input aria-label={`${label}, sq ft`} inputMode="numeric" placeholder="sq ft" value={value.lawnAreaSqFt} onChange={(e) => onChange({ ...value, lawnAreaSqFt: e.target.value.replace(/[^\d,.]/g, "") })} />}
       {blank && value.lawnArea !== "whole" && <span className="muted">Nothing in {sizes.names[value.lawnArea] ?? "that field"} for this property. Add it on the property, or type a size.</span>}
     </div>

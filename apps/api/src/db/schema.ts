@@ -3290,6 +3290,12 @@ export const visitLines = pgTable(
     /** The part of the lawn the line is for ("whole", "front", "back" or "custom" with its typed size). */
     lawnArea: text("lawn_area").$type<LawnArea>().notNull().default("whole"),
     lawnAreaSqFt: doublePrecision("lawn_area_sq_ft"),
+    /**
+     * Who decided the area (LawnAreaSource): "line" when somebody set it on this line, else the level it was inherited
+     * from (property, package, service…), so a change there reaches this line while the work order hasn't started.
+     * Null on lines saved before this (treated as inherited while they still match).
+     */
+    lawnAreaSource: text("lawn_area_source"),
     /** What it treats (TREATED_AREAS): its chemicals go on that area's record. */
     treatedArea: text("treated_area").notNull().default("lawn"),
     sortOrder: integer("sort_order").notNull().default(0),

@@ -124,6 +124,7 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
   // Another property opened in the same box: drop any half-made edit.
   useEffect(() => { setEditing(null); }, [p.id]);
 
+  const [treatNote, setTreatNote] = useState<string | null>(null);
   const prefs = (patch: { notifyBefore?: NotifyBefore | null; preferredCrewId?: string | null }) => act.run(async () => {
     await api(`/waitlist/property/${p.id}`, { method: "PUT", body: { notifyBefore: p.notifyBefore ?? null, preferredCrewId: p.preferredCrewId ?? null, ...patch } }); onSaved();
   });
@@ -269,9 +270,17 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
         <div className="prop-item" aria-label="Where to treat">
           <label className="prop-label" htmlFor="prop-treat" title="Where every entire-lawn service is done at this property, unless the customer's package, the package or the service says otherwise">Where to treat</label>
           <select id="prop-treat" value={p.lawnArea ?? "whole"} disabled={act.busy}
-            onChange={(e) => act.run(async () => { await api(`/properties/${p.id}/lawn-area`, { method: "PUT", body: { lawnArea: e.target.value } }); onSaved(); })}>
+            onChange={(e) => act.run(async () => {
+              const r = await api<{ workOrders: number }>(`/properties/${p.id}/lawn-area`, { method: "PUT", body: { lawnArea: e.target.value } });
+              setTreatNote(r.workOrders ? `${r.workOrders} upcoming work order${r.workOrders === 1 ? "" : "s"} here now follow${r.workOrders === 1 ? "s" : ""} it. Work already started, and lines set by hand, were left alone.` : "No upcoming work orders here needed changing.");
+              onSaved();
+            })}>
             {PROPERTY_TREAT.map((x) => <option key={x} value={x}>{PROPERTY_TREAT_LABELS[x]}</option>)}
           </select>
+          {((p.lawnArea === "front" && p.frontSqFt == null) || (p.lawnArea === "back" && p.backSqFt == null)) && (
+            <span className="badge warn" role="status">No {p.lawnArea === "front" ? "Front" : "Back"} Lawn ft on file: lines here can&apos;t be priced from it. Fill it in with Edit details.</span>
+          )}
+          {treatNote && <span className="muted prop-hint" role="status">{treatNote}</span>}
           <span className="muted prop-hint">
             {p.lawnArea === "partial" ? "Priced from the total; the tech is told to read the notes for where."
               : p.lawnArea === "front" || p.lawnArea === "back" ? `Priced from and done on the ${p.lawnArea} yard only. A package or service for another part of the yard (flea & tick in the back) still goes there.`

@@ -307,7 +307,7 @@ const fields = (b: VisitUpdate) => ({
 });
 const lineRows = (visitId: string, b: VisitUpdate) => b.lines.map((l, i) => ({
   visitId, serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours ?? null,
-  unitPriceCents: l.unitPriceCents, amountCents: lineAmount(l), taxRate: l.taxRate ?? 0, ...lineAreaValues(l), treatedArea: asTreatedArea(l.treatedArea), sortOrder: i,
+  unitPriceCents: l.unitPriceCents, amountCents: lineAmount(l), taxRate: l.taxRate ?? 0, ...lineAreaValues(l), lawnAreaSource: l.lawnAreaSource ?? null, treatedArea: asTreatedArea(l.treatedArea), sortOrder: i,
 }));
 
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });

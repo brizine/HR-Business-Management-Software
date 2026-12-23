@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PROPERTY_TYPES } from "./customers";
+import { PROPERTY_TREAT, PROPERTY_TREAT_LABELS } from "./lawnArea";
 import { customerFilterSchema, fieldFor, type CustomFieldLike, type FilterField } from "./customerList";
 
 /**
@@ -16,6 +17,7 @@ export const PROPERTY_FILTER_FIELDS: readonly FilterField[] = [
   { key: "propertyType", label: "Property type", group: "Property", kind: "enum", options: PROPERTY_TYPES.map((t) => [t, t] as const) },
   { key: "tags", label: "Property tags", group: "Property", kind: "tags" },
   { key: "lawn", label: "Lawn size (sq ft)", group: "Property", kind: "number" },
+  { key: "lawnArea", label: "Where to treat", group: "Property", kind: "enum", options: PROPERTY_TREAT.map((t) => [t, PROPERTY_TREAT_LABELS[t]] as const) },
   { key: "truck", label: "Assigned truck", group: "Service", kind: "enum", options: [["none", "No assigned truck"]] },
   { key: "automationOff", label: "Automation turned off here", group: "Service", kind: "automationHere" },
   { key: "customer", label: "Bill-to customer", group: "Bill-to customer", kind: "text" },
