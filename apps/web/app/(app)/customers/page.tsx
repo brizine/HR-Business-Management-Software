@@ -20,6 +20,7 @@ import { CancelForm, CustomerFields, PropertyFields, customerBody, customerFormV
 
 const TABS = [["active", "Customers"], ["lead", "Leads"], ["cancelled", "Inactive"], ["all", "All"]] as const;
 const SIZES = CUSTOMER_PAGE_SIZES;
+const SIZE_KEY = "crewdesk.customers.rows";
 type ListResponse = { total: number; rows: any[]; counts: { active: number; lead: number; cancelled: number; current: number; all: number } };
 
 /**
@@ -42,7 +43,10 @@ function Customers() {
   const automationName = automationNamer(useAutomationNames(filters.some((r) => r.f === "automationOff")));
   const sort = params.get("sort") ?? "name";
   const dir = (params.get("dir") === "desc" ? "desc" : "asc") as "asc" | "desc";
-  const size = SIZES.includes(Number(params.get("size")) as never) ? Number(params.get("size")) : 50;
+  // Rows per page: remembered on this browser (a size in the address, from an old link, still wins).
+  const [savedSize, setSavedSize] = useState(50);
+  useEffect(() => { const n = readLocal<number>(SIZE_KEY, 50); if (SIZES.includes(n as never)) setSavedSize(n); }, []);
+  const size = SIZES.includes(Number(params.get("size")) as never) ? Number(params.get("size")) : savedSize;
   const page = Math.max(1, Number(params.get("page")) || 1);
   const [q, setQ] = useState(params.get("q") ?? "");
   // The address as it is, or is about to be. Each change starts from this, not from the copy a waiting timer
@@ -335,7 +339,7 @@ function Customers() {
           </table>
         ) : list.loading ? <Empty>Loading…</Empty> : <Empty>{filters.length || params.get("q") ? "No customers match. Change or clear the filters." : status === "lead" ? "No leads." : "No customers yet. Add one with New."}</Empty>}
         <Pager total={total} page={page} size={size} sizes={SIZES} what="customers"
-          onPage={(n) => setView({ page: n > 1 ? String(n) : null }, true)} onSize={(n) => setView({ size: n === 50 ? null : String(n) })} />
+          onPage={(n) => setView({ page: n > 1 ? String(n) : null }, true)} onSize={(n) => { writeLocal(SIZE_KEY, n); setSavedSize(n); setView({ size: null }); }} />
       </div>
     </>
   );

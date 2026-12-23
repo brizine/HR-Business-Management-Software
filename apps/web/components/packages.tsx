@@ -852,18 +852,20 @@ export function PackageWorkOrder({ customer: given, propertyId, onCancel, onDone
   );
 }
 
-/** A package's services at the property in a line: what's to do and done, what's skipped here, and its notes for the tech. */
+/** A package's services at the property in a line: what's to do and done, what's skipped at this property, and its notes for the tech. */
 function servicesSummary(e: Enrollment, today: string) {
   const inc = e.rounds.filter((r) => r.included);
   const done = inc.filter((r) => r.visit && (r.visit.status === "completed" || r.visit.status === "skipped")).length;
   const missed = inc.filter((r) => (!r.visit || r.visit.status === "cancelled") && e.status !== "pending" && roundMissed(r, today)).length;
   const left = inc.length - done - missed;
-  const skipped = e.rounds.filter((r) => !r.included).map((r) => r.name);
+  const skipped = e.rounds.filter((r) => !r.included && !r.renewsIncluded).map((r) => r.name);
+  const skippedOnce = e.rounds.filter((r) => !r.included && r.renewsIncluded).map((r) => r.name);
   const nextOff = e.rounds.filter((r) => r.included && r.renewsIncluded === false).map((r) => r.name);
   const n = e.rounds.length;
   return [
     `${n} service${n === 1 ? "" : "s"}: ${left} ${e.status === "ended" || e.status === "cancelled" ? "not done" : "to do"}`, `${done} done`, missed ? `${missed} missed` : null,
-    skipped.length ? `skipped here (${skipped.join(", ")})` : null,
+    skipped.length ? `skipped every season (${skipped.join(", ")})` : null,
+    skippedOnce.length ? `skipped this season only (${skippedOnce.join(", ")})` : null,
     nextOff.length ? `off from next season (${nextOff.join(", ")})` : null,
     e.techNotes ? `${e.techNotes} note${e.techNotes === 1 ? "" : "s"} for the tech` : null,
   ].filter(Boolean).join(" · ");
@@ -1083,7 +1085,7 @@ function EditPackage({ e, today, onClose, onChanged }: { e: Enrollment; today: s
 function roundsChangedText(c: RoundsChanged, running: boolean) {
   const list = (xs: string[]) => xs.join(", ");
   return [
-    c.skipped.length ? `Skipped here: ${list(c.skipped)}${running ? " (its work order is kept as Cancelled; tick it again to put it back)" : ""}.` : null,
+    c.skipped.length ? `Skipped every season: ${list(c.skipped)}${running ? " (its work order is kept as Cancelled; tick it again to put it back)" : ""}.` : null,
     c.takenOffSchedule.length ? `Taken off the schedule: ${list(c.takenOffSchedule)}.` : null,
     c.skippedFromNextSeason.length ? `Kept this season, skipped from next season on: ${list(c.skippedFromNextSeason)}.` : null,
     c.back.length ? `Back on: ${list(c.back)}.` : null,
@@ -1152,7 +1154,7 @@ function PackageServices({ e, today, said, onSaid, onChanged, onUnsaved, onSaver
       if (scheduled(r)) return dated[r.roundId] === "keep" ? `${wo} stays on the schedule; skipped from next season on` : `Skipped when you save: ${wo} comes off the schedule and is kept as Cancelled`;
       return running && r.visit ? `Skipped when you save: ${wo} comes off the waiting list and is kept as Cancelled` : "Skipped when you save";
     }
-    if (!r.included) return `${r.renewsIncluded ? "Skipped this season only (back at renewal)" : "Skipped here"}${wo && r.visit?.status === "cancelled" ? ` · ${wo} kept as Cancelled` : ""}${unpriced(r) ? " · no price for this lawn" : ""}`;
+    if (!r.included) return `${r.renewsIncluded ? "Skipped this season only (back at renewal)" : "Skipped every season"}${wo && r.visit?.status === "cancelled" ? ` · ${wo} kept as Cancelled` : ""}${unpriced(r) ? " · no price for this lawn" : ""}`;
     const where = r.visit ? `${wo} · ${roundStatus(e, r, today)}` : roundStatus(e, r, today);
     return `${where}${locked(r) ? " · can't be skipped" : ""}${r.renewsIncluded === false ? " · off from next season" : ""}`;
   };
