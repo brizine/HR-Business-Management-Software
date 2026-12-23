@@ -1,4 +1,5 @@
 "use client";
+import { DeleteWithHistory, useIsOwner } from "@/components/delete-with-history";
 import Link from "next/link";
 import { use, useState } from "react";
 import { api, fmtDate, money } from "@/lib/api";
@@ -48,6 +49,8 @@ function EmployeeTaxForms({ employeeId }: { employeeId: string }) {
 export default function Person({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { me, can } = useAuth();
+  const isOwner = useIsOwner();
+  const [deleting, setDeleting] = useState(false);
   const emp = useApi(`/employees/${id}`);
   const all = useApi<any[]>(can("manager", "people") ? "/employees" : null);
   // Each person sees their own accrued time off here; managers and up see everyone's.
@@ -73,7 +76,9 @@ export default function Person({ params }: { params: Promise<{ id: string }> }) 
         )}
         {can("admin", "people") && <Link className="btn" href={`/settings/notifications?employeeId=${id}`}>Notifications</Link>}
         {can("admin", "people") && <button className="btn" onClick={() => setEditing(!editing)}>{editing ? "Close" : "Edit"}</button>}
+        {isOwner && e.id !== me?.user.id && <button type="button" className="btn danger" title="Delete this employee, to the Recycle Bin (the owner only)" onClick={() => setDeleting(true)}>Delete…</button>}
       </PageHead>
+      {deleting && <DeleteWithHistory kind="employee" id={id} onClose={() => setDeleting(false)} onDone={() => { window.location.href = "/people"; }} />}
       {editing ? (
         <div className="card">
           <form

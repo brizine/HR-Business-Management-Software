@@ -1,4 +1,5 @@
 "use client";
+import { DeleteWithHistory, useIsOwner } from "@/components/delete-with-history";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { WORK_ORDER_STATUSES } from "@crewdesk/shared";
@@ -92,6 +93,8 @@ const PRIORITIES = ["low", "medium", "high", "critical"];
 function WorkOrders() {
   const { label } = useMenuData();
   const { me, can } = useAuth();
+  const isOwner = useIsOwner();
+  const [deleting, setDeleting] = useState<string | null>(null);
   const params = useSearchParams();
   const highlight = params.get("highlight");
   const [status, setStatus] = useState(highlight ? "all" : "active");
@@ -133,6 +136,7 @@ function WorkOrders() {
       <PageHead title="Repair Orders" sub={<span role="status">{list.data ? (rows.length === all.length ? `Repairs and scheduled service · ${all.length} shown` : `Showing ${rows.length} of ${all.length}`) : "Repairs and scheduled service"}</span>}>
         <button className="btn primary" onClick={() => setCreating(!creating)}>{can("manager", "fleet") ? "New repair order" : "Report an issue"}</button>
       </PageHead>
+      {deleting && <DeleteWithHistory kind="repair_order" id={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); setOpen(null); list.reload(); }} />}
       <form className="card filters" role="search" aria-label="Filter repair orders" onSubmit={(e) => e.preventDefault()}>
         <label>Search
           <input type="search" placeholder="Number, title, asset, person…" value={filters.q} onChange={(e) => setFilter({ q: e.target.value })} />
@@ -223,6 +227,7 @@ function WorkOrders() {
                 open === w.id && (
                   <tr key={w.id + "-edit"}><td colSpan={8}>
                     <WorkOrderEditor wo={w} meter={assetMeter} employees={employees.data ?? []} canManage={can("manager", "fleet")} onDone={() => { setOpen(null); list.reload(); }} />
+                    {isOwner && <div style={{ marginTop: 8 }}><button type="button" className="btn danger sm" title="Delete this repair order, to the Recycle Bin (the owner only)" onClick={(ev) => { ev.stopPropagation(); setDeleting(w.id); }}>Delete…</button></div>}
                   </td></tr>
                 ),
               ];

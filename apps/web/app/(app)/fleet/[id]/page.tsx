@@ -1,4 +1,5 @@
 "use client";
+import { DeleteWithHistory, useIsOwner } from "@/components/delete-with-history";
 import { isInactive } from "@crewdesk/shared";
 import Link from "next/link";
 import { use, useState } from "react";
@@ -18,6 +19,8 @@ import { AssetPasscode, isDeviceType, useOpensPasscodes } from "@/components/ass
 export default function AssetDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { can } = useAuth();
+  const isOwner = useIsOwner();
+  const [deleting, setDeleting] = useState(false);
   const asset = useApi(`/assets/${id}`);
   const employees = useApi<any[]>("/employees");
   const [editing, setEditing] = useState(false);
@@ -44,7 +47,9 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
       <PageHead title={a.name} sub={[a.year, a.make, a.model, a.licensePlate, a.vin, a.serialNumber ? `S/N ${a.serialNumber}` : null, a.assignedEmployeeId && nameOf(a.assignedEmployeeId) ? `assigned to ${nameOf(a.assignedEmployeeId)}` : null].filter(Boolean).join(" · ")}>
         <Badge value={a.status} menu="assetStatus" />
         {can("manager", "fleet") && <button className="btn" onClick={() => setEditing(!editing)}>{editing ? "Close" : "Edit"}</button>}
+        {isOwner && <button type="button" className="btn danger" title="Delete this record and what goes with it, to the Recycle Bin (the owner only)" onClick={() => setDeleting(true)}>Delete…</button>}
       </PageHead>
+      {deleting && <DeleteWithHistory kind="asset" id={id} onClose={() => setDeleting(false)} onDone={() => { window.location.href = "/fleet"; }} />}
       {editing && (
         <div className="card">
           <form className="stack" onSubmit={(e) => {

@@ -558,7 +558,15 @@ it, so you can put it back.
 - **What goes there today:** clock punches, attendance days, extra pay and pay periods (deleting any of these is the
   owner's alone); work orders (a finished one is the owner's to delete), to-dos and packages, whoever deletes them;
   customers and properties (with their history: the owner only); draft invoices, and invoices and cash or check
-  payments typed in by mistake (the owner only; see Invoices). More kinds of record are being added.
+  payments typed in by mistake (the owner only; see Invoices); employees, vehicles and equipment, repair orders,
+  inspections and applicants entered by mistake (the owner only). More kinds of record are being added.
+- **People and fleet records entered by mistake:** the owner has **Delete…** at the top of an employee's page and a
+  vehicle's or piece of equipment's page, and on an open repair order. The box lists what is deleted with it (a
+  vehicle's inspections, repair orders, fuel entries, meter readings and documents, for example) and anything that
+  stays without its link, and it all goes to the bin as one item. An employee who has clock punches, extra pay or
+  time off requests can't be deleted: delete those first if they were mistakes too, or make the employee inactive,
+  which keeps the history. The owner can't be deleted, and nobody can delete themselves. A repair order whose cost
+  was sent to the books can't be deleted until that comes out of the books.
 - **The list** is newest first: what it was, when it was deleted and who deleted it. **Show** narrows it to one
   kind, and **Search** finds a name, a date or the person who deleted it.
 - **Put back** returns an item as it was, with what went with it: a punch with its breaks, an attendance day with its

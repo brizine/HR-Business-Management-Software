@@ -8,6 +8,7 @@ import { recycleBin } from "../db/schema";
 import { authenticate, requireOwner } from "../lib/auth";
 import { parse } from "../lib/errors";
 import { purgeBin, restoreFromBin } from "../lib/recycleBin";
+import { ownerDelete, ownerDeletePreview } from "../lib/ownerDelete";
 
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
@@ -25,6 +26,18 @@ const routes: FastifyPluginAsync = async (app) => {
       .from(recycleBin).where(where).orderBy(desc(recycleBin.deletedAt), desc(recycleBin.id)).limit(q.limit + 1);
     const kinds = await db.select({ kind: recycleBin.kind, count: sql<number>`count(*)::int` }).from(recycleBin).where(mine).groupBy(recycleBin.kind).orderBy(recycleBin.kind);
     return { items: items.slice(0, q.limit), more: items.length > q.limit, kinds, total: kinds.reduce((n, k) => n + k.count, 0) };
+  });
+
+  /** A people or fleet record entered by mistake: what would go with it, what stays and what stops it. */
+  app.get("/deletion", async (req) => {
+    const q = parse(z.object({ kind: z.string().max(40), id: z.string().max(40) }), req.query);
+    return ownerDeletePreview(req.user.companyId, q.kind, q.id, { id: req.user.sub });
+  });
+
+  /** Deletes it and what goes with it, to the bin as one item. */
+  app.post("/delete", async (req) => {
+    const b = parse(z.object({ kind: z.string().max(40), id: z.string().max(40) }), req.body);
+    return ownerDelete(req.user.companyId, b.kind, b.id, { id: req.user.sub });
   });
 
   /** Puts one back as it was. */

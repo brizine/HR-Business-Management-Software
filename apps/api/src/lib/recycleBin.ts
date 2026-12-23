@@ -118,6 +118,11 @@ export class BinEntry {
     return (this.taken.get(table)?.size ?? 0) - before;
   }
 
+  /** What has been taken so far, by table: how many rows of each. */
+  contents(): { table: string; rows: number }[] { return [...this.taken].map(([table, rows]) => ({ table, rows: rows.size })).filter((t) => t.rows > 0); }
+  /** How many rows that stay have had their link to what was taken cleared. */
+  unlinked(): number { return this.payload.unlinks.reduce((n, u) => n + u.ids.length, 0); }
+
   /** The delete made this row (a day marked "deleted"): putting the item back takes it away again. */
   madeRow(table: string, match: Record<string, string>) { this.payload.remove!.push({ table, match }); }
   /** The delete changed these fields on a row that stays: putting the item back sets them to `was`. */

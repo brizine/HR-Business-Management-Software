@@ -1,10 +1,10 @@
 /** The recycle bin, stage 2: work orders, to-dos and packages go there and come back; a finished work order is the owner's to delete. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
-import { estimates, todoSeries, visitLines, visitSeries, visits } from "../src/db/schema";
+import { applicants, estimates, jobs, todoSeries, visitLines, visitSeries, visits } from "../src/db/schema";
 import { setEmailTransport } from "../src/lib/channels";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
@@ -248,3 +248,89 @@ describe("the recycle bin: the owner deletes a customer or a property with its h
     expect((await call("GET", `/customers/${lead.id}`, "owner")).status).toBe(200);
   });
 });
+
+describe("the recycle bin: the owner deletes people and fleet records entered by mistake", () => {
+  const preview = (kind: string, id: string, who = "owner") => call("GET", `/recycle-bin/deletion?kind=${kind}&id=${id}`, who);
+  const del = (kind: string, id: string, who = "owner") => call("POST", "/recycle-bin/delete", who, { kind, id });
+  const repairOrderThere = async (id: string) => (await db.execute(sql`select 1 from work_orders where id = ${id}`)).rows.length === 1;
+
+  it("a vehicle goes with its inspections and repair orders, and comes back with them", async () => {
+    const asset = (await call("POST", "/assets", "owner", { name: "Truck 7", type: "vehicle", odometer: 10000 })).body;
+    const insp = (await call("POST", "/inspections", "tech", { assetId: asset.id, items: [{ item: "Brakes", ok: false, note: "Squealing" }, { item: "Lights", ok: true }] })).body;
+    const wo = (await call("POST", "/work-orders", "owner", { assetId: asset.id, title: "Brake pads", priority: "medium" })).body;
+    for (const who of ["admin", "mgr"]) {
+      expect((await preview("asset", asset.id, who)).status).toBe(403);
+      expect((await del("asset", asset.id, who)).status).toBe(403);
+    }
+    const p = (await preview("asset", asset.id)).body;
+    expect(p.name).toBe("Fleet: Truck 7 (vehicle)");
+    expect(p.blockers).toEqual([]);
+    expect(p.goes).toEqual(expect.arrayContaining([{ what: "inspection", count: 1 }]));
+    expect(p.goes.find((g: any) => /repair order/.test(g.what)).count).toBeGreaterThanOrEqual(1);
+    // Looking changed nothing.
+    expect((await call("GET", `/assets/${asset.id}`, "owner")).status).toBe(200);
+
+    expect((await del("asset", asset.id)).body).toMatchObject({ deleted: true });
+    expect((await call("GET", `/assets/${asset.id}`, "owner")).status).toBe(404);
+    const [entry] = (await bin("?kind=asset")).items;
+    expect(entry.label).toBe("Fleet: Truck 7 (vehicle)");
+    expect(entry.detail).toMatch(/^With .*1 inspection/);
+    expect((await restore(entry.id)).status).toBe(200);
+    expect((await call("GET", `/assets/${asset.id}`, "owner")).body).toMatchObject({ id: asset.id, name: "Truck 7" });
+    expect(await repairOrderThere(wo.id)).toBe(true);
+    expect(insp.inspection?.id ?? insp.id).toBeTruthy();
+
+    // A repair order on its own.
+    expect((await preview("repair_order", wo.id)).body.name).toBe(`Repair order #${wo.number}: Brake pads`);
+    expect((await del("repair_order", wo.id)).body).toMatchObject({ deleted: true });
+    expect(await repairOrderThere(wo.id)).toBe(false);
+    const [one] = (await bin("?kind=repair_order")).items;
+    expect((await restore(one.id)).status).toBe(200);
+    expect(await repairOrderThere(wo.id)).toBe(true);
+  });
+
+  it("an employee entered by mistake can go; one with pay history, the owner, and yourself can't", async () => {
+    const made = (await call("POST", "/employees", "owner", { firstName: "Typo", lastName: "Person", email: email("typo"), password: "password123", role: "employee" })).body;
+    expect((await preview("employee", made.id)).body).toMatchObject({ name: "Employee: Typo Person", blockers: [] });
+    expect((await del("employee", made.id)).body).toMatchObject({ deleted: true });
+    expect((await call("GET", `/employees/${made.id}`, "owner")).status).toBe(404);
+    const [entry] = (await bin("?kind=employee")).items;
+    expect(entry.label).toBe("Employee: Typo Person");
+    expect((await restore(entry.id)).status).toBe(200);
+    expect((await call("GET", `/employees/${made.id}`, "owner")).body).toMatchObject({ id: made.id, firstName: "Typo" });
+
+    // One who has clocked in: their pay history holds them.
+    const punched = await call("POST", "/time/entries", "owner", { employeeId: made.id, clockIn: new Date(Date.now() - 7_200_000).toISOString(), clockOut: new Date(Date.now() - 3_600_000).toISOString() });
+    expect(punched.status).toBe(200);
+    expect((await preview("employee", made.id)).body.blockers).toEqual([{ what: "clock punch", count: 1 }]);
+    const held = await del("employee", made.id);
+    expect(held.status).toBe(409);
+    expect(held.body.error).toMatch(/history on record \(1 clock punch\) and can't be deleted\. Delete those first/);
+    // The owner, and yourself.
+    const me = (await call("GET", "/auth/me", "owner")).body.user.id;
+    expect((await preview("employee", me)).body.blockers).toEqual([{ what: "The owner can't be deleted", count: 0 }]);
+    expect((await del("employee", me)).status).toBe(400);
+    expect((await del("nonsense", made.id)).status).toBe(400);
+    expect((await del("employee", "not-an-id")).status).toBe(404);
+  });
+
+  it("an applicant and an inspection go to the bin the same way", async () => {
+    const companyId = (await visit(ID.wo)).companyId;
+    const [job] = await db.insert(jobs).values({ companyId, title: "Spray technician" }).returning();
+    const [app1] = await db.insert(applicants).values({ companyId, jobId: job.id, firstName: "Abe", lastName: "Applied", email: email("abe") }).returning();
+    expect((await del("applicant", app1.id)).body).toMatchObject({ deleted: true });
+    expect(await db.select().from(applicants).where(eq(applicants.id, app1.id))).toEqual([]);
+    const [entry] = (await bin("?kind=applicant")).items;
+    expect(entry.label).toBe("Applicant: Abe Applied");
+    expect((await restore(entry.id)).status).toBe(200);
+    expect(await db.select().from(applicants).where(eq(applicants.id, app1.id))).toHaveLength(1);
+
+    const asset = (await call("POST", "/assets", "owner", { name: "Mower 2", type: "small_equipment" })).body;
+    const made = (await call("POST", "/inspections", "tech", { assetId: asset.id, items: [{ item: "Blades", ok: true }] })).body;
+    const inspId = made.inspection?.id ?? made.id;
+    expect((await preview("inspection", inspId)).body.name).toMatch(/^Inspection of \w{3} \d{1,2}, \d{4}$/);
+    expect((await del("inspection", inspId)).body).toMatchObject({ deleted: true });
+    expect((await bin("?kind=inspection")).items).toHaveLength(1);
+  });
+});
+
