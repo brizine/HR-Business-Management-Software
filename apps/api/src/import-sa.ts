@@ -170,6 +170,9 @@ const emails = (v: string | undefined) => (v ?? "").split(/[,;\s]+/).map((e) => 
 // card payers with autopay OFF (their SA bill type "AUTOPAY" stays in the custom field for re-enrolling them once they
 // add a card in Crewdesk). Turning autopay on for a customer with no card would only start failed-payment handling.
 const CARD_EXEMPT = "Imported from Service Autopilot: no card on file yet";
+/** SA's "Notify Customer Before Service" (TEXT AHEAD / CALL AHEAD / EMAIL AHEAD / N/A) as Crewdesk's pre-visit notification. */
+const notifyBeforeOf = (v: string | undefined): "text" | "call" | "email" | null =>
+  /text/i.test(v ?? "") ? "text" : /call/i.test(v ?? "") ? "call" : /e-?mail/i.test(v ?? "") ? "email" : null;
 const PAYMENT_PREF: Record<string, string> = { autopay: "card", "card on file": "card", check: "check", cash: "cash", other: "other" };
 /** Crewdesk's customer kind is who the customer is: a person, a business (named by its company), or an HOA. Whether the
  *  grounds are residential or commercial is the property's own type, set below from SA's account type per record. */
@@ -239,6 +242,7 @@ if (ONLY.has("customers")) {
         // No card could come over from SA, so "card on file required" would block every imported property's work until one
         // is added. Imported customers (and, below, their properties) are exempt; the office lifts the exemption as cards arrive.
         cardExemptReason: CARD_EXEMPT, cardExemptAt: new Date(),
+        notifyBefore: notifyBeforeOf(c["Notify Before Service"]) ?? "none",
         preferredPayment: PAYMENT_PREF[c["Preferred Payment (Crewdesk)"]] ?? "other",
         termsDays: /net\s*(\d+)/i.test(c["Billing Terms (SA)"] ?? "") ? Number(/net\s*(\d+)/i.exec(c["Billing Terms (SA)"])![1]) : null,
         custom: { ...(c["Bill Type (SA)"] ? { [customFieldIds["customer:SA Bill Type"]]: c["Bill Type (SA)"] } : {}) } as Record<string, string>,
@@ -283,7 +287,7 @@ if (ONLY.has("customers")) {
         mapCode: blank(p["Map Code"]), mapCodeManual: !!blank(p["Map Code"]),
         frontSqFt: num(p["Front Sq Ft"]), backSqFt: num(p["Back Sq Ft"]), otherSqFt: num(p["Other Sq Ft"]), lawnSqFt: num(p["Total Sq Ft (SA)"]) ?? num(p["Front+Back+Other"]),
         pets: blank(p.Pets), billingEmail: emails(p["Property Billing Email"])[0] ?? null, notes: blank(acct), status: p["Property Status"] === "cancelled" ? "cancelled" : "active",
-        notifyBefore: /call/i.test(p["Notify Before Service"] ?? "") ? "call" : /text/i.test(p["Notify Before Service"] ?? "") ? "text" : null,
+        notifyBefore: notifyBeforeOf(p["Notify Before Service"]),
         cardExemptReason: CARD_EXEMPT, cardExemptAt: new Date(),
         custom, updatedAt: new Date(),
       };
