@@ -16,6 +16,7 @@ import {
   type Automation, type Options,
 } from "@/components/automation-bits";
 import { HomeworksNotice } from "@/components/automations";
+import { AUTOMATION_TO_BIN } from "@/lib/bin";
 
 /**
  * Sequence Automations, like Homeworks': a card per sequence (title, description and Id, On / Off;
@@ -108,7 +109,7 @@ export function SequencesTab({ edit, isNew }: { edit: string | null; isNew: bool
         {list.data && !rows.length && <div className="card hw-table-card"><p className="hw-empty">No Records Found</p></div>}
       </div>
       {deleting && (
-        <ConfirmDialog title="Delete Sequence" message="Are you sure you want to delete this Automation Sequence?" busy={busy} onNo={() => setDeleting(null)}
+        <ConfirmDialog title="Delete Sequence" message={`Are you sure you want to delete this Automation Sequence? ${AUTOMATION_TO_BIN}`} busy={busy} onNo={() => setDeleting(null)}
           onYes={() => run(async () => { try { await api(`/automations/${deleting.a.id}`, { method: "DELETE", headers: lockHeader(deleting.password) }); } finally { setDeleting(null); } list.reload(); opts.reload(); })} />
       )}
     </>

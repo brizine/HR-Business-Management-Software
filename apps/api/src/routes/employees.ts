@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import bcrypt from "bcryptjs";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { EMPLOYEE_PRIVATE_CONTACT_FIELDS, employeeNoteSchema, payRateSchema, rateOn, employeeContactSchema, employeeMenusSchema, employeeSchema, hasRole, isInactive, menuRenameSchema, pageLayoutsUpdateSchema, MENU_LISTS, STORED_LISTS, defaultLabel, defaultList, menuLabelsSchema, menuListRenameSchema, menuListSchema, type Role, type StoredList } from "@crewdesk/shared";
+import { EMPLOYEE_PRIVATE_CONTACT_FIELDS, employeeNoteSchema, payRateSchema, rateOn, employeeContactSchema, employeeMenusSchema, employeeSchema, hasRole, isInactive, menuRenameSchema, pageLayoutsUpdateSchema, MENU_LISTS, STORED_LISTS, defaultLabel, defaultList, menuLabelsSchema, menuListRenameSchema, menuListSchema, type Role, type StoredList, formatMoney } from "@crewdesk/shared";
 import { z } from "zod";
-import { db } from "../db";
+import { db, type DB } from "../db";
 import { assets, companies, customers, documents, employeeNotes, employees, jobs, mixProducts, mixSheets, payPeriods, payRates, properties, propertyContacts, recoveryCodes } from "../db/schema";
 import { companyToday, setRate, syncCurrentPay } from "../lib/payRates";
 import { authenticate, canManageAccount, requireRole, signOutEverywhere, roleIn } from "../lib/auth";
@@ -18,6 +18,8 @@ async function actorName(id: string) {
   return e ? `${e.f} ${e.l}` : undefined;
 }
 import { HttpError, notFound, parse } from "../lib/errors";
+import { binBy, binWith } from "../lib/binItems";
+import { binDay } from "../lib/recycleBin";
 
 /** Which area of the Permissions page controls access here. */
 const AREA = "people" as const;
@@ -339,8 +341,15 @@ const routes: FastifyPluginAsync = async (app) => {
     const rate = rows.find((r) => r.id === req.params.rateId);
     if (!rate) notFound("Pay rate");
     if (rows.length === 1) throw new HttpError(400, "Everyone needs at least one pay rate. Add the right one first, then remove this.");
-    await db.delete(payRates).where(eq(payRates.id, rate.id));
-    await syncCurrentPay(db, target.id, await companyToday(req.user.companyId));
+    // To the recycle bin. What they are paid today follows the rates that are left; put back, it is as it was.
+    const today = await companyToday(req.user.companyId);
+    await binWith(binBy(req), "pay_rate", `Pay rate: ${target.firstName} ${target.lastName}`, `${formatMoney(rate.payRateCents)} ${rate.payType} from ${binDay(rate.effectiveDate)}`, async (entry, tx) => {
+      await entry.take("pay_rates", [rate.id]);
+      const now = await syncCurrentPay(tx as unknown as DB, target.id, today);
+      if (now && (now.payType !== target.payType || now.payRateCents !== target.payRateCents)) {
+        entry.changed("employees", target.id, { pay_type: target.payType, pay_rate_cents: target.payRateCents }, { pay_type: now.payType, pay_rate_cents: now.payRateCents });
+      }
+    });
     return { ok: true, warning: await approvedOverlap(req.user.companyId, rate.effectiveDate) };
   });
 

@@ -13,6 +13,7 @@ import { loadSheet } from "../lib/loadSheet";
 import { buildNotice, deliverNotice, noticeContacts, noticeCounts, noticeRows } from "../lib/chemicalNotices";
 import { emailTransport } from "../lib/channels";
 import { textingConfig } from "../lib/texting";
+import { binBy, binOne } from "../lib/binItems";
 
 /**
  * Chemical Tracking (Resources): application methods, which services apply which products and
@@ -95,7 +96,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const [{ n: onRecords }] = await db.select({ n: count() }).from(visitProducts).where(eq(visitProducts.applicationMethodId, m.id));
     const [{ n: onRates }] = await db.select({ n: count() }).from(productRates).where(eq(productRates.applicationMethodId, m.id));
     if (onRecords || onRates) throw new HttpError(409, onRecords ? "This method is on saved applications. Turn it off instead." : "Products have rates for this method. Remove those rates or turn the method off.");
-    await db.delete(applicationMethods).where(eq(applicationMethods.id, m.id));
+    await binOne(binBy(req), "price_list", "application_methods", m.id, `Application method: ${m.name}`);
     return { ok: true };
   });
 
@@ -167,8 +168,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const onServices = await db.select({ name: serviceTypes.name }).from(serviceMixes).innerJoin(serviceTypes, eq(serviceTypes.id, serviceMixes.serviceTypeId))
       .where(and(eq(serviceMixes.mixId, req.params.id), eq(serviceTypes.companyId, req.user.companyId)));
     if (onServices.length) throw new HttpError(409, `This mix is on ${onServices.map((x) => x.name).join(", ")}. Take it off the service first, or turn the mix off.`);
-    const rows = await db.delete(chemicalMixes).where(and(eq(chemicalMixes.id, req.params.id), eq(chemicalMixes.companyId, req.user.companyId))).returning({ id: chemicalMixes.id });
-    if (!rows.length) throw new HttpError(404, "Mix not found");
+    const [mix] = await db.select({ id: chemicalMixes.id, name: chemicalMixes.name }).from(chemicalMixes).where(and(eq(chemicalMixes.id, req.params.id), eq(chemicalMixes.companyId, req.user.companyId)));
+    if (!mix) throw new HttpError(404, "Mix not found");
+    await binOne(binBy(req), "price_list", "chemical_mixes", mix.id, `Chemical mix: ${mix.name}`);
     return { ok: true };
   });
 

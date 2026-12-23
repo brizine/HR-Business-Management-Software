@@ -17,6 +17,7 @@ import {
   useAutomationOptions, type Automation, type Options,
 } from "@/components/automation-bits";
 import { TimeField } from "@/components/time-field";
+import { AUTOMATION_TO_BIN } from "@/lib/bin";
 
 /**
  * Resources → Automations, screen for screen like Homeworks: the Automations tab (filters, the
@@ -213,7 +214,7 @@ export function AutomationsTab({ edit, isNew }: { edit: string | null; isNew: bo
       ) : <div className="card hw-table-card"><p className="muted" style={{ margin: 0 }}>Loading…</p></div>}
       {admin && list.data && all.some((a) => a.imported === "homeworks") && <ImportAgain onChanged={() => { list.reload(); opts.reload(); }} />}
       {deleting && (
-        <ConfirmDialog title="Delete Automation" message="Are you sure you want to delete this Automation?" busy={busy} onNo={() => setDeleting(null)}
+        <ConfirmDialog title="Delete Automation" message={`Are you sure you want to delete this Automation? ${AUTOMATION_TO_BIN}`} busy={busy} onNo={() => setDeleting(null)}
           onYes={() => run(async () => { try { await api(`/automations/${deleting.id}`, { method: "DELETE" }); } finally { setDeleting(null); } list.reload(); opts.reload(); })} />
       )}
     </>

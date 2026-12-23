@@ -6,6 +6,7 @@ import { db } from "../db";
 import { employees, mixChanges, mixEditors, mixProducts, mixSheets } from "../db/schema";
 import { authenticate, requireRole, roleIn } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
+import { binBy, binOne } from "../lib/binItems";
 
 /** Which area of the Permissions page controls access here. */
 const AREA = "spray" as const;
@@ -178,7 +179,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete<{ Params: { id: string } }>("/:id", async (req) => {
     await requireEditor(req);
     const sheet = await loadSheet(req, req.params.id);
-    await db.delete(mixSheets).where(eq(mixSheets.id, sheet.id));
+    await binOne(binBy(req), "price_list", "mix_sheets", sheet.id, `Spray mix sheet: ${sheet.name}`);
     await log(req, null, `${sheet.name}: deleted`);
     return { ok: true };
   });
@@ -238,7 +239,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete<{ Params: { productId: string } }>("/products/:productId", async (req) => {
     await requireEditor(req);
     const { product } = await loadProduct(req, req.params.productId);
-    await db.delete(mixProducts).where(eq(mixProducts.id, product.id));
+    await binOne(binBy(req), "price_list", "mix_products", product.id, `Spray mix product: ${product.name}`, `${fmt(product.ratePerAcre)} ${product.unit}/acre`);
     await log(req, product.sheetId, `Removed ${product.name} (was ${fmt(product.ratePerAcre)} ${product.unit}/acre)`);
     return { ok: true };
   });

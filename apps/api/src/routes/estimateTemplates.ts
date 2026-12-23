@@ -7,6 +7,7 @@ import { estimateLines, estimateTemplates, estimates, packages, serviceTypes } f
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { checkLayouts } from "../lib/estimateLayouts";
+import { binBy, binOne } from "../lib/binItems";
 
 type Row = typeof estimateTemplates.$inferSelect;
 
@@ -70,8 +71,9 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.delete<{ Params: { id: string } }>("/:id", async (req) => {
-    const r = await db.delete(estimateTemplates).where(and(eq(estimateTemplates.id, req.params.id), eq(estimateTemplates.companyId, req.user.companyId))).returning({ id: estimateTemplates.id });
-    if (!r.length) notFound("Template");
+    const [t] = await db.select({ id: estimateTemplates.id, name: estimateTemplates.name }).from(estimateTemplates).where(and(eq(estimateTemplates.id, req.params.id), eq(estimateTemplates.companyId, req.user.companyId)));
+    if (!t) notFound("Template");
+    await binOne(binBy(req), "template", "estimate_templates", t.id, `Estimate template: ${t.name}`);
     return { ok: true };
   });
 

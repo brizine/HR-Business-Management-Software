@@ -14,6 +14,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { useMenuData } from "@/lib/menus";
 import { Empty, ErrorBox } from "./ui";
+import { TO_BIN } from "@/lib/bin";
 
 type Holiday = { id: string; name: string; rule: HolidayRule; hours: number; observe: "nearest" | "none"; active: boolean };
 type Upcoming = { holidayId: string; name: string; hours: number; date: string; observed: string };
@@ -219,7 +220,7 @@ export function PaidHolidays() {
                       <td className="row" style={{ justifyContent: "flex-end" }}>
                         <button className="btn sm" onClick={() => setEditing(h.id)}>Edit</button>
                         <button className="btn sm" onClick={() => action.run(async () => { await api(`/holidays/${h.id}`, { method: "PUT", body: { name: h.name, rule: h.rule, hours: h.hours, observe: h.observe, active: !h.active } }); data.reload(); })}>{h.active ? "Turn off" : "Turn on"}</button>
-                        <button className="btn sm danger" onClick={() => confirm(`Delete ${h.name}?`) && action.run(async () => { await api(`/holidays/${h.id}`, { method: "DELETE" }); data.reload(); })}>Delete</button>
+                        <button className="btn sm danger" onClick={() => confirm(`Delete ${h.name}? ${TO_BIN}`) && action.run(async () => { await api(`/holidays/${h.id}`, { method: "DELETE" }); data.reload(); })}>Delete</button>
                       </td>
                     </tr>
                   )

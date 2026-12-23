@@ -27,6 +27,7 @@ import { addTip, deleteTip, listTips, reorderTips, saveTip, siteTips, startTips,
 import { startInstant } from "../lib/instantStart";
 import { moveToCustomer } from "../lib/instantCheck";
 import { instantOn, instantPhotoSource, instantPhotoTile, instantReadiness, locateAddress, suggestAddresses, PHOTO_MAX_ZOOM, PHOTO_MIN_ZOOM } from "../lib/instantEstimate";
+import { binBy, binOne, binWith } from "../lib/binItems";
 
 const AREA = "customers" as const;
 type Company = typeof companies.$inferSelect;
@@ -459,7 +460,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.delete<{ Params: { id: string } }>("/tips/:id", async (req) => {
     if (!UUID.test(req.params.id)) notFound("Tip");
-    await deleteTip(req.user.companyId, req.params.id);
+    await deleteTip(req.user.companyId, req.params.id, req.user.sub);
     refreshSitePreview();
     return listTips(req.user.companyId);
   });
@@ -535,10 +536,17 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!row) notFound("Offer");
     return { ok: true, enabled: row.enabled };
   });
-  /** Removes an offer. What customers added from it stays on the requests list and the waiting list. */
+  /**
+   * Removes an offer, to the recycle bin. What customers added from it stays on the requests list and the waiting
+   * list. One that was on is kept off, so putting it back doesn't show it to customers by itself.
+   */
   app.delete<{ Params: { id: string } }>("/portal-offers/:id", async (req) => {
-    const gone = await db.delete(portalOffers).where(and(eq(portalOffers.id, offerId(req.params.id)), eq(portalOffers.companyId, req.user.companyId))).returning({ id: portalOffers.id });
-    if (!gone.length) notFound("Offer");
+    const [offer] = await db.select({ id: portalOffers.id, title: portalOffers.title, enabled: portalOffers.enabled }).from(portalOffers).where(and(eq(portalOffers.id, offerId(req.params.id)), eq(portalOffers.companyId, req.user.companyId)));
+    if (!offer) notFound("Offer");
+    await binWith(binBy(req), "website", `Portal offer: ${offer.title}`, offer.enabled ? "Was on: it comes back turned off" : "Was off", async (entry, tx) => {
+      if (offer.enabled) await tx.update(portalOffers).set({ enabled: false }).where(eq(portalOffers.id, offer.id));
+      await entry.take("portal_offers", [offer.id]);
+    });
     return { ok: true };
   });
 
@@ -608,7 +616,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete<{ Params: { id: string } }>("/requests/:id", async (req) => {
     const r = await mine(req.user.companyId, req.params.id);
     if (r.status !== "spam") throw new HttpError(400, "Only held requests can be deleted");
-    await db.delete(websiteRequests).where(eq(websiteRequests.id, r.id));
+    await binOne(binBy(req), "website", "website_requests", r.id, `Held website request: ${r.name}`, r.spamReason ?? null);
     return { ok: true };
   });
 };

@@ -574,8 +574,33 @@ it, so you can put it back.
   owner only); text conversations and emails (the owner only; see below); notes on a customer, a to-do, an
   employee, and notes for the tech, whoever deletes them; shifts; files and photos on a customer, a work order or
   a to-do, and documents; estimates (a draft is staff's to delete, one that has gone to the customer is the
-  owner's); property contacts, fuel fill-ups and lawn measurements, whoever deletes them. Not yet: set-up items
-  such as templates, automations and services.
+  owner's); property contacts, fuel fill-ups and lawn measurements, whoever deletes them; and set-up items (next).
+- **Set-up items** go there too, whoever deletes them. Who may delete each one is as it always was, and the
+  Deleting switch doesn't come into it; the difference is that a delete is no longer for good.
+  - **Templates:** email and text templates, saved email rows, estimate templates and layouts, visit forms,
+    document templates and marketing documents, onboarding templates, shift templates, text quick replies and job
+    templates.
+  - **Automations**, with their history of who they have already run for.
+  - **The price list and chemicals:** a service nothing uses yet, a product's cost, application methods, chemical
+    mixes, and spray mix sheets and their products. (Packages were already there.)
+  - **Scheduling and other set-up:** trucks, map codes and map areas, holidays, off-seasons, job sites,
+    maintenance schedules, to-do categories, custom fields, saved views, text groups and applicator licenses.
+  - **Training:** a course (with its lessons, who it was assigned to and how far each had got), a lesson, and
+    one person's assignment (with the lessons they had done).
+  - **Website and offers:** lawn tips, portal offers, a prepay offer that was never sent, and a held website
+    request.
+  - **Employee reviews and disciplinary records**, listed by whose they are and what kind, never by what they say;
+    and **pay rate entries** (what the person is paid today follows the rates that are left).
+  - **Deleting in bulk** goes there as well: work orders deleted from the waiting list or the dispatch board (each
+    its own item), shifts deleted over a range of days (one item, put back together), and custom fields.
+- **What comes back switched off.** Anything customers or the public can see doesn't go live again just because
+  it was put back: an **automation** comes back turned off, a **portal offer** turned off, a **lawn tip** hidden
+  from the website, a **job template** switched off, and an **estimate layout** that was a default comes back as
+  an ordinary layout. The bin's list says which were on. Turn each on again where you usually would, when you are
+  ready.
+- **Not in the bin:** a level billing agreement (deleting one also removes its draft invoices, so it stays a
+  permanent delete, and only before any of its invoices is sent); a card or bank account on file; API keys and
+  webhooks; a text taken back before it went; and one tag merged into another.
 - **Texts and emails:** deleting what was sent to or came from a customer is the owner's alone. Everyone else
   marks a text conversation **Done** and moves an email to the **Trash**.
   - **Delete Messages** on a text conversation sends its texts, the office's notes in it and its pictures to the
@@ -600,7 +625,9 @@ it, so you can put it back.
   lines, notes and photos (on its day, but off the truck's route it was on), a package with its rounds, a text
   conversation with its texts, notes and pictures (if a newer text has come in since, the old ones join it), an
   email in the Trash again with its attachments and back on the timeline, a photo or file where it was, a
-  measurement shown on its property again. Nothing is sent by putting something back. If it can't go back,
+  measurement shown on its property again, a truck with its people and the work orders it had, a to-do category
+  with its to-dos in it again, a course with everyone's progress, an automation still off for the customers and
+  properties it was off for. Nothing is sent by putting something back. If it can't go back,
   Crewdesk says why and leaves it in the bin: something it belonged to has since been deleted for good, or something
   else now uses the same day, name or number.
 - **Delete for good** removes an item from the bin. Tick several and use **Delete ticked for good**, or
@@ -1436,7 +1463,8 @@ only **admins and owners** draw, turn automatic map codes on, or run the pin cat
 - **Changing one:** click it (on the map or in the list). Every corner has a **square** to drag; the **round
   dot** between two corners drags out a new corner; **double-click** a corner to remove it. **Draw another
   piece** adds a separate area under the same code. **Cut a hole** takes a pocket you don't serve out of the
-  outline (draw it inside). Each piece and hole has **Remove**. **Delete** removes the map code.
+  outline (draw it inside). Each piece and hole has **Remove**. **Delete** removes the map code (it goes to the
+  [Recycle Bin](#recycle-bin) with its outline).
 - **Trip charges** (on or off for the whole company; they start **off**): the **Trip charges** box on the Map
   Codes page says which, and admins and owners **Turn on** or **Turn off**. Off, no trip charge goes on any new
   work order or package round, and each map code keeps its amount (shown as "trip (off)" in the list) for when
@@ -2701,7 +2729,8 @@ one, estimates use Crewdesk's standard look.
   email's link opens, and the PDF) and **Layout from a text** (the page a text's link opens). An estimate started
   from a template takes the template's; a prepay offer's estimates take the offer's, else the template's, else the
   defaults for prepay offers. On an offer the blank choice reads **Default for offers** and names the layout it means.
-- **Copy** starts a new layout from one; **Delete** puts whatever used it back on the default. A layout without
+- **Copy** starts a new layout from one; **Delete** puts whatever used it back on the default (the layout
+  goes to the [Recycle Bin](#recycle-bin)). A layout without
   **Accept Buttons** gets them at the bottom.
 
 #### Deposits on estimates
@@ -3427,7 +3456,8 @@ Customers & billing set them up; managers can see them and work Review Sequence.
   to the owner when it's no one's.
 - **Sequence Automations:** a card per sequence with its title, description and Id, and its On / Off pill. Click
   the title to read what it does ("This trigger sequence will kickstart when … wait for … then …"), with **Delete**
-  and **Edit**. **New Automation Sequence** opens the editor:
+  and **Edit**. (A deleted automation goes to the [Recycle Bin](#recycle-bin) with its history, and comes back
+  turned off if it is put back.) **New Automation Sequence** opens the editor:
   - **IF Trigger**, then **AND Condition** (all of these must be true: customer has or doesn't have a tag, has no
     card on file, has no recurring service, is inactive; estimate is a draft or has a service; to-do has a
     category; invoice is paid or partly paid) and **OR Condition** (starts another group; either group is enough).
@@ -5679,7 +5709,7 @@ the same builder as your email templates, estimate layouts and invoices.
   note is at the top of its editor). Saving the tip tells the website you've checked it, and takes it off
   the preview's list of things to confirm.
 - **Save** shows in the website preview straight away, pictures included. **Delete** takes the tip and its
-  page away for good. Up to 60 tips. Once the website is published at its own address, a new or changed tip
+  page off the website; the tip goes to the [Recycle Bin](#recycle-bin), and comes back hidden if it is put back. Up to 60 tips. Once the website is published at its own address, a new or changed tip
   (and its pictures) goes onto it by itself a few minutes after you save: Crewdesk asks for the site to be
   rebuilt a minute after your last change (so several edits in a row make one rebuild), and the rebuild takes a
   couple of minutes. The same happens when the website's facts or job postings change.
@@ -5996,8 +6026,8 @@ template, and one-click hire.
   back. For anyone else you don't want on the board, move the card to **Rejected**, which keeps the record.
 - **Hire** (on a card in Offer) makes the employee, starts the onboarding checklist and sends the invite,
   as before. Their signed application is copied into their documents as "Employment application".
-- **Delete** shows on a template with no applicants. One with applicants is switched off instead, so
-  their applications stay on file.
+- **Delete** shows on a template with no applicants (it goes to the [Recycle Bin](#recycle-bin), and comes back
+  switched off if it is put back). One with applicants is switched off instead, so their applications stay on file.
 - **Who sees it:** managers, and anyone given Hiring on the Permissions page. Applications are not shown
   to the crew.
 

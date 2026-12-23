@@ -20,6 +20,7 @@ import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "./ui";
+import { TO_BIN } from "@/lib/bin";
 
 export type EmployeeRecord = {
   id: string; employeeId: string; authorId: string | null; authorName: string | null; kind: RecordKind; type: string; date: string;
@@ -207,7 +208,7 @@ export function RecordDetail({ r, onChange, onDeleted }: { r: EmployeeRecord; on
         )}
         {canChange(r) && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
         <button className="btn" onClick={() => printRecord(r, me?.company.name ?? "")}>Print</button>
-        {canChange(r) && <button className="btn danger" disabled={busy} onClick={() => confirm("Delete this record? This can't be undone.") && run(async () => { await api(`/reviews/${r.id}`, { method: "DELETE" }); onDeleted(); })}>Delete</button>}
+        {canChange(r) && <button className="btn danger" disabled={busy} onClick={() => confirm(`Delete this record? ${TO_BIN}`) && run(async () => { await api(`/reviews/${r.id}`, { method: "DELETE" }); onDeleted(); })}>Delete</button>}
       </div>
     </div>
   );

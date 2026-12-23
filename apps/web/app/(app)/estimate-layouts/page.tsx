@@ -7,6 +7,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { TemplatesTabs } from "@/components/templates-tabs";
 import type { SavedLayout } from "@/components/estimate-layout-editor";
+import { TO_BIN } from "@/lib/bin";
 
 /**
  * Resources → Templates → Estimate Layouts: how estimates look on the customer's page and the PDF. Make as many as you need, pick
@@ -51,7 +52,7 @@ export default function EstimateLayoutsPage() {
                   <td className="row" style={{ justifyContent: "flex-end" }}>
                     <Link className="btn" href={`/estimate-layouts/${l.id}`}>Edit</Link>
                     <button className="btn" disabled={act.busy} onClick={() => act.run(async () => { const c = await api<SavedLayout>(`/estimate-layouts/${l.id}/copy`, { method: "POST" }); router.push(`/estimate-layouts/${c.id}`); })}>Copy</button>
-                    <button className="btn danger" disabled={act.busy} onClick={() => confirm(`Delete the layout ${l.name}?${l.uses ? " Whatever uses it goes back to the default." : ""}`) && act.run(async () => { await api(`/estimate-layouts/${l.id}`, { method: "DELETE" }); list.reload(); })}>Delete</button>
+                    <button className="btn danger" disabled={act.busy} onClick={() => confirm(`Delete the layout ${l.name}?${l.uses ? " Whatever uses it goes back to the default." : ""} ${TO_BIN}`) && act.run(async () => { await api(`/estimate-layouts/${l.id}`, { method: "DELETE" }); list.reload(); })}>Delete</button>
                   </td>
                 </tr>
               ))}</tbody>

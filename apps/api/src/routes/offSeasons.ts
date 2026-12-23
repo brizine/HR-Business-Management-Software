@@ -5,6 +5,7 @@ import { db } from "../db";
 import { offSeasons } from "../db/schema";
 import { authenticate, isManager } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
+import { binBy, binOne } from "../lib/binItems";
 
 /** Managers of to-dos or of customers (who schedule work orders) keep the list. */
 function requireKeeper(req: FastifyRequest) {
@@ -49,8 +50,9 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.delete<{ Params: { id: string } }>("/:id", async (req) => {
     requireKeeper(req);
-    const rows = await db.delete(offSeasons).where(and(eq(offSeasons.id, req.params.id), eq(offSeasons.companyId, req.user.companyId))).returning({ id: offSeasons.id });
-    if (!rows.length) notFound("Off-season");
+    const [row] = await db.select({ id: offSeasons.id, name: offSeasons.name }).from(offSeasons).where(and(eq(offSeasons.id, req.params.id), eq(offSeasons.companyId, req.user.companyId)));
+    if (!row) notFound("Off-season");
+    await binOne(binBy(req), "setup", "off_seasons", row.id, `Off-season: ${row.name}`);
     return { ok: true };
   });
 };

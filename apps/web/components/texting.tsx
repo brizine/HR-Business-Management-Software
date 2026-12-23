@@ -20,6 +20,7 @@ import { TagMenu } from "./templates";
 import { BoxTools } from "@/components/box-tools";
 import { useAgreementAsk, useManyAsk, type TextAgreement } from "./text-agreement";
 import { DateTimeField, TimeField } from "@/components/time-field";
+import { TO_BIN } from "@/lib/bin";
 
 /**
  * Texting from the company's own number (Talkroute), laid out like Homeworks' Resources → Text:
@@ -560,7 +561,7 @@ function QuickReplies({ current, onPick }: { current: string; onPick: (body: str
           {rows.map((r) => (
             <div key={r.id} className="txt-quick-row">
               <button type="button" role="menuitem" title={r.body} onClick={() => { onPick(r.body); setOpen(false); }}><strong>{r.title}</strong><span>{r.body}</span></button>
-              <button type="button" className="hw-icon-btn danger" aria-label={`Delete ${r.title}`} title="Delete" onClick={() => confirm(`Delete the quick reply "${r.title}"?`) && run(async () => { await api(`/texting/quick-replies/${r.id}`, { method: "DELETE" }); await list.reload(); })}>×</button>
+              <button type="button" className="hw-icon-btn danger" aria-label={`Delete ${r.title}`} title="Delete" onClick={() => confirm(`Delete the quick reply "${r.title}"? ${TO_BIN}`) && run(async () => { await api(`/texting/quick-replies/${r.id}`, { method: "DELETE" }); await list.reload(); })}>×</button>
             </div>
           ))}
           {list.data && !rows.length && <p className="muted" style={{ margin: "4px 8px" }}>None yet. Write an answer you send often, then save it here.</p>}
@@ -894,7 +895,7 @@ export function SendTextsTab() {
                 extra={kind === "groups" && can("manager", "customers") ? (r) => (
                   <>
                     <button type="button" className="hw-icon-btn" aria-label={`Edit ${r.name}`} title="Change its name or who's in it" onClick={() => setBox({ group: { id: r.id, name: r.name } })}><Icon name="pencil" size={15} /></button>
-                    <button type="button" className="hw-icon-btn danger" aria-label={`Delete ${r.name}`} title="Delete group" onClick={() => confirm(`Delete the group "${r.name}"? The customers in it aren't touched.`) && group.run(async () => { await api(`/texting/groups/${r.id}`, { method: "DELETE" }); setTo((cur) => cur.filter((x) => !(x.kind === "groups" && x.id === r.id))); setGroupsKey((k) => k + 1); })}>×</button>
+                    <button type="button" className="hw-icon-btn danger" aria-label={`Delete ${r.name}`} title="Delete group" onClick={() => confirm(`Delete the group "${r.name}"? The customers in it aren't touched. ${TO_BIN}`) && group.run(async () => { await api(`/texting/groups/${r.id}`, { method: "DELETE" }); setTo((cur) => cur.filter((x) => !(x.kind === "groups" && x.id === r.id))); setGroupsKey((k) => k + 1); })}>×</button>
                   </>
                 ) : undefined} />
             </>

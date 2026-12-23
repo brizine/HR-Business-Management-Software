@@ -17,6 +17,7 @@ import { useFieldTags } from "./custom-fields";
 import { CustomerPicker } from "./customers";
 import { Popover } from "./customer-list";
 import { ErrorBox } from "./ui";
+import { TO_BIN } from "@/lib/bin";
 
 export type Template = {
   id: string; channel: TemplateChannel; audience: TemplateAudience; name: string; subject: string | null; body: string;
@@ -180,7 +181,7 @@ export function TemplateEditor({ template, channel, onSaved, onDeleted, onDirty 
     setNotice(`Sent a test to ${r.to}.`);
   });
   const clone = () => act.run(async () => { const t = await api<Template>(`/templates/${template!.id}/clone`, { method: "POST" }); onSaved(t); });
-  const remove = () => { if (confirm(`Delete "${template!.name}"?`)) act.run(async () => { await api(`/templates/${template!.id}`, { method: "DELETE" }); onDeleted(); }); };
+  const remove = () => { if (confirm(`Delete "${template!.name}"? ${TO_BIN}`)) act.run(async () => { await api(`/templates/${template!.id}`, { method: "DELETE" }); onDeleted(); }); };
   const reset = () => { if (confirm("Put back Crewdesk's original wording?")) act.run(async () => { const t = await api<Template>(`/templates/${template!.id}/reset`, { method: "POST" }); setName(t.name); setSubject(t.subject ?? ""); setBody(t.body); onSaved(t); }); };
 
   const needs = preview?.needs ?? [];

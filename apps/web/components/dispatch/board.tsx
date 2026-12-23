@@ -20,6 +20,7 @@ import { DayChangeDialog, TruckDayInfo, type TruckDay } from "@/components/truck
 import { Ico } from "./beta-parts";
 import { LearnBox } from "./learn";
 import { TimeField } from "@/components/time-field";
+import { TO_BIN_MANY } from "@/lib/bin";
 
 /**
  * The Dispatch board from the Crewdesk plan. It is the same page as the waiting list, for the work
@@ -667,7 +668,7 @@ export function DispatchBoard() {
                       <hr />
                     </div>
                     <BulkMenu busy={act.busy} isAdmin={isAdmin} onPriority={(p) => bulk({ action: "priority", priority: p }, "Set the priority on")} onSkip={(reason) => bulk({ action: "skip", reason }, "Skipped")}
-                      onDelete={() => { if (confirm(`Delete ${picked.length} work order${picked.length === 1 ? "" : "s"}? This can't be undone.`)) bulk({ action: "delete" }, "Deleted"); }} />
+                      onDelete={() => { if (confirm(`Delete ${picked.length} work order${picked.length === 1 ? "" : "s"}? ${TO_BIN_MANY}`)) bulk({ action: "delete" }, "Deleted"); }} />
                   </Popover>
                   <button type="button" className="linkbtn" onClick={() => setSelected(new Set())}>Clear selection</button>
                 </>

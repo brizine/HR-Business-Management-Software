@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, ilike, inArray, notInArray, or, sql } from "drizzle-orm";
-import { costOn, costPerUseUnitCents, productCostSchema, productSchema, type ProductInput } from "@crewdesk/shared";
+import { costOn, costPerUseUnitCents, formatMoney, productCostSchema, productSchema, type ProductInput } from "@crewdesk/shared";
 import { db } from "../db";
 import { applicationMethods, companies, productCosts, productRates, products, serviceProducts, serviceTypes, visitProducts } from "../db/schema";
 import { authenticate } from "../lib/auth";
@@ -8,6 +8,8 @@ import { requireChemicalAccess } from "../lib/chemicalAccess";
 import { HttpError, parse } from "../lib/errors";
 import { currentLabels } from "../lib/productLabels";
 import { localDate } from "../lib/tz";
+import { binBy, binOne } from "../lib/binItems";
+import { binDay } from "../lib/recycleBin";
 
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -130,11 +132,12 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** Removes a cost entered by mistake. */
   app.delete<{ Params: { id: string; costId: string } }>("/:id/costs/:costId", admin, async (req) => {
-    await one(req.user.companyId, req.params.id);
+    const product = await one(req.user.companyId, req.params.id);
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(visitProducts).where(eq(visitProducts.productCostId, req.params.costId));
     if (n) throw new HttpError(400, `${n} completed work order${n === 1 ? "" : "s"} used this cost, so it stays for their records. Add a new cost instead.`);
-    const gone = await db.delete(productCosts).where(and(eq(productCosts.id, req.params.costId), eq(productCosts.productId, req.params.id))).returning({ id: productCosts.id });
-    if (!gone.length) throw new HttpError(404, "Cost not found");
+    const [cost] = await db.select().from(productCosts).where(and(eq(productCosts.id, req.params.costId), eq(productCosts.productId, req.params.id)));
+    if (!cost) throw new HttpError(404, "Cost not found");
+    await binOne(binBy(req), "price_list", "product_costs", cost.id, `Product cost: ${product.name}`, `${formatMoney(cost.costPerPurchaseUnitCents)} from ${binDay(cost.effectiveFrom)}${cost.vendor ? ` · ${cost.vendor}` : ""}`);
     return one(req.user.companyId, req.params.id);
   });
 };

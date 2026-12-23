@@ -6,6 +6,7 @@ import { companies, crmTags, employees, serviceTypes, visitFormEntries, visitFor
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
 import { answerPairs, formUse, refreshUnfilled, submittedForms, type SubmittedFilter } from "../lib/visitForms";
+import { binBy, binWith } from "../lib/binItems";
 
 const AREA = "customers" as const;
 
@@ -142,10 +143,13 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Deleting a form takes it off the work orders where it hasn't been submitted; submitted ones stay. */
   app.delete<{ Params: { id: string } }>("/:id", async (req) => {
     const f = await find(req.user.companyId, req.params.id);
-    const removed = await db.transaction(async (tx) => {
-      const gone = await tx.delete(visitFormEntries).where(and(eq(visitFormEntries.formId, f.id), isNull(visitFormEntries.submittedAt))).returning({ id: visitFormEntries.id });
-      await tx.delete(visitForms).where(eq(visitForms.id, f.id));
-      return gone.length;
+    // To the recycle bin, with the copies nobody had filled in yet. (Ones already filled in stay on their work orders.)
+    let removed = 0;
+    await binWith(binBy(req), "template", `Form: ${f.name}`, null, async (entry, tx) => {
+      const blank = await tx.select({ id: visitFormEntries.id }).from(visitFormEntries).where(and(eq(visitFormEntries.formId, f.id), isNull(visitFormEntries.submittedAt)));
+      removed = await entry.take("visit_form_entries", blank.map((b) => b.id));
+      await entry.take("visit_forms", [f.id]);
+      if (removed) entry.describe(`${removed} blank ${removed === 1 ? "copy" : "copies"} on work orders went with it`);
     });
     return { ok: true, removed };
   });

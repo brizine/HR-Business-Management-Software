@@ -7,6 +7,7 @@ import { Empty, ErrorBox } from "@/components/ui";
 import { Grip, useDragOrder } from "@/components/drag-order";
 import { TagChip, useTags, type Tag } from "@/components/customers";
 import type { Category } from "@/components/todos";
+import { TO_BIN } from "@/lib/bin";
 
 /** Settings → Lists & Fields: the tag list and the reasons for going inactive (admins in Customers & billing), and the to-do categories (To-dos managers). */
 
@@ -158,7 +159,7 @@ export function TodoCategoriesCard() {
   const act = useAction();
   const add = () => act.run(async () => { await api("/todos/categories", { method: "POST", body: { name: name.trim() } }); setName(""); await list.reload(); });
   const rename = () => renaming && act.run(async () => { await api(`/todos/categories/${renaming.id}`, { method: "PUT", body: { name: renaming.name.trim() } }); setRenaming(null); await list.reload(); });
-  const remove = (c: Category) => confirm(`Remove "${c.name}"? Its to-dos stay, with no category.`) && act.run(async () => { await api(`/todos/categories/${c.id}`, { method: "DELETE" }); await list.reload(); });
+  const remove = (c: Category) => confirm(`Remove "${c.name}"? Its to-dos stay, with no category. ${TO_BIN}`) && act.run(async () => { await api(`/todos/categories/${c.id}`, { method: "DELETE" }); await list.reload(); });
   const rows = list.data ?? [];
   return (
     <div className="card stack" id="todo-categories">

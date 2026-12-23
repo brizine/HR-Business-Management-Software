@@ -10,6 +10,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
 import { Grip, useDragOrder } from "./drag-order";
 import type { BuilderKit } from "./email-builder";
+import { TO_BIN_OFF } from "@/lib/bin";
 
 // The builder the email templates, estimate layouts and invoices use; it's only fetched when a tip is opened.
 const EmailBuilder = dynamic(() => import("./email-builder").then((m) => m.EmailBuilder), { ssr: false, loading: () => <div className="tip-builder-loading">Opening the builder…</div> });
@@ -177,7 +178,7 @@ function TipEditor({ start, season, onCancel, onDone }: { start: Draft; season: 
           <span className="muted" style={{ fontSize: 13 }}>Its page will be /lawn-tips/{address}/</span>
         </div>
         {!fresh && <button type="button" className="btn bad-text" disabled={remove.busy} onClick={() => {
-          if (!confirm(`Delete "${start.title}"? Its page comes off the website. To keep it for next year, untick "Show it on the website" instead.`)) return;
+          if (!confirm(`Delete "${start.title}"? Its page comes off the website. To keep it for next year, untick "Show it on the website" instead. ${TO_BIN_OFF}`)) return;
           remove.run(async () => { await api(`/website/tips/${t.id}`, { method: "DELETE" }); onDone(`Deleted "${start.title}".`); });
         }}>Delete</button>}
       </div>

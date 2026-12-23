@@ -21,6 +21,7 @@ import { companyToday } from "../lib/payRates";
 import { crewList } from "./crews";
 import { truckDaysBetween } from "../lib/truckDays";
 import { assignedTrucks } from "../lib/assignedTruck";
+import { binBy, binOne } from "../lib/binItems";
 
 const AREA = "customers" as const;
 const isDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -211,8 +212,9 @@ const routes: FastifyPluginAsync = async (app) => {
     return { id: a.id, name: a.name, color: a.color, points: a.points };
   });
   app.delete<{ Params: { id: string } }>("/areas/:id", async (req) => {
-    const gone = await db.delete(mapAreas).where(and(eq(mapAreas.id, uuidParam(req.params.id)), eq(mapAreas.companyId, req.user.companyId))).returning({ id: mapAreas.id });
-    if (!gone.length) notFound("Area");
+    const [area] = await db.select({ id: mapAreas.id, name: mapAreas.name }).from(mapAreas).where(and(eq(mapAreas.id, uuidParam(req.params.id)), eq(mapAreas.companyId, req.user.companyId)));
+    if (!area) notFound("Area");
+    await binOne(binBy(req), "setup", "map_areas", area.id, `Map area: ${area.name}`);
     return { ok: true };
   });
   /** The order areas are listed in, for everyone. */

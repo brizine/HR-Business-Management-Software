@@ -4,6 +4,7 @@ import { api, fmtDate, money } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "./ui";
+import { TO_BIN } from "@/lib/bin";
 
 type Rate = { id: string | null; effectiveDate: string; payType: string; payRateCents: number; note: string | null; createdBy: string | null; current: boolean; upcoming: boolean };
 
@@ -82,7 +83,7 @@ export function PayHistoryBox({ employeeId, firstName, onChange }: { employeeId:
               <td className="muted">{r.createdBy ?? "—"}</td>
               <td>
                 {admin && r.id && rates.data!.filter((x) => x.id).length > 1 && (
-                  <button className="btn sm danger" disabled={busy} onClick={() => confirm(`Remove the ${pay(r)} entry starting ${fmtDate(r.effectiveDate)}? Only do this for a mistake.`) && run(async () => done(await api(`/employees/${employeeId}/pay-rates/${r.id}`, { method: "DELETE" })))}>Remove</button>
+                  <button className="btn sm danger" disabled={busy} onClick={() => confirm(`Remove the ${pay(r)} entry starting ${fmtDate(r.effectiveDate)}? Only do this for a mistake. ${TO_BIN}`) && run(async () => done(await api(`/employees/${employeeId}/pay-rates/${r.id}`, { method: "DELETE" })))}>Remove</button>
                 )}
               </td>
             </tr>

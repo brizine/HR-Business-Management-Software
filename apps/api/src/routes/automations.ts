@@ -16,6 +16,7 @@ import { billToOf } from "../lib/paymentMethods";
 import { propertyIdsMatching, type PropertyListQuery } from "./properties";
 import { ensureSystemAutomations } from "../lib/systemAutomations";
 import { importTemplates } from "../lib/templates";
+import { binBy, binWith } from "../lib/binItems";
 
 const AREA = "customers" as const;
 type Row = typeof automations.$inferSelect;
@@ -274,11 +275,16 @@ const routes: FastifyPluginAsync = async (app) => {
     const callers = (await db.select({ name: automations.name, def: automations.def }).from(automations).where(eq(automations.companyId, companyId)))
       .filter((x) => x.def.kind === "simple" && x.def.subAction === "run_automation" && x.def.subAutomationId === a.id);
     if (callers.length) throw new HttpError(400, `${callers.map((c) => `"${c.name}"`).join(", ")} run${callers.length === 1 ? "s" : ""} it next. Change ${callers.length === 1 ? "that" : "those"} first`);
-    await db.transaction(async (tx) => {
-      await tx.delete(automations).where(eq(automations.id, a.id));
-      // Nobody is left out of something that's gone.
-      await tx.update(customers).set({ automationOffIds: sql`array_remove(${customers.automationOffIds}, ${a.id}::uuid)` }).where(and(eq(customers.companyId, companyId), sql`${a.id}::uuid = any(${customers.automationOffIds})`));
-      await tx.update(properties).set({ automationOffIds: sql`array_remove(${properties.automationOffIds}, ${a.id}::uuid)` }).where(and(eq(properties.companyId, companyId), sql`${a.id}::uuid = any(${properties.automationOffIds})`));
+    // To the recycle bin, with its history of who it has already run for (so putting it back can't send anything a
+    // second time). It comes back turned off: nothing goes out until someone turns it on again.
+    await binWith(binBy(req), "automation", `Automation #${a.number}: ${a.name}`, a.enabled ? "Was on: it comes back turned off" : "Was off", async (entry, tx) => {
+      if (a.enabled) await tx.update(automations).set({ enabled: false }).where(eq(automations.id, a.id));
+      await entry.take("automations", [a.id]);
+      // Nobody is left out of something that's gone; put back, they are left out of it again.
+      const offCustomers = await tx.update(customers).set({ automationOffIds: sql`array_remove(${customers.automationOffIds}, ${a.id}::uuid)` }).where(and(eq(customers.companyId, companyId), sql`${a.id}::uuid = any(${customers.automationOffIds})`)).returning({ id: customers.id });
+      const offProperties = await tx.update(properties).set({ automationOffIds: sql`array_remove(${properties.automationOffIds}, ${a.id}::uuid)` }).where(and(eq(properties.companyId, companyId), sql`${a.id}::uuid = any(${properties.automationOffIds})`)).returning({ id: properties.id });
+      entry.unlisted("customers", "automation_off_ids", offCustomers.map((c) => c.id), a.id);
+      entry.unlisted("properties", "automation_off_ids", offProperties.map((p) => p.id), a.id);
     });
     return { ok: true };
   });

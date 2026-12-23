@@ -13,6 +13,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { ConfirmDialog, Req } from "./automation-bits";
 import type { Selection } from "./customer-messages";
 import { Icon } from "./icons";
+import { TO_BIN } from "@/lib/bin";
 
 /**
  * Resources → Documents, laid out like Homeworks: the form on the left (template, name, header,
@@ -339,7 +340,7 @@ export function DocumentsTab() {
         )}
       </div>
 
-      {del && <ConfirmDialog title="Delete Document" message="Are you sure you want to delete this document?" busy={act.busy} onYes={() => remove(del)} onNo={() => setDel(null)} />}
+      {del && <ConfirmDialog title="Delete Document" message={`Are you sure you want to delete this document? ${TO_BIN}`} busy={act.busy} onYes={() => remove(del)} onNo={() => setDel(null)} />}
       {replace && (
         <ConfirmDialog title="Use Template" message="Replace the name and content you have here with the template's?"
           onYes={() => { const id = replace; setReplace(null); void act.run(() => applyTemplate(id)); }} onNo={() => { setReplace(null); setTemplate(""); }} />
@@ -801,7 +802,7 @@ export function DocTemplatesTab() {
         </div>
       </div>
 
-      {del && <ConfirmDialog title="Delete Template" message="Are you sure you want to delete this template?" busy={act.busy} onYes={() => remove(del)} onNo={() => setDel(null)} />}
+      {del && <ConfirmDialog title="Delete Template" message={`Are you sure you want to delete this template? ${TO_BIN}`} busy={act.busy} onYes={() => remove(del)} onNo={() => setDel(null)} />}
     </div>
   );
 }

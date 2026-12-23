@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { HwToggle } from "@/components/automation-bits";
 import { ErrorBox, PageHead } from "@/components/ui";
+import { TO_BIN_OFF } from "@/lib/bin";
 
 type Offer = {
   id: string; title: string; blurb: string | null; serviceTypeId: string; service: string; startsOn: string; endsOn: string; enabled: boolean; mode: OfferMode;
@@ -46,7 +47,7 @@ export default function PortalOffers() {
   const d = page.data;
   const turn = (o: Offer, on: boolean) => act.run(async () => { await api(`/website/portal-offers/${o.id}/enabled`, { body: { on } }); setNote(null); page.reload(); });
   const remove = (o: Offer) => {
-    if (!confirm(`Remove "${o.title}"?${o.added ? ` What customers added from it stays on the requests list and the waiting list.` : ""}`)) return;
+    if (!confirm(`Remove "${o.title}"?${o.added ? ` What customers added from it stays on the requests list and the waiting list.` : ""} ${TO_BIN_OFF}`)) return;
     void act.run(async () => { await api(`/website/portal-offers/${o.id}`, { method: "DELETE" }); setEditing(null); page.reload(); });
   };
   return (

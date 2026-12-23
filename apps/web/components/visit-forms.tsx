@@ -14,6 +14,7 @@ import { useTags } from "./customers";
 import { Icon } from "./icons";
 import { shrink } from "./visit-files";
 import { BoxTools } from "@/components/box-tools";
+import { TO_BIN } from "@/lib/bin";
 
 /**
  * Resources → Visit Forms, laid out like Homeworks: the forms list, the form builder (sections of
@@ -301,7 +302,7 @@ export function VisitFormsList() {
       </div>
       {del && (
         <ConfirmDialog title="Delete Form" onYes={() => remove(del)} onNo={() => setDel(null)}
-          message={<>By deleting this form, <strong>unfilled form</strong> from visit event will be removed.{del.submitted > 0 && <> The {del.submitted} already submitted stay{del.submitted === 1 ? "s" : ""} on {del.submitted === 1 ? "its work order" : "their work orders"}.</>}</>} />
+          message={<>By deleting this form, <strong>unfilled form</strong> from visit event will be removed.{del.submitted > 0 && <> The {del.submitted} already submitted stay{del.submitted === 1 ? "s" : ""} on {del.submitted === 1 ? "its work order" : "their work orders"}.</>} {TO_BIN}</>} />
       )}
     </>
   );

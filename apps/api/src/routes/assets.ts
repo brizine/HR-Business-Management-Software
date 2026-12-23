@@ -10,6 +10,7 @@ import { decrypt, encrypt } from "../lib/crypto";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { linkCrewsToAssets } from "../lib/crewAssets";
 import { fleetSettingsFor, recordMeter, withDue } from "../lib/fleet";
+import { binBy, binOne } from "../lib/binItems";
 
 /** Which area of the Permissions page controls access here. */
 const AREA = "fleet" as const;
@@ -328,11 +329,10 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.delete<{ Params: { id: string } }>("/schedules/:id", { preHandler: requireRole("manager", AREA) }, async (req) => {
-    const [row] = await db
-      .delete(maintenanceSchedules)
-      .where(and(eq(maintenanceSchedules.id, req.params.id), eq(maintenanceSchedules.companyId, req.user.companyId)))
-      .returning();
+    const [row] = await db.select({ id: maintenanceSchedules.id, name: maintenanceSchedules.name, asset: assets.name }).from(maintenanceSchedules).leftJoin(assets, eq(assets.id, maintenanceSchedules.assetId))
+      .where(and(eq(maintenanceSchedules.id, req.params.id), eq(maintenanceSchedules.companyId, req.user.companyId)));
     if (!row) notFound("Schedule");
+    await binOne(binBy(req), "setup", "maintenance_schedules", row.id, `Maintenance schedule: ${row.name}${row.asset ? ` (${row.asset})` : ""}`);
     return { ok: true };
   });
 };

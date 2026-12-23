@@ -12,6 +12,7 @@ import { HttpError, parse } from "../lib/errors";
 import { refreshIssues } from "../lib/chemicalRecords";
 import { companyToday } from "../lib/payRates";
 import { monthlyPdf, recordsPdf, type PdfMonthlyRow, type PdfRecordLine } from "../lib/recordsPdf";
+import { binBy, binWith } from "../lib/binItems";
 
 const isoDate = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 
@@ -294,7 +295,10 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
   app.delete<{ Params: { employeeId: string } }>("/applicators/:employeeId", admin, async (req) => {
-    await db.delete(applicatorCerts).where(and(eq(applicatorCerts.employeeId, req.params.employeeId), eq(applicatorCerts.companyId, req.user.companyId)));
+    const [cert] = await db.select({ certNo: applicatorCerts.certNo, first: employees.firstName, last: employees.lastName }).from(applicatorCerts).innerJoin(employees, eq(employees.id, applicatorCerts.employeeId))
+      .where(and(eq(applicatorCerts.employeeId, req.params.employeeId), eq(applicatorCerts.companyId, req.user.companyId)));
+    // To the recycle bin: the licence number and its dates are a nuisance to find again.
+    if (cert) await binWith(binBy(req), "setup", `Applicator license: ${cert.first} ${cert.last}`, `License ${cert.certNo}`, async (entry) => { await entry.take("applicator_certs", [req.params.employeeId], "employee_id"); });
     return { ok: true };
   });
 

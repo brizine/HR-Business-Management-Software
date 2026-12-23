@@ -6,6 +6,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Grip, useDragOrder as useListDrag } from "@/components/drag-order";
 import { useMenus } from "@/components/menu-select";
+import { TO_BIN } from "@/lib/bin";
 
 const remembered = (sheetId: string) => {
   try {
@@ -231,7 +232,7 @@ function Calculator({ sheet, canEdit, onChange }: { sheet: any; canEdit: boolean
     remember(sheet.id, value);
   };
   const saveProduct = (p: any, body: Record<string, unknown>) => api(`/spray-mixes/products/${p.id}`, { method: "PATCH", body }).then(onChange);
-  const remove = (p: any) => confirm(`Remove ${p.name} from ${sheet.name}?`) && api(`/spray-mixes/products/${p.id}`, { method: "DELETE" }).then(onChange, (e) => alert(e.message));
+  const remove = (p: any) => confirm(`Remove ${p.name} from ${sheet.name}? ${TO_BIN}`) && api(`/spray-mixes/products/${p.id}`, { method: "DELETE" }).then(onChange, (e) => alert(e.message));
   const rateNumber = (v: string) => { const n = Number(v); if (v === "" || !(n >= 0)) throw new Error("Enter a rate of 0 or more."); return n; };
 
   // Ticked products, shown on their own in a window that can be printed.
@@ -372,7 +373,7 @@ function Editor({ sheet, onChange }: { sheet: any; onChange: () => void }) {
                   <input name="ratePerAcre" type="number" step="any" min="0" defaultValue={p.ratePerAcre} aria-label={`${p.name} rate per acre`} required style={{ width: 110 }} />
                   <select name="unit" defaultValue={p.unit} aria-label={`${p.name} measurement`} style={{ width: 150 }}>{unitOptions(p.unit).map((u) => <option key={u}>{u}</option>)}</select>
                   <button className="btn sm" disabled={busy}>Save</button>
-                  <button type="button" className="btn sm danger" disabled={busy} onClick={() => confirm(`Remove ${p.name} from ${sheet.name}?`) && run(async () => { await api(`/spray-mixes/products/${p.id}`, { method: "DELETE" }); onChange(); })}>Remove</button>
+                  <button type="button" className="btn sm danger" disabled={busy} onClick={() => confirm(`Remove ${p.name} from ${sheet.name}? ${TO_BIN}`) && run(async () => { await api(`/spray-mixes/products/${p.id}`, { method: "DELETE" }); onChange(); })}>Remove</button>
                 </form>
               </td>
             </tr>
@@ -397,7 +398,7 @@ function Editor({ sheet, onChange }: { sheet: any; onChange: () => void }) {
       <ErrorBox error={error} />
       <div className="row" style={{ justifyContent: "space-between" }}>
         <span className="muted" style={{ fontSize: 13 }}>Every change is recorded below with who made it.</span>
-        <button className="btn sm danger" onClick={() => confirm(`Delete the whole "${sheet.name}" sheet? This can't be undone.`) && run(async () => { await api(`/spray-mixes/${sheet.id}`, { method: "DELETE" }); onChange(); })}>Delete this mix</button>
+        <button className="btn sm danger" onClick={() => confirm(`Delete the whole "${sheet.name}" sheet? ${TO_BIN}`) && run(async () => { await api(`/spray-mixes/${sheet.id}`, { method: "DELETE" }); onChange(); })}>Delete this mix</button>
       </div>
     </div>
   );

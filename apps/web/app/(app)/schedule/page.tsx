@@ -11,6 +11,7 @@ import { AvailabilityEditor } from "@/components/availability-editor";
 import { WeekPicker } from "@/components/week-picker";
 import { ScheduleMonth } from "@/components/schedule-month";
 import { TimeField } from "@/components/time-field";
+import { TO_BIN, TO_BIN_MANY } from "@/lib/bin";
 
 const DAY = 86_400_000;
 
@@ -334,7 +335,7 @@ function RangeEditor({ week, month, employees, assets, onClose, onDone }: {
             const r = await api("/shifts/range", { body: { ...scope, action: "update", changes } });
             onDone(`Changed ${r.updated} shift${r.updated === 1 ? "" : "s"}.${r.warnings.length ? ` Note: ${r.warnings.join("; ")}.` : ""}`);
           })}>Change {label}</button>
-          <button className="btn danger" disabled={busy || !n} onClick={() => confirm(`Delete ${label} from ${fmt(from)} to ${fmt(to)}? This can't be undone.`) && run(async () => {
+          <button className="btn danger" disabled={busy || !n} onClick={() => confirm(`Delete ${label} from ${fmt(from)} to ${fmt(to)}? ${TO_BIN_MANY}`) && run(async () => {
             const r = await api("/shifts/range", { body: { ...scope, action: "delete" } });
             onDone(`Deleted ${r.deleted} shift${r.deleted === 1 ? "" : "s"}.`);
           })}>Delete {label}</button>
@@ -592,7 +593,7 @@ export default function Schedule() {
                 <td><strong>{t.name}</strong></td>
                 <td>{t.startTime}–{t.endTime}{t.endTime <= t.startTime ? " (overnight)" : ""}</td>
                 <td className="muted">{[t.position, t.location, assets.data?.find((a) => a.id === t.assetId)?.name].filter(Boolean).join(" · ")}</td>
-                <td className="row"><button className="btn sm danger" onClick={() => confirm(`Delete template "${t.name}"?`) && api(`/shifts/templates/${t.id}`, { method: "DELETE" }).then(templates.reload)}>Delete</button></td>
+                <td className="row"><button className="btn sm danger" onClick={() => confirm(`Delete template "${t.name}"? ${TO_BIN}`) && api(`/shifts/templates/${t.id}`, { method: "DELETE" }).then(templates.reload)}>Delete</button></td>
               </tr>
             ))}</tbody></table>
           ) : <Empty>No templates yet. Open any shift and click &ldquo;Save as template&rdquo;.</Empty>}

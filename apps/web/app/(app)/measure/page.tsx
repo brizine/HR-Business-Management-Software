@@ -16,6 +16,7 @@ import { Icon } from "@/components/icons";
 import { shapeColor, type MapView } from "@/components/measure-map";
 import type * as Leaflet from "leaflet";
 import type { ExportInfo } from "@/lib/measure-export";
+import { TO_BIN } from "@/lib/bin";
 
 const MeasureMap = dynamic(() => import("@/components/measure-map").then((m) => m.MeasureMap), { ssr: false, loading: () => <div className="measure-map" /> });
 
@@ -501,7 +502,7 @@ export default function MeasurePage() {
   });
 
   const remove = () => {
-    if (!saved || !window.confirm(`Delete “${name}”? This can't be undone.`)) return;
+    if (!saved || !window.confirm(`Delete “${name}”? ${TO_BIN}`)) return;
     action.run(async () => {
       await api(`/measurements/${saved.id}`, { method: "DELETE" });
       setSaved(null); setDirty(true);

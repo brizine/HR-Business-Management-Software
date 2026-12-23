@@ -21,6 +21,7 @@ import { JobPostingPreview } from "@/components/job-posting-preview";
 import { LabeledSelect, MenuSelect, useMenus } from "@/components/menu-select";
 import { useMenuData } from "@/lib/menus";
 import { phoneInput } from "@/lib/phone-input";
+import { TO_BIN_OFF } from "@/lib/bin";
 
 /** Details for a new hire: start date, pay, manager, checklist and invite. */
 function HireForm({ applicant, job, templates, staff, onCancel, onHired }: {
@@ -261,7 +262,7 @@ export default function Hiring() {
   const general = list.find((j) => j.general);
   const on = list.filter((j) => !j.general && j.status === "open");
   const sw = (j: Template, to: boolean) => jobAction.run(async () => { await api(`/jobs/${j.id}`, { method: "PATCH", body: { status: to ? "open" : "closed" } }); await jobs.reload(); });
-  const remove = (j: Template) => { if (window.confirm(`Delete the ${j.title} template?`)) jobAction.run(async () => { await api(`/jobs/${j.id}`, { method: "DELETE" }); if (jobId === j.id) setJobId(null); await jobs.reload(); }); };
+  const remove = (j: Template) => { if (window.confirm(`Delete the ${j.title} template? ${TO_BIN_OFF}`)) jobAction.run(async () => { await api(`/jobs/${j.id}`, { method: "DELETE" }); if (jobId === j.id) setJobId(null); await jobs.reload(); }); };
   const name = (j: Template) => (j.general ? `${GENERAL_JOB_BUTTON}: next available position` : j.title);
 
   return (

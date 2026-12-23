@@ -7,6 +7,7 @@ import { courseEnrollments, courseLessons, courses, employees, lessonProgress } 
 import { authenticate, roleIn } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { assignCourse, autoAssignees, companyToday, describeEnrollments, latestEnrollments, lessonsOf, maybeComplete } from "../lib/training";
+import { binBy, binOne, binWith } from "../lib/binItems";
 
 /** Which area of the Permissions page controls access here. */
 const AREA = "training" as const;
@@ -82,8 +83,13 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.delete<{ Params: { id: string } }>("/courses/:id", async (req) => {
     if (!canEdit(req)) throw new HttpError(403, "You don't have access to delete courses");
-    await loadCourse(req, req.params.id);
-    await db.delete(courses).where(eq(courses.id, req.params.id));
+    const c = await loadCourse(req, req.params.id);
+    // To the recycle bin, with its lessons, who it was assigned to and how far each had got.
+    await binWith(binBy(req), "training", `Course: ${c.title}`, null, async (entry) => {
+      await entry.take("courses", [c.id]);
+      const n = (t: string) => entry.contents().find((x) => x.table === t)?.rows ?? 0;
+      entry.describe(`${n("course_lessons")} lesson${n("course_lessons") === 1 ? "" : "s"} · assigned to ${n("course_enrollments")}`);
+    });
     return { ok: true };
   });
 
@@ -127,8 +133,10 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.delete<{ Params: { lessonId: string } }>("/lessons/:lessonId", async (req) => {
     if (!canEdit(req)) throw new HttpError(403, "You don't have access to edit courses");
-    const [l] = await db.delete(courseLessons).where(and(eq(courseLessons.id, req.params.lessonId), eq(courseLessons.companyId, req.user.companyId))).returning();
+    const [l] = await db.select({ id: courseLessons.id, title: courseLessons.title, course: courses.title }).from(courseLessons).innerJoin(courses, eq(courses.id, courseLessons.courseId))
+      .where(and(eq(courseLessons.id, req.params.lessonId), eq(courseLessons.companyId, req.user.companyId)));
     if (!l) notFound("Lesson");
+    await binOne(binBy(req), "training", "course_lessons", l.id, `Lesson: ${l.title}`, `In ${l.course}`);
     return { ok: true };
   });
 
@@ -169,8 +177,12 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Managers remove an assignment (e.g. assigned by mistake). */
   app.delete<{ Params: { enrollmentId: string } }>("/enrollments/:enrollmentId", async (req) => {
     if (!canManage(req)) throw new HttpError(403, "You don't have access to change assignments");
-    const [e] = await db.delete(courseEnrollments).where(and(eq(courseEnrollments.id, req.params.enrollmentId), eq(courseEnrollments.companyId, req.user.companyId))).returning();
+    const [e] = await db.select({ id: courseEnrollments.id, done: courseEnrollments.completedAt, course: courses.title, first: employees.firstName, last: employees.lastName }).from(courseEnrollments)
+      .innerJoin(courses, eq(courses.id, courseEnrollments.courseId)).innerJoin(employees, eq(employees.id, courseEnrollments.employeeId))
+      .where(and(eq(courseEnrollments.id, req.params.enrollmentId), eq(courseEnrollments.companyId, req.user.companyId)));
     if (!e) notFound("Assignment");
+    // To the recycle bin, with the lessons they had done: a training record is hard to prove twice.
+    await binOne(binBy(req), "training", "course_enrollments", e.id, `Course assignment: ${e.first} ${e.last}`, `${e.course}${e.done ? " · completed" : ""}`);
     return { ok: true };
   });
 

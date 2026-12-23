@@ -11,6 +11,7 @@ import { retimeRoutes } from "../lib/dispatch";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { addDaysYmd } from "../lib/tz";
+import { binBy, binOne } from "../lib/binItems";
 
 const AREA = "customers" as const;
 
@@ -126,8 +127,10 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** Deleting a crew leaves its work orders (and their people) as they are. */
   app.delete<{ Params: { id: string } }>("/:id", manager, async (req) => {
-    const rows = await db.delete(crews).where(and(eq(crews.id, req.params.id), eq(crews.companyId, req.user.companyId))).returning({ id: crews.id });
-    if (!rows.length) notFound("Truck");
+    const [crew] = await db.select({ id: crews.id, name: crews.name }).from(crews).where(and(eq(crews.id, req.params.id), eq(crews.companyId, req.user.companyId)));
+    if (!crew) notFound("Truck");
+    // To the recycle bin, with who was on it: put back, the work orders it had are its again.
+    await binOne(binBy(req), "setup", "crews", crew.id, `Truck: ${crew.name}`);
     return { ok: true };
   });
 };

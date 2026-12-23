@@ -59,7 +59,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.post("/", admin, async (req) => saveMapCode(req.user.companyId, req.user.sub, parse(mapCodeSchema, req.body)));
   app.put<{ Params: { id: string } }>("/:id", admin, async (req) => saveMapCode(req.user.companyId, req.user.sub, parse(mapCodeSchema, req.body), req.params.id));
-  app.delete<{ Params: { id: string } }>("/:id", admin, async (req) => deleteMapCode(req.user.companyId, req.params.id));
+  app.delete<{ Params: { id: string } }>("/:id", admin, async (req) => deleteMapCode(req.user.companyId, req.params.id, req.user.sub));
 
   /** What turning automatic map codes on would change on properties. */
   app.get("/auto/preview", admin, async (req) => autoPreview(req.user.companyId));

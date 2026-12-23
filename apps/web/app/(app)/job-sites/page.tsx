@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
+import { TO_BIN } from "@/lib/bin";
 
 const HELP: Record<LocationPolicy, string> = {
   optional: "Location is recorded if the phone shares it. Nobody is blocked.",
@@ -156,7 +157,7 @@ export default function JobSites() {
                 <td>{s.active ? <Badge value="active" /> : <span className="badge">inactive</span>}</td>
                 <td className="row">
                   {can("admin", "time") && <button className="btn sm" onClick={() => api(`/job-sites/${s.id}`, { method: "PATCH", body: { active: !s.active } }).then(sites.reload)}>{s.active ? "Deactivate" : "Activate"}</button>}
-                  {can("admin", "time") && <button className="btn sm danger" onClick={() => confirm(`Delete ${s.name}?`) && api(`/job-sites/${s.id}`, { method: "DELETE" }).then(sites.reload)}>Delete</button>}
+                  {can("admin", "time") && <button className="btn sm danger" onClick={() => confirm(`Delete ${s.name}? ${TO_BIN}`) && api(`/job-sites/${s.id}`, { method: "DELETE" }).then(sites.reload)}>Delete</button>}
                 </td>
               </tr>
             ))}</tbody>

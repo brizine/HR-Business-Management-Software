@@ -15,6 +15,7 @@ import { MaintenanceHistory } from "@/components/maintenance-history";
 import { RenewalBadge, ScheduleNoteEditor, ScheduleReminderEditor, leadInUse, leadPlaceholder } from "@/components/maintenance-reminders";
 import { CustomFieldsCard } from "@/components/custom-fields";
 import { AssetPasscode, isDeviceType, useOpensPasscodes } from "@/components/asset-passcode";
+import { TO_BIN } from "@/lib/bin";
 
 export default function AssetDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -161,7 +162,7 @@ export default function AssetDetail({ params }: { params: Promise<{ id: string }
                 </td>
                 <td className="row">
                   {can("manager", "fleet") && <button className="btn sm" onClick={() => createWorkOrder(s)}>Create repair order</button>}
-                  {can("manager", "fleet") && <button className="btn sm danger" aria-label="Delete this service schedule" title="Delete this service schedule and its reminders" onClick={() => confirm("Delete schedule?") && api(`/assets/schedules/${s.id}`, { method: "DELETE" }).then(asset.reload)}>×</button>}
+                  {can("manager", "fleet") && <button className="btn sm danger" aria-label="Delete this service schedule" title="Delete this service schedule and its reminders" onClick={() => confirm(`Delete schedule? ${TO_BIN}`) && api(`/assets/schedules/${s.id}`, { method: "DELETE" }).then(asset.reload)}>×</button>}
                 </td>
               </tr>,
               noteFor === s.id && (

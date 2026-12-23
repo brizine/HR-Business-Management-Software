@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { TodoDetails, TodoForm, TodoItem, dayLabel, type Category, type Season, type Todo } from "@/components/todos";
+import { TO_BIN } from "@/lib/bin";
 
 const RANGES = [["14", "Next 2 weeks"], ["31", "Next month"], ["92", "Next 3 months"], ["all", "Everything"]] as const;
 const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -179,7 +180,7 @@ function Todos() {
 function TodoLists() {
   const seasons = useApi<Season[]>("/off-seasons");
   const act = useAction();
-  const removeSeason = (s: Season) => confirm(`Remove the "${s.name}" off-season? Series already made keep their dates; ones still being topped up stop pausing.`) && act.run(async () => { await api(`/off-seasons/${s.id}`, { method: "DELETE" }); await seasons.reload(); });
+  const removeSeason = (s: Season) => confirm(`Remove the "${s.name}" off-season? Series already made keep their dates; ones still being topped up stop pausing. ${TO_BIN}`) && act.run(async () => { await api(`/off-seasons/${s.id}`, { method: "DELETE" }); await seasons.reload(); });
   return (
     <details className="card todo-lists">
       <summary><strong>Off-seasons</strong> <span className="muted">· add new ones from the to-do form</span></summary>

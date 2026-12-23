@@ -13,6 +13,7 @@ import { CustomerPicker } from "./customers";
 import { EmailBuilder } from "./email-builder";
 import { Icon } from "./icons";
 import type { Template } from "./templates";
+import { TO_BIN } from "@/lib/bin";
 
 /**
  * Resources → Templates → Email Templates, laid out like Homeworks: the Templates List on top
@@ -200,10 +201,10 @@ export function EmailTemplatesTab({ list, reload }: { list: Template[]; reload: 
         <ConfirmDialog title="Update Template" onYes={() => save(true)} onNo={() => setConfirmUse(null)}
           message={<><p style={{ marginTop: 0 }}>This template is already in use. Updating it changes what goes out from:</p><ul style={{ margin: "0 0 10px", paddingLeft: 20 }}>{confirmUse.map((u) => <li key={u}>{u}</li>)}</ul>Update it?</>} />
       )}
-      {del && <ConfirmDialog title="Delete Template" message="Are you sure you want to delete this template?" onYes={() => remove(del)} onNo={() => setDel(null)} />}
+      {del && <ConfirmDialog title="Delete Template" message={`Are you sure you want to delete this template? ${TO_BIN}`} onYes={() => remove(del)} onNo={() => setDel(null)} />}
       {delRow && (
         <ConfirmDialog title="Delete Saved Row" onYes={() => removeRow(delRow)} onNo={() => setDelRow(null)}
-          message={<>Delete the saved row &quot;{delRow.name}&quot;?{delRow.usedIn > 0 && <> It&apos;s in {many(delRow.usedIn, "template")}: it stays in {delRow.usedIn === 1 ? "that template" : "each of them"} as {delRow.usedIn === 1 ? "its" : "that template's"} own row, and is no longer changed in one place.</>}</>} />
+          message={<>Delete the saved row &quot;{delRow.name}&quot;?{delRow.usedIn > 0 && <> It&apos;s in {many(delRow.usedIn, "template")}: it stays in {delRow.usedIn === 1 ? "that template" : "each of them"} as {delRow.usedIn === 1 ? "its" : "that template's"} own row, and is no longer changed in one place.</>} {TO_BIN}</>} />
       )}
       {editRow && <SavedRowEditor saved={editRow} onClose={() => setEditRow(null)} onSaved={async (n) => { setEditRow(null); setAlert(n ? `Saved row updated in ${many(n, "template")}` : "Saved row updated"); await rowsChanged(); }} />}
       {header && rows.data && (

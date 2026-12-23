@@ -14,6 +14,7 @@ import { ServiceChemicalsEditor, chemicalsOf, emptyChemicals, saveServiceChemica
 import { dollars, toCents, useServices, type ServiceType } from "@/components/invoices";
 import { useSizes } from "@/components/line-area";
 import { PackagesCard } from "@/components/packages";
+import { TO_BIN } from "@/lib/bin";
 
 /** The price list: services and products. Everyone in Customers & billing sees it; admins change it. */
 export default function PriceList() {
@@ -404,7 +405,7 @@ function ServiceForm({ kind, service, copyFrom, onDone }: { kind: "service" | "p
         <button className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button><button type="button" className="btn" onClick={onDone}>Cancel</button>
         {service && service.inUse === false && (
           <button type="button" className="btn danger" disabled={busy} style={{ marginLeft: "auto" }} title={`Only a ${noun.toLowerCase()} nothing uses can be deleted`}
-            onClick={() => confirm(`Delete ${service.name}? Nothing uses it yet, so nothing else changes.`) && run(async () => { await api(`/service-types/${service.id}`, { method: "DELETE" }); onDone(); })}>Delete</button>
+            onClick={() => confirm(`Delete ${service.name}? Nothing uses it yet, so nothing else changes. ${TO_BIN}`) && run(async () => { await api(`/service-types/${service.id}`, { method: "DELETE" }); onDone(); })}>Delete</button>
         )}
         {service?.inUse && <span className="muted" style={{ marginLeft: "auto", fontSize: 13 }}>In use, so it can&apos;t be deleted. Mark it inactive instead.</span>}
       </div>

@@ -9,6 +9,7 @@ import { authenticate, isManager, requireRole, roleIn } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { except, notify, staffWithRole } from "../lib/notify";
 import { storage } from "../lib/storage";
+import { binBy, binOne } from "../lib/binItems";
 
 /** Which area of the Permissions page controls access here. */
 const AREA = "onboarding" as const;
@@ -208,11 +209,9 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.delete<{ Params: { id: string } }>("/templates/:id", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const [row] = await db
-      .delete(onboardingTemplates)
-      .where(and(eq(onboardingTemplates.id, req.params.id), eq(onboardingTemplates.companyId, req.user.companyId)))
-      .returning();
+    const [row] = await db.select({ id: onboardingTemplates.id, name: onboardingTemplates.name }).from(onboardingTemplates).where(and(eq(onboardingTemplates.id, req.params.id), eq(onboardingTemplates.companyId, req.user.companyId)));
     if (!row) notFound("Template");
+    await binOne(binBy(req), "template", "onboarding_templates", row.id, `Onboarding template: ${row.name}`);
     return { ok: true };
   });
 

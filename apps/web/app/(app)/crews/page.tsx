@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { TimeField } from "@/components/time-field";
+import { TO_BIN } from "@/lib/bin";
 
 interface Crew {
   id: string; name: string; color: string; leadId: string | null; assetId: string | null; assetName: string | null; notes: string | null; active: boolean; dailyHours?: number; startTime?: string;
@@ -143,7 +144,7 @@ function CrewForm({ crew, onSaved, onCancel, onDeleted }: { crew: Crew | null; o
         <button className="btn primary" disabled={save.busy}>{save.busy ? "Saving…" : crew ? "Save" : "Add truck"}</button>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
         {crew && <button type="button" className="btn danger" disabled={del.busy} style={{ marginLeft: "auto" }}
-          onClick={() => confirm(`Delete ${crew.name}? Its work orders keep their people.`) && del.run(async () => { await api(`/crews/${crew.id}`, { method: "DELETE" }); onDeleted(); })}>Delete truck</button>}
+          onClick={() => confirm(`Delete ${crew.name}? Its work orders keep their people. ${TO_BIN}`) && del.run(async () => { await api(`/crews/${crew.id}`, { method: "DELETE" }); onDeleted(); })}>Delete truck</button>}
       </div>
     </form>
   );

@@ -8,6 +8,7 @@ import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { TemplatesTabs } from "@/components/templates-tabs";
 import { LayoutPicks } from "@/components/estimate-layout-editor";
 import { ServiceOptions } from "@/components/invoices";
+import { TO_BIN } from "@/lib/bin";
 
 type TLine = { serviceTypeId: string | null; packageId?: string | null; description: string; quantity: number; unitPriceCents: number | null; visits: number; optional: boolean; selected: boolean; recommended: boolean };
 type Template = {
@@ -50,7 +51,7 @@ export default function EstimateTemplatesPage() {
                   <td>{t.validDays ? `${t.validDays} days` : "No end"}</td>
                   <td className="row" style={{ justifyContent: "flex-end" }}>
                     <button className="btn" onClick={() => setEditing(t)}>Edit</button>
-                    <button className="btn danger" disabled={act.busy} onClick={() => confirm(`Delete the template ${t.name}? Estimates made from it stay as they are.`) && act.run(async () => { await api(`/estimate-templates/${t.id}`, { method: "DELETE" }); list.reload(); })}>Delete</button>
+                    <button className="btn danger" disabled={act.busy} onClick={() => confirm(`Delete the template ${t.name}? Estimates made from it stay as they are. ${TO_BIN}`) && act.run(async () => { await api(`/estimate-templates/${t.id}`, { method: "DELETE" }); list.reload(); })}>Delete</button>
                   </td>
                 </tr>
               ))}</tbody>

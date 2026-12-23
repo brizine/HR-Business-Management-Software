@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db } from "../db";
 import { assets, availability, companies, employees, ptoRequests, shiftTemplates, shifts } from "../db/schema";
 import { authenticate, isManager, requireRole } from "../lib/auth";
-import { binOne } from "../lib/binItems";
+import { binBy, binOne, binWith } from "../lib/binItems";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { approversFor, except, notify, staffWithRole } from "../lib/notify";
 import { WEB_URL } from "../lib/channels";
@@ -227,11 +227,9 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.delete<{ Params: { id: string } }>("/templates/:id", { preHandler: requireRole("manager", AREA) }, async (req) => {
-    const [row] = await db
-      .delete(shiftTemplates)
-      .where(and(eq(shiftTemplates.id, req.params.id), eq(shiftTemplates.companyId, req.user.companyId)))
-      .returning();
+    const [row] = await db.select({ id: shiftTemplates.id, name: shiftTemplates.name }).from(shiftTemplates).where(and(eq(shiftTemplates.id, req.params.id), eq(shiftTemplates.companyId, req.user.companyId)));
     if (!row) notFound("Template");
+    await binOne(binBy(req), "template", "shift_templates", row.id, `Shift template: ${row.name}`);
     return { ok: true };
   });
 
@@ -346,7 +344,10 @@ const routes: FastifyPluginAsync = async (app) => {
     };
 
     if (body.action === "delete") {
-      await db.delete(shifts).where(inArray(shifts.id, found.map((s) => s.id)));
+      // To the recycle bin as one item: they were deleted together and are put back together.
+      const span = body.from === body.to ? fmtDayMdy(zonedTime(body.from, "12:00", tz), tz) : `${fmtDayMdy(zonedTime(body.from, "12:00", tz), tz)} to ${fmtDayMdy(zonedTime(body.to, "12:00", tz), tz)}`;
+      const whose = body.who === "all" ? "everyone's" : body.who === "open" ? "open shifts" : "one person's";
+      await binWith(binBy(req), "shift", `${found.length} shift${found.length === 1 ? "" : "s"}: ${span}`, `${whose} · ${published.length} published`, async (entry) => { await entry.take("shifts", found.map((s) => s.id)); });
       tell(published.map((s) => s.employeeId), (n) => (n === 1 ? "A shift was removed from your schedule" : `${n} shifts were removed from your schedule`));
       return { deleted: found.length };
     }

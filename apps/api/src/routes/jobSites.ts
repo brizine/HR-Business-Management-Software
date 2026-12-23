@@ -7,6 +7,7 @@ import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { geocode } from "../lib/geocode";
 import { z } from "zod";
+import { binBy, binOne } from "../lib/binItems";
 
 /** Which area of the Permissions page controls access here. */
 const AREA = "time" as const;
@@ -45,11 +46,9 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.delete<{ Params: { id: string } }>("/:id", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const [row] = await db
-      .delete(jobSites)
-      .where(and(eq(jobSites.id, req.params.id), eq(jobSites.companyId, req.user.companyId)))
-      .returning();
+    const [row] = await db.select({ id: jobSites.id, name: jobSites.name }).from(jobSites).where(and(eq(jobSites.id, req.params.id), eq(jobSites.companyId, req.user.companyId)));
     if (!row) notFound("Job site");
+    await binOne(binBy(req), "setup", "job_sites", row.id, `Job site: ${row.name}`);
     return { ok: true };
   });
 };

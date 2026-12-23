@@ -23,6 +23,7 @@ import {
 import { sortSql } from "../lib/customerList";
 import { queueBillingSync, syncCustomer } from "../lib/billingSync";
 import { listWhere, parseSelection, selectedIds } from "./customers";
+import { binBy, binOne } from "../lib/binItems";
 
 const AREA = "customers" as const;
 const PAGE = 25;
@@ -329,7 +330,8 @@ const routes: FastifyPluginAsync = async (app) => {
     return { id: row.id, title: row.title, body: row.body };
   });
   app.delete<{ Params: { id: string } }>("/quick-replies/:id", async (req) => {
-    await db.delete(textQuickReplies).where(and(eq(textQuickReplies.id, req.params.id), eq(textQuickReplies.companyId, req.user.companyId)));
+    const [q] = await db.select({ id: textQuickReplies.id, title: textQuickReplies.title }).from(textQuickReplies).where(and(eq(textQuickReplies.id, req.params.id), eq(textQuickReplies.companyId, req.user.companyId)));
+    if (q) await binOne(binBy(req), "template", "text_quick_replies", q.id, `Quick reply: ${q.title}`);
     return { ok: true };
   });
 
@@ -736,7 +738,8 @@ const routes: FastifyPluginAsync = async (app) => {
   });
   app.delete<{ Params: { id: string } }>("/groups/:id", async (req) => {
     const g = await groupIn(req.user.companyId, req.params.id);
-    await db.delete(textGroups).where(eq(textGroups.id, g.id));
+    // To the recycle bin, with who was in it.
+    await binOne(binBy(req), "setup", "text_groups", g.id, `Text group: ${g.name}`);
     return { ok: true };
   });
   app.get<{ Params: { id: string } }>("/groups/:id", async (req) => {

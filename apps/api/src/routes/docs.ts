@@ -11,6 +11,7 @@ import { HttpError, parse } from "../lib/errors";
 import { companyLines } from "../lib/invoicePdf";
 import { cleanEmailHtml, unknownTagsFor } from "../lib/templates";
 import { parseSelection, selectedIds } from "./customers";
+import { binBy, binOne } from "../lib/binItems";
 
 const AREA = "customers" as const;
 
@@ -73,7 +74,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.delete<{ Params: { id: string } }>("/templates/:id", async (req) => {
     const t = await findTemplate(req.user.companyId, req.params.id);
-    await db.delete(marketingDocTemplates).where(eq(marketingDocTemplates.id, t.id));
+    await binOne(binBy(req), "template", "marketing_doc_templates", t.id, `Document template: ${t.name}`);
     return { ok: true };
   });
 
@@ -140,7 +141,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.delete<{ Params: { id: string } }>("/:id", async (req) => {
     const d = await findDoc(req.user.companyId, req.params.id);
-    await db.delete(marketingDocs).where(eq(marketingDocs.id, d.id));
+    await binOne(binBy(req), "document", "marketing_docs", d.id, `Marketing document: ${d.name}`);
     return { ok: true };
   });
 

@@ -10,6 +10,7 @@ import { Empty, ErrorBox, PageHead, Stat } from "@/components/ui";
 import { day } from "@/components/level-billing";
 import { OFFER_STATES, OfferForm, type Offer, type OfferEstimate } from "@/components/prepay-offers";
 import { useManyAsk } from "@/components/text-agreement";
+import { TO_BIN } from "@/lib/bin";
 
 type Pick = {
   customerId: string; customer: string; propertyId: string; address: string; lawnSqFt: number | null; totalCents: number; prepayCents: number; via: string[];
@@ -52,7 +53,7 @@ export default function PrepayOfferPage() {
       <PageHead title={v.name}
         sub={<>For {v.seasonYear} · prepay and save {v.savings} · ends {day(v.deadline)} · prepaying adds the tag <span className="badge">{v.tagName}</span></>}>
         {!editing && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
-        {!v.estimates.length && <button className="btn danger" disabled={act.busy} onClick={() => confirm(`Delete ${v.name}? Nothing has been sent from it.`) && act.run(async () => { await api(`/prepay-offers/${v.id}`, { method: "DELETE" }); router.push("/prepay-offers"); })}>Delete</button>}
+        {!v.estimates.length && <button className="btn danger" disabled={act.busy} onClick={() => confirm(`Delete ${v.name}? Nothing has been sent from it. ${TO_BIN}`) && act.run(async () => { await api(`/prepay-offers/${v.id}`, { method: "DELETE" }); router.push("/prepay-offers"); })}>Delete</button>}
       </PageHead>
       {editing && <OfferForm offer={v} onDone={() => { setEditing(false); reload(); }} onCancel={() => setEditing(false)} />}
       <ErrorBox error={act.error || o.error} />

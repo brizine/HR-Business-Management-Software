@@ -6,6 +6,7 @@ import { api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { CourseCard, ProgressBar, StatusBadge, type Course } from "@/components/training";
+import { TO_BIN } from "@/lib/bin";
 
 type Tab = "mine" | "catalog" | "progress";
 type Catalog = { canManage: boolean; canEdit: boolean; today: string; courses: Course[] };
@@ -90,7 +91,7 @@ function Progress({ courses }: { courses: Course[] }) {
                 <td>{r.dueDate ? fmtDate(r.dueDate) : "—"}</td>
                 <td>{r.completedAt ? fmtDate(r.completedAt) : "—"}{r.expiresAt && <div className="muted" style={{ fontSize: 12 }}>until {fmtDate(r.expiresAt)}</div>}</td>
                 <td><StatusBadge status={r.status} /></td>
-                <td>{!r.completedAt && <button className="btn sm" onClick={() => confirm(`Remove ${r.course?.title} from ${r.employee?.firstName}?`) && action.run(async () => { await api(`/training/enrollments/${r.id}`, { method: "DELETE" }); report.reload(); })}>Unassign</button>}</td>
+                <td>{!r.completedAt && <button className="btn sm" onClick={() => confirm(`Remove ${r.course?.title} from ${r.employee?.firstName}? ${TO_BIN}`) && action.run(async () => { await api(`/training/enrollments/${r.id}`, { method: "DELETE" }); report.reload(); })}>Unassign</button>}</td>
               </tr>
             ))}</tbody>
           </table>

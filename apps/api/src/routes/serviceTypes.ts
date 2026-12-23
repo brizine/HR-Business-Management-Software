@@ -7,6 +7,7 @@ import { serviceTypes, visitLines, visits } from "../db/schema";
 import { companyToday, materialSummary, serviceProductLines } from "../lib/productCosts";
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
+import { binBy, binOne } from "../lib/binItems";
 
 const AREA = "customers" as const;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -108,7 +109,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const [cur] = await db.select({ id: serviceTypes.id, name: serviceTypes.name }).from(serviceTypes).where(and(eq(serviceTypes.id, req.params.id), eq(serviceTypes.companyId, req.user.companyId)));
     if (!cur) throw new HttpError(404, "Service not found");
     if ((await servicesInUse(req.user.companyId)).has(cur.id)) throw new HttpError(400, `${cur.name} is used on work orders, estimates, invoices or packages, so it's kept. Mark it inactive instead`);
-    await db.delete(serviceTypes).where(eq(serviceTypes.id, cur.id));
+    // To the recycle bin, with the chemicals and mixes set on it.
+    await binOne(binBy(req), "price_list", "service_types", cur.id, `Service: ${cur.name}`);
     return { ok: true };
   });
 

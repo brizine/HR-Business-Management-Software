@@ -11,6 +11,7 @@ import { applicantCounts, applicantPdf, blankApplicationPdf, builtPosting, gener
 import { refreshSitePreview } from "../lib/sitePreview";
 import { applyOnboardingTemplate } from "./onboarding";
 import { publicEmployee } from "./employees";
+import { binBy, binWith } from "../lib/binItems";
 
 /** Which area of the Permissions page controls access here. */
 const AREA = "hiring" as const;
@@ -108,7 +109,11 @@ const routes: FastifyPluginAsync = async (app) => {
       if (have.general) throw new HttpError(409, "This one stays: switch it off to take its button off the website");
       const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(applicants).where(eq(applicants.jobId, have.id));
       if (n) throw new HttpError(409, `This template has ${n} applicant${n === 1 ? "" : "s"}. Switch it off instead, and they stay on file`);
-      await db.delete(jobs).where(eq(jobs.id, have.id));
+      // To the recycle bin. One the website was listing is kept switched off, so putting it back doesn't post it by itself.
+      await binWith(binBy(req), "template", `Job template: ${have.title}`, have.status === "open" ? "Was on the website: it comes back switched off" : "Was switched off", async (entry, tx) => {
+        if (have.status === "open") await tx.update(jobs).set({ status: "closed" }).where(eq(jobs.id, have.id));
+        await entry.take("jobs", [have.id]);
+      });
       refreshSitePreview();
       return { ok: true };
     });

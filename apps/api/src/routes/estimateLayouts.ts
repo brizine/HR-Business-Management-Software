@@ -10,6 +10,7 @@ import { cleanEstimateDesignForSave, designOf, imageLoader, pdfDesign } from "..
 import { estimatePdf, type PdfEstimate } from "../lib/estimatePdf";
 import { templateVars } from "../lib/templates";
 import { companyForPdf, sendPdf } from "./invoices";
+import { binBy, binWith } from "../lib/binItems";
 
 /**
  * Resources → Estimate Layouts (see packages/shared/src/estimateDesign.ts): designs made in the email template
@@ -84,10 +85,17 @@ const routes: FastifyPluginAsync = async (app) => {
     const [c] = await db.insert(estimateLayouts).values({ companyId: r.companyId, name: `${r.name} (copy)`.slice(0, 80), layout: r.layout, createdById: req.user.sub }).returning();
     return view(c);
   });
-  /** Gone: anything that used it uses the company's default instead. */
+  /**
+   * To the recycle bin: anything that used it uses the company's default instead. One that was a default is kept as
+   * an ordinary layout, so putting it back can't leave two defaults.
+   */
   app.delete<{ Params: { id: string } }>("/:id", async (req) => {
     const r = await find(req.user.companyId, req.params.id);
-    await db.delete(estimateLayouts).where(eq(estimateLayouts.id, r.id));
+    const wasDefault = r.isDefault || r.isTextDefault || r.isOfferDefault || r.isOfferTextDefault;
+    await binWith(binBy(req), "template", `Estimate layout: ${r.name}`, wasDefault ? "Was a default: it comes back as an ordinary layout" : null, async (entry, tx) => {
+      if (wasDefault) await tx.update(estimateLayouts).set({ isDefault: false, isTextDefault: false, isOfferDefault: false, isOfferTextDefault: false }).where(eq(estimateLayouts.id, r.id));
+      await entry.take("estimate_layouts", [r.id]);
+    });
     return { ok: true };
   });
   /** Makes it the company's default for email (and PDFs) or for text, or stops it being. */

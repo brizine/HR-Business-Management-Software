@@ -7,6 +7,7 @@ import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, parse } from "../lib/errors";
 import { bulkEmailSetup } from "../lib/channels";
 import { checkOffer, createOfferEstimates, findOffer, offerView, previewRecipients, resendOffer } from "../lib/prepayOffers";
+import { binBy, binOne } from "../lib/binItems";
 
 const values = (b: PrepayOfferInput) => {
   // Its own words only matter for offers made before templates; new ones keep the standard words as a fallback.
@@ -58,7 +59,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const o = await findOffer(req.user.companyId, req.params.id);
     const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(estimates).where(eq(estimates.prepayOfferId, o.id));
     if (Number(n.n) > 0) throw new HttpError(400, "It's been sent, so it's kept with its estimates");
-    await db.delete(prepayOffers).where(eq(prepayOffers.id, o.id));
+    await binOne(binBy(req), "website", "prepay_offers", o.id, `Prepay offer: ${o.name}`, "Never sent");
     return { ok: true };
   });
 

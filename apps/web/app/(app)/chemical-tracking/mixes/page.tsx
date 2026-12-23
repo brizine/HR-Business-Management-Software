@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import type { Method } from "../products/page";
+import { TO_BIN } from "@/lib/bin";
 
 interface MixItem { productId: string; productName: string; unit: string; ratePer1000: number; entered: EnteredRate | null; productActive: boolean }
 interface Mix { id: string; name: string; applicationMethodId: string | null; methodName: string | null; notes: string | null; active: boolean; items: MixItem[] }
@@ -87,7 +88,7 @@ function MixForm({ mix, methods, onDone }: { mix: Mix | null; methods: Method[];
     await api(mix ? `/chemical-tracking/mixes/${mix.id}` : "/chemical-tracking/mixes", { method: mix ? "PUT" : "POST", body });
     onDone();
   });
-  const remove = () => run(async () => { if (mix && confirm(`Remove the ${mix.name} mix? Records already made keep their products.`)) { await api(`/chemical-tracking/mixes/${mix.id}`, { method: "DELETE" }); onDone(); } });
+  const remove = () => run(async () => { if (mix && confirm(`Remove the ${mix.name} mix? Records already made keep their products. ${TO_BIN}`)) { await api(`/chemical-tracking/mixes/${mix.id}`, { method: "DELETE" }); onDone(); } });
   return (
     <form className="card stack" data-lkey="new-mix" style={{ marginBottom: 16 }} onSubmit={(e) => { e.preventDefault(); save(); }}>
       <h3 style={{ margin: 0 }}>{mix ? `Edit ${mix.name}` : "New Mix"}</h3>

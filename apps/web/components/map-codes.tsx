@@ -10,6 +10,7 @@ import { Icon } from "./icons";
 import { dollars, toCents } from "./invoices";
 import { MapCodesMap, type MapCodeShape, type MapPin } from "./map-codes-map";
 import { ErrorBox } from "./ui";
+import { TO_BIN } from "@/lib/bin";
 
 /**
  * Map Codes (Settings → Map Codes): the service area drawn as outlines. Each outline has a code, a name and
@@ -461,7 +462,7 @@ export function MapCodesEditor() {
       {asking?.kind === "delete" && (
         <Dialog title={`Delete Map Code ${asking.code.code}?`} action="Delete" danger busy={ask.busy} error={ask.error} onNo={() => setAsking(null)}
           onYes={() => ask.run(async () => { const r = await api<{ changed: number }>(`/map-codes/${asking.code.id}`, { method: "DELETE" }); close(); setAsking(null); reload(); setNote(`Deleted ${asking.code.code}.${r.changed ? ` ${properties(r.changed)} changed Map Code.` : ""}`); })}>
-          <p style={{ margin: 0 }}>Its outline comes off the map. This can&apos;t be undone (it can be drawn again).</p>
+          <p style={{ margin: 0 }}>Its outline comes off the map. {TO_BIN}</p>
           {asking.plan ? <PlanSummary plan={asking.plan} /> : <p className="muted" style={{ margin: 0 }}>Automatic map codes are off, so the codes on properties stay as they are.</p>}
         </Dialog>
       )}

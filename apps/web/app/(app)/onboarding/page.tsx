@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { OnboardingTask } from "@/components/onboarding-task";
+import { TO_BIN } from "@/lib/bin";
 
 const ACTION_LABELS: Record<TaskAction, string> = { none: "Check off", upload: "Upload a document", sign: "Sign a document", form: "Fill out a form" };
 const FORM_LABELS: Record<string, string> = { w4: "Form W-4", i9: "Form I-9 (Section 1)", direct_deposit: "Direct deposit", i9_section2: "Form I-9 Section 2 (employer)" };
@@ -152,7 +153,7 @@ export default function Onboarding() {
                 <ul>{t.tasks.map((x: any, i: number) => (
                   <li key={i}>{x.title} <span className="muted">· {x.assignee === "employee" ? "new hire" : x.assignee} · day {x.dueInDays}{x.action === "form" ? ` · ${FORM_LABELS[x.formType]}` : x.action && x.action !== "none" ? ` · ${ACTION_LABELS[x.action as TaskAction].toLowerCase()}` : ""}</span></li>
                 ))}</ul>
-                {can("admin", "onboarding") && <button className="btn sm danger" onClick={() => confirm(`Delete "${t.name}"? Checklists already started aren't affected.`) && api(`/onboarding/templates/${t.id}`, { method: "DELETE" }).then(templates.reload)}>Delete template</button>}
+                {can("admin", "onboarding") && <button className="btn sm danger" onClick={() => confirm(`Delete "${t.name}"? Checklists already started aren't affected. ${TO_BIN}`) && api(`/onboarding/templates/${t.id}`, { method: "DELETE" }).then(templates.reload)}>Delete template</button>}
               </details>
             )) : <Empty>No templates yet.</Empty>}
           </div>

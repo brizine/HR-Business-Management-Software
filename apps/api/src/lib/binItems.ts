@@ -69,5 +69,19 @@ export async function binTodos(tx: Tx, by: BinBy, ids: string[], o: { asOne?: bo
 export const binOne = (by: BinBy, kind: string, table: string, id: string, label: string, detail?: string | null) =>
   db.transaction(async (tx) => (await binDelete(tx, { companyId: by.companyId, byId: by.byId, kind, label, detail }, table, [id])) > 0);
 
+/**
+ * The same for a set-up item that needs more than its own row said about it: `more` runs with the entry before the
+ * item is taken (to take what the database wouldn't, or to note what the delete changes elsewhere).
+ */
+export const binWith = (by: BinBy, kind: string, label: string, detail: string | null | undefined, more: (entry: BinEntry, tx: Tx) => Promise<void>) =>
+  db.transaction(async (tx) => {
+    const entry = new BinEntry(tx, { companyId: by.companyId, byId: by.byId, kind, label, detail });
+    await more(entry, tx);
+    return entry.save();
+  });
+
+/** Who is deleting, from the request: the company and the person. */
+export const binBy = (req: { user: { companyId: string; sub: string } }): BinBy => ({ companyId: req.user.companyId, byId: req.user.sub });
+
 /** "Photo" for a picture, "File" for anything else. */
 export const fileWord = (contentType: string | null | undefined) => (contentType?.startsWith("image/") ? "Photo" : "File");

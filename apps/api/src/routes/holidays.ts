@@ -15,6 +15,7 @@ import { companies, holidays } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { localParts } from "../lib/tz";
+import { binBy, binOne } from "../lib/binItems";
 
 /** Paid holidays live on the Time off page, so its access level controls them. */
 const AREA = "timeoff" as const;
@@ -64,8 +65,9 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.delete<{ Params: { id: string } }>("/:id", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const [row] = await db.delete(holidays).where(and(eq(holidays.id, req.params.id), eq(holidays.companyId, req.user.companyId))).returning();
+    const [row] = await db.select({ id: holidays.id, name: holidays.name }).from(holidays).where(and(eq(holidays.id, req.params.id), eq(holidays.companyId, req.user.companyId)));
     if (!row) notFound("Holiday");
+    await binOne(binBy(req), "setup", "holidays", row.id, `Holiday: ${row.name}`);
     return { ok: true };
   });
 

@@ -5332,6 +5332,11 @@ export interface BinPayload {
    * the row still has these values: it is as the delete left it, and nobody has changed it since.
    */
   revert?: { table: string; id: string; set: Record<string, unknown>; onlyIf?: Record<string, unknown> }[];
+  /**
+   * Lists of ids (a uuid[] column) on rows that stayed, which the delete took the item's id out of: put back into
+   * each list that doesn't have it again.
+   */
+  relist?: { table: string; column: string; ids: string[]; value: string }[];
 }
 
 /**

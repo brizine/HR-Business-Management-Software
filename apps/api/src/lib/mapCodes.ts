@@ -8,6 +8,7 @@ import { companies, mapCodes, properties } from "../db/schema";
 import { locateAddress } from "./dispatch";
 import { HttpError } from "./errors";
 import type { Tx } from "./crm";
+import { binDelete } from "./recycleBin";
 
 /**
  * Map Codes: the outlines (kept so they never overlap), and the codes they give properties.
@@ -143,11 +144,13 @@ export async function saveMapCode(companyId: string, byId: string, input: MapCod
   });
 }
 
-export async function deleteMapCode(companyId: string, id: string) {
+/** A map code to the recycle bin, with its outline. Properties keep the code they have unless automatic map codes moves them. */
+export async function deleteMapCode(companyId: string, id: string, byId: string) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`map-codes:${companyId}`}))`);
-    const [gone] = await tx.delete(mapCodes).where(and(eq(mapCodes.id, id), eq(mapCodes.companyId, companyId))).returning();
+    const [gone] = await tx.select({ id: mapCodes.id, code: mapCodes.code, name: mapCodes.name }).from(mapCodes).where(and(eq(mapCodes.id, id), eq(mapCodes.companyId, companyId)));
     if (!gone) throw new HttpError(404, "Map code not found");
+    await binDelete(tx, { companyId, byId, kind: "setup", label: `Map code: ${gone.code}${gone.name ? ` (${gone.name})` : ""}` }, "map_codes", [gone.id]);
     const changed = (await mapCodesAuto(companyId, tx)) ? await applyPlan(tx, companyId, await planMapCodes(companyId, await listMapCodes(companyId, tx), false, tx), false) : 0;
     return { ok: true, changed };
   });

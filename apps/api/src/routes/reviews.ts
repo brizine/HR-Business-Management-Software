@@ -8,6 +8,8 @@ import { authenticate, isManager, requireRole, roleIn } from "../lib/auth";
 import { reviewProgramFor, reviewSchedule } from "../lib/reviewProgram";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { notify } from "../lib/notify";
+import { binBy, binOne } from "../lib/binItems";
+import { binDay } from "../lib/recycleBin";
 
 /** Which area of the Permissions page controls access here. */
 const AREA = "reviews" as const;
@@ -169,7 +171,8 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete<{ Params: { id: string } }>("/:id", async (req) => {
     const r = await visible(req, req.params.id);
     if (!canChange(req, r)) throw new HttpError(403, r.status === "draft" ? "Only its author or an admin can delete this draft" : "Only admins can delete a record that's been shared");
-    await db.delete(employeeRecords).where(eq(employeeRecords.id, r.id));
+    // To the recycle bin. The list there says whose it is and what kind, never what it says.
+    await binOne(binBy(req), "review", "employee_records", r.id, `${recordTypeLabel(r.kind as RecordKind, r.type)}: ${r.employee.firstName} ${r.employee.lastName}`, `${binDay(r.date)} · ${r.status === "draft" ? "draft" : "shared with them"}`);
     return { ok: true };
   });
 };

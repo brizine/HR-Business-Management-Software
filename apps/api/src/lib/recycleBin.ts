@@ -55,7 +55,7 @@ export interface BinMeta { companyId: string; kind: string; label: string; detai
  */
 export class BinEntry {
   private taken = new Map<string, Map<string, Row>>();
-  private payload: BinPayload = { tables: [], unlinks: [], remove: [], revert: [] };
+  private payload: BinPayload = { tables: [], unlinks: [], remove: [], revert: [], relist: [] };
   constructor(private tx: Tx, private meta: BinMeta) {}
 
   private async rowsWhere(table: string, column: string, values: string[]): Promise<Row[]> {
@@ -131,6 +131,11 @@ export class BinEntry {
    * only while the row still has those values (it is as the delete left it).
    */
   changed(table: string, id: string, was: Record<string, unknown>, onlyIf?: Record<string, unknown>) { this.payload.revert!.push({ table, id, set: was, ...(onlyIf ? { onlyIf } : {}) }); }
+  /**
+   * The delete took this id out of a list of ids (a uuid[] column) on these rows, which stay: putting the item back
+   * adds it to each list again.
+   */
+  unlisted(table: string, column: string, ids: string[], value: string) { if (ids.length) this.payload.relist!.push({ table, column, ids, value }); }
   /** More to say about it once the delete knows (how many hours went with it). */
   describe(detail: string) { this.meta.detail = detail; }
 
@@ -138,7 +143,7 @@ export class BinEntry {
   async save(): Promise<string | null> {
     this.payload.tables = [...this.taken].filter(([, rows]) => rows.size).map(([table, rows]) => ({ table, rows: [...rows.values()] }));
     const count = this.payload.tables.reduce((n, t) => n + t.rows.length, 0);
-    if (!count && !this.payload.remove!.length && !this.payload.revert!.length) return null;
+    if (!count && !this.payload.remove!.length && !this.payload.revert!.length && !this.payload.relist!.length) return null;
     const [who] = this.meta.byId ? await this.tx.select({ first: employees.firstName, last: employees.lastName }).from(employees).where(eq(employees.id, this.meta.byId)) : [];
     const [row] = await this.tx.insert(recycleBin).values({
       companyId: this.meta.companyId, kind: this.meta.kind, label: this.meta.label.slice(0, 300), detail: this.meta.detail?.slice(0, 500) ?? null,
@@ -230,6 +235,10 @@ export async function restoreFromBin(companyId: string, id: string) {
         if (still.some(([c]) => !columns.get(r.table)?.includes(c))) continue;
         const same = still.map(([c, v]) => (v === null ? sql`and ${ident(c)} is null` : sql`and ${ident(c)}::text = ${String(v)}`));
         await tx.execute(sql`update ${ident(r.table)} set (${list}) = (select ${list} from jsonb_populate_record(null::${ident(r.table)}, ${JSON.stringify(r.set)}::jsonb)) where id = ${r.id} ${sql.join(same, sql` `)}`);
+      }
+      for (const l of p.relist ?? []) {
+        if (!columns.get(l.table)?.includes(l.column)) continue;
+        for (const part of chunks(l.ids)) await tx.execute(sql`update ${ident(l.table)} set ${ident(l.column)} = array_append(${ident(l.column)}, ${l.value}::uuid) where id in ${part} and not (${l.value}::uuid = any(${ident(l.column)}))`);
       }
       await tx.delete(recycleBin).where(eq(recycleBin.id, entry.id));
       return { restored: true, kind: entry.kind, label: entry.label, rows: entry.rows };

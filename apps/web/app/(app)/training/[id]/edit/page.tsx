@@ -7,6 +7,7 @@ import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Grip, useDragOrder } from "@/components/drag-order";
 import { CourseForm, LessonForm, type Course, type LessonOutline } from "@/components/training";
+import { TO_BIN } from "@/lib/bin";
 
 type Detail = Omit<Course, "lessons"> & { lessons: LessonOutline[]; canEdit: boolean };
 
@@ -29,7 +30,7 @@ export default function EditCourse({ params }: { params: Promise<{ id: string }>
     <>
       <PageHead title={`Edit: ${c.title}`} sub={c.published ? "Published" : "Draft (only people who edit training can see it)"}>
         <Link className="btn" href={`/training/${id}`}>View course</Link>
-        <button className="btn danger" disabled={busy} onClick={() => confirm(`Delete "${c.title}" and everyone's progress in it?`) && run(async () => { await api(`/training/courses/${id}`, { method: "DELETE" }); router.push("/training"); })}>Delete course</button>
+        <button className="btn danger" disabled={busy} onClick={() => confirm(`Delete "${c.title}" and everyone's progress in it? ${TO_BIN}`) && run(async () => { await api(`/training/courses/${id}`, { method: "DELETE" }); router.push("/training"); })}>Delete course</button>
       </PageHead>
       <CourseForm course={c as unknown as Course} onSaved={() => data.reload()} />
       <div className="card stack">
@@ -46,7 +47,7 @@ export default function EditCourse({ params }: { params: Promise<{ id: string }>
               <td>{l.chapter && <div className="muted" style={{ fontSize: 12 }}>{l.chapter}</div>}<strong>{l.title}</strong><div className="muted" style={{ fontSize: 12 }}>{[l.hasVideo ? "video" : null, l.questions ? `${l.questions}-question quiz` : "no quiz"].filter(Boolean).join(" · ")}</div></td>
               <td className="row" style={{ justifyContent: "flex-end" }}>
                 <button className="btn sm" onClick={() => setEditing(l.id)}>Edit</button>
-                <button className="btn sm danger" disabled={busy} onClick={() => confirm(`Delete lesson "${l.title}"?`) && run(async () => { await api(`/training/lessons/${l.id}`, { method: "DELETE" }); data.reload(); })}>Delete</button>
+                <button className="btn sm danger" disabled={busy} onClick={() => confirm(`Delete lesson "${l.title}"? ${TO_BIN}`) && run(async () => { await api(`/training/lessons/${l.id}`, { method: "DELETE" }); data.reload(); })}>Delete</button>
               </td>
             </tr>
           ))}</tbody></table>

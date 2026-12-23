@@ -15,6 +15,8 @@ import { billingSettings } from "../lib/invoices";
 import { companyToday } from "../lib/payRates";
 import { visitTeller, type VisitNotice } from "../lib/visitNotices";
 import { learnedCrewFactor, waitingList, workload } from "../lib/waitlist";
+import { binBy, binOne, binVisits } from "../lib/binItems";
+import { refreshRoutes, unrouteIn } from "../lib/dispatch";
 
 const AREA = "customers" as const;
 
@@ -128,7 +130,15 @@ const routes: FastifyPluginAsync = async (app) => {
     if (b.action === "delete") {
       if (!hasRole(roleIn(req, AREA), "admin")) throw new HttpError(403, "Only admins can delete work orders");
       const deletable = rows.filter((r) => r.status === "open" && !r.invoiceId).map((r) => r.id);
-      if (deletable.length) await db.delete(visits).where(inArray(visits.id, deletable));
+      // To the recycle bin, each its own item, so one can be put back without the rest. Off their routes first.
+      if (deletable.length) {
+        const routeIds = await db.transaction(async (tx) => {
+          const off = await unrouteIn(tx, { visitIds: deletable });
+          await binVisits(tx, binBy(req), deletable);
+          return off.routeIds;
+        });
+        await refreshRoutes(companyId, routeIds);
+      }
       return { done: deletable.length, kept: rows.length - deletable.length };
     }
     return { done: b.action === "priority" ? rows.length : open.length, kept: b.action === "priority" ? 0 : rows.length - open.length };
@@ -249,7 +259,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const [v] = await db.select().from(savedViews).where(and(eq(savedViews.id, req.params.id), eq(savedViews.companyId, req.user.companyId)));
     if (!v) throw new HttpError(404, "View not found");
     if (v.ownerId ? v.ownerId !== req.user.sub : !hasRole(roleIn(req, AREA), "admin")) throw new HttpError(403, v.ownerId ? "That's someone else's view" : "Only admins can delete a shared view");
-    await db.delete(savedViews).where(eq(savedViews.id, v.id));
+    await binOne(binBy(req), "setup", "saved_views", v.id, `Saved view: ${v.name}`, v.ownerId ? "One person's own" : "Shared with everyone");
     return { ok: true };
   });
 };

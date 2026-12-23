@@ -15,6 +15,7 @@ import { companyToday } from "./payRates";
 import { findWebsiteDir } from "./sitePreview";
 import { storage } from "./storage";
 import { cleanDesign } from "./templates";
+import { binWith } from "./binItems";
 
 /**
  * Lawn tips for the public website. The office keeps them under Marketing → Website → Lawn Tips, building each in
@@ -201,9 +202,14 @@ export async function reorderTips(companyId: string, ids: string[]) {
   });
 }
 
-export async function deleteTip(companyId: string, id: string) {
-  const gone = await db.delete(websiteTips).where(and(eq(websiteTips.id, id), eq(websiteTips.companyId, companyId))).returning({ id: websiteTips.id });
-  if (!gone.length) throw new HttpError(404, "Tip not found");
+/** A tip to the recycle bin. One the website was showing is kept hidden, so putting it back doesn't publish it by itself. */
+export async function deleteTip(companyId: string, id: string, byId: string) {
+  const [tip] = await db.select({ id: websiteTips.id, title: websiteTips.title, published: websiteTips.published }).from(websiteTips).where(and(eq(websiteTips.id, id), eq(websiteTips.companyId, companyId)));
+  if (!tip) throw new HttpError(404, "Tip not found");
+  await binWith({ companyId, byId }, "website", `Lawn tip: ${tip.title}`, tip.published ? "Was shown on the website: it comes back hidden" : "Was hidden", async (entry, tx) => {
+    if (tip.published) await tx.update(websiteTips).set({ published: false }).where(eq(websiteTips.id, tip.id));
+    await entry.take("website_tips", [tip.id]);
+  });
 }
 
 /**

@@ -13,6 +13,7 @@ import { HttpError, notFound, parse } from "../lib/errors";
 import { assignMapCode } from "../lib/mapCodes";
 import { todoVisibility } from "./todos";
 import { canManageVisits, visitVisibility } from "./visits";
+import { binBy, binOne } from "../lib/binItems";
 
 const isTarget = (t: string): t is CustomFieldTarget => (CUSTOM_FIELD_TARGETS as readonly string[]).includes(t);
 const asText = (v: unknown) => (v === null || v === undefined || v === "" ? null : String(v));
@@ -151,13 +152,15 @@ const routes: FastifyPluginAsync = async (app) => {
     const [f] = await db.select().from(customFields).where(and(eq(customFields.id, req.params.id), eq(customFields.companyId, req.user.companyId)));
     if (!f) notFound("Custom field");
     if (f.builtin) throw new HttpError(400, `Crewdesk uses "${f.name}" itself, so it can't be deleted. You can rename it, or hide it from the property page in the layout editor.`);
-    await db.delete(customFields).where(eq(customFields.id, f.id));
+    await binOne(binBy(req), "setup", "custom_fields", f.id, `Custom field: ${f.name}`);
     return { deleted: 1 };
   });
   app.post("/delete", { preHandler: requireRole("admin") }, async (req) => {
     const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).min(1, "Pick the fields to delete").max(300) }), req.body);
     // Crewdesk's own property fields stay (they're skipped, and counted so the page can say so).
-    const rows = await db.delete(customFields).where(and(inArray(customFields.id, ids), eq(customFields.companyId, req.user.companyId), isNull(customFields.builtin))).returning({ id: customFields.id });
+    const rows = await db.select({ id: customFields.id, name: customFields.name }).from(customFields).where(and(inArray(customFields.id, ids), eq(customFields.companyId, req.user.companyId), isNull(customFields.builtin)));
+    // To the recycle bin, each its own item.
+    for (const f of rows) await binOne(binBy(req), "setup", "custom_fields", f.id, `Custom field: ${f.name}`);
     const [{ kept }] = await db.select({ kept: sql<number>`count(*)::int` }).from(customFields)
       .where(and(inArray(customFields.id, ids), eq(customFields.companyId, req.user.companyId)));
     return { deleted: rows.length, kept };

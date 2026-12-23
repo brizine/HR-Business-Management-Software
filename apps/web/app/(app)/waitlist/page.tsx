@@ -10,6 +10,7 @@ import { useTags } from "@/components/customers";
 import { EmailComposer } from "@/components/customer-messages";
 import { BulkText } from "@/components/texting";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
+import { TO_BIN_MANY } from "@/lib/bin";
 import {
   AddFilter, BUILT_IN_WAIT_VIEWS, BoardPicker, BulkMenu, Columns, DEFAULT_WL_COLUMNS, EditWorkOrders, SaveView, SelectionBreakdown, WaitMap, WaitTable, WorkloadStrip,
   applyFilters, badgeLegend, describeFilter, pinsChanged, printRows, serviceColors, sortRows, totalsOf, useRouteStops, useViewFromLink, useWaitColumns,
@@ -183,7 +184,7 @@ function WaitingList() {
                   <Popover open={bulkOpen} setOpen={setBulkOpen} label="More ▾">
                     <BulkMenu busy={act.busy} isAdmin={isAdmin} onPriority={(p) => bulk({ action: "priority", priority: p }, `Set the priority on`)} onSkip={(reason) => bulk({ action: "skip", reason }, "Skipped")}
                       onText={() => { setMsg("text"); setBulkOpen(false); }} onEmail={() => { setMsg("email"); setBulkOpen(false); }} onPrint={() => print(picked)}
-                      onDelete={() => { if (confirm(`Delete ${picked.length} work order${picked.length === 1 ? "" : "s"}? This can't be undone.`)) bulk({ action: "delete" }, "Deleted"); }} />
+                      onDelete={() => { if (confirm(`Delete ${picked.length} work order${picked.length === 1 ? "" : "s"}? ${TO_BIN_MANY}`)) bulk({ action: "delete" }, "Deleted"); }} />
                   </Popover>
                   <button type="button" className="linkbtn" onClick={() => setSelected(new Set())}>Clear selection</button>
                 </>

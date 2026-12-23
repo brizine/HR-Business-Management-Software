@@ -15,7 +15,7 @@ import {
 import { fileView, sendStored, storeUpload } from "../lib/attachments";
 import { jobSources, newRecordCustom, updatedCustom } from "../lib/customFields";
 import { authenticate, isManager } from "../lib/auth";
-import { binOne, binTodos, fileWord } from "../lib/binItems";
+import { binBy, binOne, binTodos, fileWord } from "../lib/binItems";
 import { binTodoNote } from "../lib/binMessages";
 import { refreshRoutes, unrouteIn } from "../lib/dispatch";
 import { HttpError, notFound, parse } from "../lib/errors";
@@ -347,8 +347,10 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Its to-dos stay, with no category. */
   app.delete<{ Params: { id: string } }>("/categories/:id", async (req) => {
     categoryManager(req);
-    const rows = await db.delete(todoCategories).where(and(eq(todoCategories.id, req.params.id), eq(todoCategories.companyId, req.user.companyId))).returning({ id: todoCategories.id });
-    if (!rows.length) notFound("Category");
+    const [cat] = await db.select({ id: todoCategories.id, name: todoCategories.name }).from(todoCategories).where(and(eq(todoCategories.id, req.params.id), eq(todoCategories.companyId, req.user.companyId)));
+    if (!cat) notFound("Category");
+    // To the recycle bin: put back, the to-dos that were in it are in it again.
+    await binOne(binBy(req), "setup", "todo_categories", cat.id, `To-do category: ${cat.name}`);
     return { ok: true };
   });
 

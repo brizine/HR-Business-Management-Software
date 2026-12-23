@@ -15,6 +15,7 @@ import { PUBLIC_API_URL, emailTransport } from "../lib/channels";
 import { HttpError, parse } from "../lib/errors";
 import { MAX_IMAGE_BYTES, emailImageType, imageSize } from "../lib/images";
 import { storage } from "../lib/storage";
+import { binBy, binOne } from "../lib/binItems";
 import {
   cleanEmailHtml, cleanRow, designedTemplate, designedTemplateFor, ensureSystemTemplates, importTemplates, refreshSavedRowUse, renderTemplateEmail, savedRows, templateDefaults, templateDesign, templateVars, unknownTagsFor,
   type TemplateRow,
@@ -122,7 +123,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const autos = (await db.select({ name: automations.name, def: automations.def }).from(automations).where(eq(automations.companyId, req.user.companyId)))
       .filter((a) => allActions(a.def).some((x) => x.templateId === t.id));
     if (autos.length) throw new HttpError(400, `It's used by ${autos.slice(0, 3).map((a) => `"${a.name}"`).join(", ")}${autos.length > 3 ? ` and ${autos.length - 3} more` : ""}. Change those automations first`);
-    await db.delete(templates).where(eq(templates.id, t.id));
+    await binOne(binBy(req), "template", "templates", t.id, `${t.channel === "text" ? "Text" : "Email"} template: ${t.name}`);
     return { ok: true };
   });
 
@@ -202,7 +203,7 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Deleting one leaves the row in each template, as that template's own. */
   app.delete<{ Params: { id: string } }>("/rows/:id", async (req) => {
     const r = await findRow(req.user.companyId, req.params.id);
-    await db.delete(emailSavedRows).where(eq(emailSavedRows.id, r.id));
+    await binOne(binBy(req), "template", "email_saved_rows", r.id, `Saved email row: ${r.name}`);
     return { ok: true, templates: await refreshSavedRowUse(req.user.companyId) };
   });
 
