@@ -45,8 +45,8 @@ function Properties() {
   const status = params.get("status") ?? "active";
   const filters = useMemo(() => parsePropertyFilters(params.get("f")), [params]);
   // Rows per page: remembered on this browser (a size in the address, from an old link, still wins).
-  const [savedSize, setSavedSize] = useState(50);
-  useEffect(() => { const n = readLocal<number>(SIZE_KEY, 50); if (SIZES.includes(n as never)) setSavedSize(n); }, []);
+  // Read before the first fetch, so coming back to ?page=3 asks for the right 25 (not 50, then 25 a moment later).
+  const [savedSize, setSavedSize] = useState(() => { if (typeof window === "undefined") return 50; const n = readLocal<number>(SIZE_KEY, 50); return SIZES.includes(n as never) ? n : 50; });
   const size = SIZES.includes(Number(params.get("size")) as never) ? Number(params.get("size")) : savedSize;
   const page = Math.max(1, Number(params.get("page")) || 1);
   const [q, setQ] = useState(params.get("q") ?? "");
