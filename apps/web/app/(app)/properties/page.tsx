@@ -284,7 +284,7 @@ function AddProperty({ tags, onCancel, onSaved }: { tags: any[]; onCancel: () =>
   const submit = (allowDuplicate = false) => {
     setDup(null);
     run(async () => {
-      try { const p = await api<{ id: string }>("/properties", { body: { ...propertyBody(value), ...(billTo ? { billToCustomerId: billTo.id } : {}), allowDuplicate } }); onSaved(p.id); }
+      try { const p = await api<{ id: string }>("/properties", { body: { ...propertyBody(value), ...(billTo ? { billToCustomerId: billTo.id } : {}), checkDuplicate: true, allowDuplicate } }); onSaved(p.id); }
       catch (e) { const d = duplicateFrom(e); if (d) { setDup(d); return; } throw e; }
     });
   };

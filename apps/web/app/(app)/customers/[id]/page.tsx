@@ -332,7 +332,7 @@ function AddProperty({ customerId, customerName, tags, onDone }: { customerId: s
   const [dup, setDup] = useState<ExistingProperty | null>(null);
   const { busy, error, run } = useAction();
   const submit = (allowDuplicate = false) => {
-    const body = { ...propertyBody(value), ...(role === "bill_to" ? { billToCustomerId: customerId } : { residentIds: [customerId] }), allowDuplicate };
+    const body = { ...propertyBody(value), ...(role === "bill_to" ? { billToCustomerId: customerId } : { residentIds: [customerId] }), checkDuplicate: true, allowDuplicate };
     setDup(null);
     run(async () => {
       try { onDone(await api("/properties", { body })); }

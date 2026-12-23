@@ -162,9 +162,9 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get<{ Querystring: { street?: string; zip?: string; except?: string } }>("/address-check", async (req) => sameAddress(req.user.companyId, req.query.street, req.query.zip, req.query.except));
 
   app.post("/", async (req) => {
-    const { billToCustomerId, residentIds, tagIds: tags, allowDuplicate, ...body } = parse(propertyCreateSchema, req.body);
+    const { billToCustomerId, residentIds, tagIds: tags, checkDuplicate, allowDuplicate, ...body } = parse(propertyCreateSchema, req.body);
     const { companyId, sub } = req.user;
-    await refuseDuplicate(companyId, body.street, body.zip, allowDuplicate);
+    await refuseDuplicate(companyId, body.street, body.zip, { check: checkDuplicate, allow: allowDuplicate });
     const today = await companyToday(companyId);
     // The bill-to customer's same-named fields can transfer onto the property.
     const [payer] = billToCustomerId ? await db.select({ custom: customers.custom, kind: customers.kind }).from(customers).where(and(eq(customers.id, billToCustomerId), eq(customers.companyId, companyId))) : [];

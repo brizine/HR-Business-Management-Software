@@ -356,7 +356,7 @@ function AddCustomer({ tags, lead, onCancel, onSaved }: { tags: any[]; lead?: bo
   const billingAddress = { street: value.billingStreet, city: value.billingCity, state: value.billingState, zip: value.billingZip };
   const submit = (allowDuplicate = false) => {
     const prop = sameAsBilling ? { ...property, ...billingAddress } : property;
-    const body = { ...customerBody(value), ...(withProperty ? { property: { ...propertyBody(prop), allowDuplicate } } : {}) };
+    const body = { ...customerBody(value), ...(withProperty ? { property: { ...propertyBody(prop), checkDuplicate: true, allowDuplicate } } : {}) };
     setDup(null);
     run(async () => {
       try { const c = await api<{ id: string }>("/customers", { body }); onSaved(c.id); }

@@ -158,8 +158,8 @@ export async function sameAddress(companyId: string, street: string | null | und
 }
 
 /** Adding a property at an address that already exists is refused (409, naming the existing one) unless the office says it's really a second one. */
-export async function refuseDuplicate(companyId: string, street: string | null | undefined, zip: string | null | undefined, allow: boolean) {
-  if (allow) return;
+export async function refuseDuplicate(companyId: string, street: string | null | undefined, zip: string | null | undefined, o: { check: boolean; allow: boolean }) {
+  if (!o.check || o.allow) return;
   const hits = await sameAddress(companyId, street, zip);
   if (!hits.length) return;
   const h = hits[0];

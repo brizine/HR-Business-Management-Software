@@ -308,7 +308,7 @@ export type PropertyInput = z.infer<typeof propertySchema>;
 
 /** A new customer, optionally with their first service address (assigned to them as bill-to). */
 export const customerSchema = z.preprocess(withDelivery, customerFields.extend({
-  property: propertyFields.extend({ allowDuplicate: z.boolean().default(false) }).optional(),
+  property: propertyFields.extend({ checkDuplicate: z.boolean().default(false), allowDuplicate: z.boolean().default(false) }).optional(),
   /** The office ticking "agreed to offers by text" as they add the customer (it needs a mobile number). */
   textOffers: z.boolean().optional(),
 }).superRefine(checkCustomer));
@@ -377,7 +377,9 @@ export function contactNeeds(method: ContactMethod, c: HasWays): string | null {
 export const propertyCreateSchema = propertyFields.extend({
   billToCustomerId: z.string().uuid().optional(),
   residentIds: z.array(z.string().uuid()).max(20).default([]),
-  /** The address is already a property: make a second one anyway (a second unit, say). Without it the save is refused and the existing one named. */
+  /** Refuse the save (409, naming the existing one) when the address is already a property. The office's forms send it; the API and imports don't. */
+  checkDuplicate: z.boolean().default(false),
+  /** With checkDuplicate: the address is already a property, make a second one anyway (a second unit, say). */
   allowDuplicate: z.boolean().default(false),
 });
 
