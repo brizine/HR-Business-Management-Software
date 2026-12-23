@@ -165,6 +165,8 @@ export type WaitRow = {
   /** `notifyContacts`: how many contacts on the property (tenants and the like) get its service notifications. `preferredPayment`: the property's own, else its customer's. */
   property: { id: string; address: string; street: string; city: string | null; zip: string | null; lat: number | null; lng: number | null; mapCode: string | null; sqFt: number | null; pets: string | null; tagIds: string[]; notifyContacts: number; preferredPayment: string; custom: CustomValues };
   needsCard: boolean; badges: WaitBadge[];
+  /** The day the customer was told about (their pre visit notification went out for it), if any. */
+  notifiedFor: string | null;
 };
 
 /** The waiting list (open work orders with no date): released ones, or all with `upcoming`. Also any open work orders by id (for Edit work orders). */
@@ -216,6 +218,7 @@ export async function waitingList(companyId: string, o: { upcoming?: boolean; id
         customer: { id: c.id, name: customerName(c), notifyBefore: (c.notifyBefore || "none") as NotifyBefore, tagIds: c.tagIds, balanceCents: owed.get(c.id) ?? 0, source: c.source, custom: c.custom ?? {} },
         property: { id: p.id, address: formatAddress(p), street: p.street, city: p.city, zip: p.zip, lat: p.lat, lng: p.lng, mapCode: p.mapCode, sqFt: p.lawnSqFt, pets: p.pets, tagIds: p.tagIds, notifyContacts: contacts.get(p.id) ?? 0, preferredPayment: p.preferredPayment ?? c.preferredPayment, custom: p.custom ?? {} },
         needsCard, badges: waitBadges({ today, dueBy: v.dueBy, eligible, needsCard, pets: p.pets, notify, priority: (v.priority || "normal") as Priority, callback: v.kind === "callback" }),
+        notifiedFor: v.notifiedFor,
       };
     }),
   };

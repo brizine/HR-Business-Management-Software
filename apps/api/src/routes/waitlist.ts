@@ -13,7 +13,8 @@ import { customerInCompany } from "../lib/crm";
 import { HttpError, parse } from "../lib/errors";
 import { billingSettings } from "../lib/invoices";
 import { companyToday } from "../lib/payRates";
-import { visitTeller, type VisitNotice } from "../lib/visitNotices";
+import { nobodyTold } from "../lib/visitNotices";
+import { flush, onDayChange } from "../lib/previsit";
 import { learnedCrewFactor, waitingList, workload } from "../lib/waitlist";
 import { binBy, binOne, binVisits } from "../lib/binItems";
 import { refreshRoutes, unrouteIn } from "../lib/dispatch";
@@ -84,18 +85,10 @@ const routes: FastifyPluginAsync = async (app) => {
       await followTruckDay(tx, companyId, rows.filter((r) => !(b.crewId && b.crewId !== r.crewId)).map((r) => ({ visitId: r.id, crewId: b.crewId ?? r.crewId, from: r.date ?? null, to: b.date })));
     });
     // Each customer hears the way they asked: a text or an email for each work order; the ones to call are listed.
-    const teller = visitTeller(companyId, sub);
-    // Pending dispatch: nobody hears yet; confirming the day sends the notices.
-    if (b.notify && !b.pending) {
-      for (const r of rows) {
-        const pref = (await db.select({ p: properties.notifyBefore }).from(properties).where(eq(properties.id, r.property.id)))[0]?.p ?? r.customer.notifyBefore;
-        // The company's "Reschedule" templates; the work order's new day and arrival window fill them in.
-        const notice: VisitNotice = { change: "scheduled", visitId: r.id };
-        await teller.tell(pref, r.customer, notice);
-        await teller.tellContacts(r.property.id, notice);
-      }
-    }
-    return { scheduled: rows.length, early: early.length, ...teller.told };
+    // Customers who asked hear the evening before the day (Settings → Pre visit notifications), or now for today's board.
+    const q = await onDayChange(db, { companyId, by: sub, rows: rows.map((r) => ({ visitId: r.id, from: null, to: b.date, wasTold: null, pending: b.pending })) });
+    const told = q.queued ? await flush(companyId, { by: sub }) : nobodyTold();
+    return { scheduled: rows.length, early: early.length, ...told, queued: q.queued };
   });
 
   /** Back to the waiting list (rain, no access…), with the reason. */

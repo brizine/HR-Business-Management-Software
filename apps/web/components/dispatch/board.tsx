@@ -17,6 +17,7 @@ import {
 } from "@/components/waitlist";
 import { crewStartOn, dispatchApi, driveNote, type DRoute, type DayStart, type Planned, type Preview, type TrafficInfo } from "./data";
 import { DayChangeDialog, TruckDayInfo, type TruckDay } from "@/components/truck-days";
+import { PrevisitPanel } from "./previsit-panel";
 import { Ico } from "./beta-parts";
 import { LearnBox } from "./learn";
 import { TimeField } from "@/components/time-field";
@@ -58,14 +59,13 @@ const laneKey = (date: string, crewId: string | null) => `${date}|${crewId ?? ""
 /** A crew's day in the order it's driven: the route's stops, then the ones with no place yet (by time). */
 const inRouteOrder = (rows: BoardRow[]) => [...rows].sort((a, b) => (a.route && b.route ? a.route.order - b.route.order : a.route ? -1 : b.route ? 1 : (a.startTime ?? a.windowStart ?? "99").localeCompare(b.startTime ?? b.windowStart ?? "99") || a.number - b.number));
 
-/** "Confirm pending": releases work orders held as pending dispatch (the ones picked, or every one shown that day), telling customers the way they asked unless unticked. */
+/** "Confirm pending": releases work orders held as pending dispatch (the ones picked, or every one shown that day). Customers who asked hear the evening before, as for any other work on the day. */
 function ConfirmPending({ count, picked, day, onDone }: { count: number; picked: string[]; day: string | null; onDone: (r: { confirmed: number } & Told) => Promise<void> }) {
   const [open, setOpen] = useState(false);
-  const [notify, setNotify] = useState(true);
   const act = useAction();
   const n = picked.length || count;
   const go = () => act.run(async () => {
-    const body = picked.length ? { visitIds: picked, notify } : { date: day, notify };
+    const body = picked.length ? { visitIds: picked } : { date: day };
     const r = await api<{ confirmed: number } & Told>("/dispatch/confirm", { method: "POST", body });
     setOpen(false);
     await onDone(r);
@@ -74,8 +74,7 @@ function ConfirmPending({ count, picked, day, onDone }: { count: number; picked:
     <Popover open={open} setOpen={setOpen} label={`Confirm pending (${count})`} align="right">
       <div className="stack" style={{ minWidth: 280, gap: 8 }}>
         <p style={{ margin: 0 }}>{picked.length ? `Confirm the ${n} picked work order${n === 1 ? "" : "s"}` : day ? `Confirm all ${n} pending work order${n === 1 ? "" : "s"} on ${dayLabel(day, { weekday: "long", month: "short", day: "numeric" })}` : "Pick the pending work orders to confirm, or show one day"}.</p>
-        <p className="muted" style={{ margin: 0, fontSize: 12 }}>They go on the techs' phones and route sheets, and “before a work order” automations see them.</p>
-        <label className="check"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Send the scheduled notice (email &amp; text, each the way they asked)</label>
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>They go on the techs' phones and route sheets, “before a work order” automations see them, and customers who asked hear the evening before (or right away, for today's board).</p>
         <ErrorBox error={act.error} />
         <div className="row"><button type="button" className="btn primary" disabled={act.busy || (!picked.length && !day)} onClick={go}>Confirm {n}</button></div>
       </div>
@@ -92,8 +91,13 @@ function StatusPill({ r }: { r: BoardRow }) {
   // Held as pending dispatch: the office's only, until the day is confirmed.
   if (r.pending && r.status === "open") return <span className="wl-badge db-st-pending" title="Pending dispatch: not on the techs' phones or route sheets, and the customer hasn't been told. Confirm pending (above) releases it and can send the notices.">Pending</span>;
   const pill = <span className={`wl-badge db-st-${r.status}`} title={r.status === "skipped" && r.skipReason ? r.skipReason : undefined}>{STATUS_LABELS[r.status] ?? r.status}</span>;
+  // Whether the customer (who asked to be told) has heard about this day yet: the evening-before send, or Send now.
+  const asked = r.customer.notifyBefore !== "none" || r.badges.some((b) => b === "text_ahead" || b === "email_ahead" || b === "call_ahead");
+  const toldMark = r.status === "open" && asked ? (r.notifiedFor === r.date
+    ? <span className="muted" style={{ fontSize: 11, marginLeft: 4 }} title="The customer has been told about this day">✓ told</span>
+    : <span style={{ fontSize: 11, marginLeft: 4, color: "var(--warn)" }} title="The customer asked to be told and hasn't heard about this day yet (the evening-before send, or Send now, tells them)">not told</span>) : null;
   // The crew tapped On my way and hasn't arrived yet.
-  return r.status === "open" && r.onTheWay != null ? <>{pill} <span className="wl-badge db-st-way" title="The crew tapped On my way">On the way {clock12(r.onTheWay)}</span></> : pill;
+  return r.status === "open" && r.onTheWay != null ? <>{pill} <span className="wl-badge db-st-way" title="The crew tapped On my way">On the way {clock12(r.onTheWay)}</span>{toldMark}</> : <>{pill}{toldMark}</>;
 }
 
 /** The notes between the office and the field on one work order, and a box to add one. */
@@ -603,7 +607,8 @@ export function DispatchBoard() {
           </span>
         </span>
       </>}>
-        {pendingShown > 0 && <ConfirmPending count={pendingShown} picked={picked.filter((r) => r.pending && r.status === "open").map((r) => r.id)} day={span === "day" ? day : null} onDone={async (r) => { await refresh(); say([`Confirmed ${r.confirmed}: on the techs' phones now.`, ...toldParts(r)].join(" ")); }} />}
+        {span === "day" && day && <PrevisitPanel date={day} isAdmin={isAdmin} onChanged={async (said) => { await refresh(); say(said); }} />}
+        {pendingShown > 0 && <ConfirmPending count={pendingShown} picked={picked.filter((r) => r.pending && r.status === "open").map((r) => r.id)} day={span === "day" ? day : null} onDone={async (r) => { await refresh(); say([`Confirmed ${r.confirmed}: on the techs' phones now.`, ...(toldParts(r).length ? toldParts(r) : ["Customers who asked hear the evening before."])].join(" ")); }} />}
         <Popover open={legendOpen} setOpen={setLegendOpen} label="Badges" align="right" className="cl-pop-wide">
           <div className="wl-legend-list">{badgeLegend()}</div>
         </Popover>

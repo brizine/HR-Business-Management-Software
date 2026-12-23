@@ -268,43 +268,56 @@ describe("waiting list", () => {
     expect((await row(ID.bobNext)).badges).toContain("call_ahead");
     await call("PUT", `/waitlist/property/${ID.bobProp}`, "owner", { notifyBefore: "text", preferredCrewId: null });
     expect(await row(ID.bobNext)).toMatchObject({ badges: ["text_ahead"], preferredCrewId: null, customer: { notifyBefore: "call" } });
-    const r = await call("POST", "/waitlist/schedule", "owner", { visitIds: [ID.bobNext], date: plus(today, 4), notify: true });
-    // Texting isn't connected: counted as not texted.
-    expect(r.body).toMatchObject({ scheduled: 1, texted: 0, notTexted: 1, emailed: 0, notEmailed: 0, toCall: [] });
+    await call("POST", "/waitlist/schedule", "owner", { visitIds: [ID.bobNext], date: plus(today, 4), notify: true });
+    // Texting isn't connected: when the notices go (Send now here), counted as not texted.
+    const r = await call("POST", "/previsit/send", "owner", { date: plus(today, 4) });
+    expect(r.body).toMatchObject({ sent: 1, texted: 0, notTexted: 1, emailed: 0, notEmailed: 0, toCall: [] });
     await call("POST", "/waitlist/back", "owner", { visitIds: [ID.bobNext], reason: "customer" });
   });
 
-  it("Email ahead: the customer is emailed when the work is scheduled, and told again when its day moves", async () => {
+  it("Email ahead: scheduling tells nobody; Send now (or the evening before) emails them, and a move after that tells them again", async () => {
     await call("PUT", `/waitlist/property/${ID.bobProp}`, "owner", { notifyBefore: "email", preferredCrewId: null });
     expect((await row(ID.bobNext)).badges).toEqual(["email_ahead"]);
     sent.length = 0;
     const day = plus(today, 4);
+    // Put on a day: nothing goes out yet (customers hear the evening before, Settings → Pre visit notifications).
     const r = await call("POST", "/waitlist/schedule", "owner", { visitIds: [ID.bobNext], date: day, windowStart: "09:00", windowEnd: "12:00", notify: true });
-    expect(r.body).toMatchObject({ scheduled: 1, texted: 0, notTexted: 0, emailed: 1, notEmailed: 0, toCall: [] });
+    expect(r.body).toMatchObject({ scheduled: 1, emailed: 0, queued: 0 });
+    expect(sent).toHaveLength(0);
+    // Send now for that day: the company's "Reschedule" email, filled in from the work order.
+    const now = await call("POST", "/previsit/send", "owner", { date: day });
+    expect(now.body).toMatchObject({ sent: 1, texted: 0, notTexted: 0, emailed: 1, notEmailed: 0, toCall: [] });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: email("bob"), fromName: "Wait Co", replyTo: "office@waitlist.test" });
-    // The company's "Reschedule" email template, filled in from the work order.
     expect(sent[0].subject).toMatch(/^Wait Co: your fertilizer is scheduled for \w+day, \w+ \d+, \d{4}$/);
     expect(sent[0].text).toMatch(/Hello Bob,\n\nWe're scheduled for fertilizer at 2 Elm St on \w+day, \w+ \d+, \d{4}, arriving between 9:00 AM and 12:00 PM\.\n\nThank you,\nWait Co/);
     // A service notice, not marketing: no unsubscribe link, and nothing about texting.
     expect(sent[0].text).not.toMatch(/unsubscribe|STOP/i);
-    // Not asked to notify: nothing goes out.
-    sent.length = 0;
-    await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 5), routeOrder: "keep", notify: false });
-    expect(sent).toHaveLength(0);
-    // Moved to another day from the dispatch board: one email with the new day.
-    const moved = await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 6), routeOrder: "keep", notify: true });
-    expect(moved.body).toMatchObject({ to: "board", emailed: 1, notEmailed: 0, texted: 0 });
+    // Told once about that day: Send now again says nothing more.
+    expect((await call("POST", "/previsit/send", "owner", { date: day })).body).toMatchObject({ sent: 0 });
     expect(sent).toHaveLength(1);
-    // Sent back for the weather: told that too.
-    const back = await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "waitlist", reason: "rain", notify: true });
-    expect(back.body).toMatchObject({ to: "waitlist", emailed: 1 });
-    expect(sent[1].text).toMatch(/Because of rain, we couldn't get to your fertilizer on .+\. We'll be in touch with a new day\./);
+    // Moved to another day from the dispatch board: one email (the "Reschedule" wording) with the new day.
+    const moved = await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 6), routeOrder: "keep" });
+    expect(moved.body).toMatchObject({ to: "board", queued: 1, emailed: 1, notEmailed: 0, texted: 0 });
+    expect(sent).toHaveLength(2);
+    expect(sent[1].text).toMatch(/We're scheduled for fertilizer at 2 Elm St on/);
+    // Told about that day, so Send now for it says nothing more; sent back for the weather: told that.
+    expect((await call("POST", "/previsit/send", "owner", { date: plus(today, 6) })).body).toMatchObject({ sent: 0 });
+    const back = await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "waitlist", reason: "rain" });
+    expect(back.body).toMatchObject({ to: "waitlist", queued: 1, emailed: 1 });
+    expect(sent).toHaveLength(3);
+    expect(sent[2].text).toMatch(/Because of rain, we couldn't get to your fertilizer on .+\. We'll be in touch with a new day\./);
+    // Back on a day: nobody's been told about it, so moving it again before the evening before says nothing.
+    await call("POST", "/waitlist/schedule", "owner", { visitIds: [ID.bobNext], date: plus(today, 5), notify: true, earlyReason: "Customer asked" });
+    await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 6), routeOrder: "keep" });
+    expect(sent).toHaveLength(3);
+    await call("POST", "/waitlist/back", "owner", { visitIds: [ID.bobNext], reason: "customer" });
     // No email address on file: counted as not emailed, so the office knows to call.
     const bob = (await call("GET", `/customers/${ID.bob}`, "owner")).body;
     await db.update(customers).set({ email: null }).where(eq(customers.id, ID.bob));
-    const none = await call("POST", "/waitlist/schedule", "owner", { visitIds: [ID.bobNext], date: day, notify: true, earlyReason: "Customer asked" });
-    expect(none.body).toMatchObject({ scheduled: 1, emailed: 0, notEmailed: 1 });
+    await call("POST", "/waitlist/schedule", "owner", { visitIds: [ID.bobNext], date: day, notify: true, earlyReason: "Customer asked" });
+    const none = await call("POST", "/previsit/send", "owner", { date: day });
+    expect(none.body).toMatchObject({ sent: 1, emailed: 0, notEmailed: 1 });
     await db.update(customers).set({ email: bob.email }).where(eq(customers.id, ID.bob));
     await call("POST", "/waitlist/back", "owner", { visitIds: [ID.bobNext], reason: "customer" });
     await call("PUT", `/waitlist/property/${ID.bobProp}`, "owner", { notifyBefore: "text", preferredCrewId: null });
@@ -323,19 +336,20 @@ describe("waiting list", () => {
     const put = await call("PUT", `/templates/${tpl.id}`, "owner", { channel: "email", name: tpl.name, subject: "{{CUSTOMER_FIRST_NAME}}, see you {{EVENT_DATE}}", body: "<p>Hi {{CUSTOMER_FIRST_NAME}}! The {{EVENT_SERVICE}} crew comes to {{EVENT_PROPERTY_STREET}} on {{EVENT_DATE}} (was {{EVENT_PREVIOUS_DATE}}).</p>" });
     expect(put.status).toBe(200);
     sent.length = 0;
-    const r = await call("POST", "/waitlist/schedule", "owner", { visitIds: [ID.bobNext], date: plus(today, 4), notify: true, earlyReason: "Customer asked" });
-    expect(r.body).toMatchObject({ scheduled: 1, emailed: 1 });
+    await call("POST", "/waitlist/schedule", "owner", { visitIds: [ID.bobNext], date: plus(today, 4), notify: true, earlyReason: "Customer asked" });
+    const r = await call("POST", "/previsit/send", "owner", { date: plus(today, 4) });
+    expect(r.body).toMatchObject({ sent: 1, emailed: 1 });
     expect(sent[0].subject).toMatch(/^Bob, see you \w+day, \w+ \d+, \d{4}$/);
     expect(sent[0].text).toMatch(/Hi Bob! The fertilizer crew comes to 2 Elm St on \w+day, \w+ \d+, \d{4} \(was \)\./);
-    // Moved in Edit work orders: the day it was on fills in too.
+    // Moved in Edit work orders with the "Reschedule" wording: the day it was on fills in too.
     sent.length = 0;
-    await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 6), routeOrder: "keep", notify: true });
+    await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 6), routeOrder: "keep", message: "scheduled" });
     expect(sent[0].text).toMatch(/\(was \w+day, \w+ \d+, \d{4}\)\./);
     // Reset: Crewdesk's words again.
     const reset = await call("POST", `/templates/${tpl.id}/reset`, "owner");
     expect(reset.body).toMatchObject({ name: "Reschedule (Crewdesk)", body: original });
     sent.length = 0;
-    await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 7), routeOrder: "keep", notify: true });
+    await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 7), routeOrder: "keep", message: "scheduled" });
     expect(sent[0].text).toMatch(/Hello Bob,\n\nWe're scheduled for fertilizer at 2 Elm St on/);
     // Crewdesk's own can't be deleted.
     expect((await call("DELETE", `/templates/${tpl.id}`, "owner")).status).toBe(400);
@@ -349,9 +363,13 @@ describe("waiting list", () => {
     await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 8), routeOrder: "keep", notify: true, message: "behind" });
     expect(sent[0].subject).toMatch(/^Wait Co: your fertilizer is moving to \w+day, \w+ \d+, \d{4}$/);
     expect(sent[0].text).toMatch(/We're running behind schedule, so your fertilizer at 2 Elm St is moving to \w+day, \w+ \d+, \d{4}, arriving .+\. We're sorry for the change\./);
+    // "We're running behind" to a day further off than tomorrow doesn't count as told about it (the evening before
+    // will), so a further move says nothing until they've been told: Send now tells them, then the weather move does.
     sent.length = 0;
+    await call("POST", "/previsit/send", "owner", { date: plus(today, 8) });
+    expect(sent).toHaveLength(1);
     await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 9), routeOrder: "keep", notify: true, message: "moved" });
-    expect(sent[0].text).toMatch(/Because of the weather, your fertilizer is moving to \w+day/);
+    expect(sent[1].text).toMatch(/Because of the weather, your fertilizer is moving to \w+day/);
     expect((await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 10), notify: true, message: "nonsense" })).status).toBe(400);
     await call("POST", "/waitlist/back", "owner", { visitIds: [ID.bobNext], reason: "customer" });
     await call("PUT", `/waitlist/property/${ID.bobProp}`, "owner", { notifyBefore: "text", preferredCrewId: null });
@@ -408,12 +426,14 @@ describe("waiting list", () => {
     expect(mine.items.some((r: any) => r.id === made)).toBe(false);
     expect((await call("GET", `/visits/${made}`, "tech")).status).toBe(404);
     expect((await call("GET", `/visits/${made}`, "owner")).status).toBe(200);
-    // Moving it to another day while pending tells nobody either.
+    // Moving it to another day while pending tells nobody either, and Send now leaves pending ones alone.
     await call("POST", "/dispatch/edit", "owner", { visitIds: [made], to: "board", date: plus(day, 1), routeOrder: "keep", notify: true });
+    expect((await call("POST", "/previsit/send", "owner", { date: plus(day, 1) })).body).toMatchObject({ sent: 0 });
     expect(sent).toHaveLength(0);
-    // Confirming the day releases it and sends the scheduled notice.
-    const ok = await call("POST", "/dispatch/confirm", "owner", { date: plus(day, 1), notify: true });
-    expect(ok.body).toMatchObject({ confirmed: 1, emailed: 1 });
+    // Confirming the day releases it; the customer hears the evening before (or from Send now).
+    const ok = await call("POST", "/dispatch/confirm", "owner", { date: plus(day, 1) });
+    expect(ok.body).toMatchObject({ confirmed: 1, emailed: 0 });
+    expect((await call("POST", "/previsit/send", "owner", { date: plus(day, 1) })).body).toMatchObject({ sent: 1, emailed: 1 });
     expect(sent).toHaveLength(1);
     expect(sent[0].text).toMatch(/scheduled for fertilizer at 2 Elm St/);
     expect((await call("GET", `/visits/${made}`, "tech")).status).toBe(200);
