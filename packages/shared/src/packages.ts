@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { lineAmount, priceFor, type PricedService } from "./billing";
-import { YARDS, lineSqFt, serviceLawnArea, type LawnSizes, type ServiceLawnArea } from "./lawnArea";
+import { PACKAGE_YARDS, YARDS, lineSqFt, serviceLawnArea, type LawnSizes, type ServiceLawnArea, resolveLawnArea } from "./lawnArea";
 import { TREATED_AREAS, asTreatedArea } from "./treatedArea";
 
 /**
@@ -39,6 +39,8 @@ export const packageSchema = z.object({
   description: z.preprocess(blankToNull, z.string().trim().max(1000).nullable()).optional(),
   /** When the season ends and the package is renewed for the next one. */
   renewalDate: z.preprocess(blankToNull, isoDate.nullable()).optional(),
+  /** Where every round is treated, whatever its service says (YARDS); blank: each round's service, then the property's master. */
+  lawnArea: z.preprocess(blankToNull, z.enum(YARDS).nullable()).optional(),
   rounds: z.array(packageRoundSchema).min(1, "Add at least one round").max(PACKAGE_ROUNDS_MAX),
   active: z.boolean().default(true),
 }).superRefine((p, ctx) => {
@@ -240,7 +242,7 @@ export const packagePricesSchema = z.object({
 export type PackagePricesInput = z.infer<typeof packagePricesSchema>;
 
 /** A property's package changed to the front yard only, the back yard only, or the entire lawn (from its rounds still to come). */
-export const packageYardSchema = z.object({ yard: z.enum(YARDS, { errorMap: () => ({ message: "Pick the entire lawn, the front yard only or the back yard only" }) }) });
+export const packageYardSchema = z.object({ yard: z.enum(PACKAGE_YARDS, { errorMap: () => ({ message: "Pick what the property follows, the entire lawn, the front yard only, the back yard only or part of the lawn" }) }) });
 
 /** A round is missed once its window has ended: it isn't made unless somebody asks for it. */
 export const roundMissed = (round: { endDate: string | null }, today: string) => !!round.endDate && round.endDate < today;
@@ -265,9 +267,10 @@ export function roundTiming(startDate: string | null | undefined, endDate: strin
  */
 export function packageToLines(
   /** `lawnArea`: the size a line is priced from at this property, when it isn't its service's own (front yard only). */
-  lines: { serviceTypeId?: string | null; description: string; quantity: number; budgetedHours?: number | null; unitPriceCents?: number | null; lawnArea?: string | null }[],
+  lines: { serviceTypeId?: string | null; description: string; quantity: number; budgetedHours?: number | null; unitPriceCents?: number | null; lawnArea?: string | null; packageLawnArea?: string | null }[],
   services: (PricedService & { id: string; defaultLawnArea?: string | null; treatedArea?: string | null })[],
-  lawn: number | LawnSizes | null | undefined,
+  /** The property's sizes, with its master `lawnArea` ("Where to treat") when it has one. */
+  lawn: number | (LawnSizes & { lawnArea?: string | null }) | null | undefined,
   /** How a service is priced for a size: the regular price, or the customer-measured one (onlinePriceFor). */
   price: (s: PricedService, sqFt: number | null) => number | null = priceFor,
 ) {
@@ -275,7 +278,8 @@ export function packageToLines(
   return lines.map((l) => {
     const s = l.serviceTypeId ? services.find((x) => x.id === l.serviceTypeId) : undefined;
     // Only a whole property's sizes can say what "front" or "back" is; a bare number is the whole lawn.
-    const lawnArea = (typeof lawn === "number" ? "whole" : l.lawnArea ?? s?.defaultLawnArea ?? "whole") as ServiceLawnArea;
+    const lawnArea = (typeof lawn === "number" ? "whole"
+      : resolveLawnArea({ propertyPackage: l.lawnArea, package: l.packageLawnArea, service: s?.defaultLawnArea, property: lawn?.lawnArea }).lawnArea) as ServiceLawnArea;
     const unit = l.unitPriceCents ?? (s ? price(s, lineSqFt({ lawnArea }, sizes)) : null);
     return { serviceTypeId: l.serviceTypeId ?? null, description: l.description, quantity: l.quantity, budgetedHours: l.budgetedHours ?? null, unitPriceCents: unit, lawnArea, treatedArea: asTreatedArea(s?.treatedArea) };
   });

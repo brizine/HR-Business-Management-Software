@@ -97,7 +97,8 @@ describe("front yard only", () => {
 
     const r = await ok(call("PUT", `/packages/enrollments/${ID.franPp}/yard`, "office", { yard: "whole" }));
     expect(r).toMatchObject({ yard: "whole", workOrdersChanged: 2 });
-    expect(r.rounds.map((x: any) => x.lawnArea)).toEqual([null, null, null]);
+    // "Entire lawn" chosen here is a real choice (whatever the property's Where to treat says); flea and tick keeps its own.
+    expect(r.rounds.map((x: any) => x.lawnArea)).toEqual(["whole", "whole", null]);
     expect((await roundLines(ID.franPp)).map((x) => [x.area, x.description, x.price])).toEqual([
       ["whole", "Lawn round", priceFor(svc, 5000)], ["whole", "Lawn round", priceFor(svc, 5000)], ["back", "Flea and tick (back yard only)", 2000],
     ]);
@@ -108,7 +109,7 @@ describe("front yard only", () => {
     // Asked for a yard the property has no size for: refused.
     const g = await addProperty("Gus", "2 Front St", { lawn: 6000, front: null, back: null });
     const pp = await ok(call("POST", "/packages/enrollments", "office", { propertyId: g.prop, packageId: ID.pkg, renewal: "auto", rounds: rounds.map((x) => ({ roundId: x.id, include: true, unitPriceCents: 4000 })) }));
-    expect(pp.yard).toBe("whole");
+    expect(pp.yard).toBe("inherit");
     const no = await call("PUT", `/packages/enrollments/${pp.id}/yard`, "office", { yard: "front" });
     expect(no.status).toBe(400);
     expect(no.body.error).toMatch(/no Front Lawn ft/);

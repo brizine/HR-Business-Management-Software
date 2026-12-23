@@ -4,9 +4,8 @@ import { z } from "zod";
 import {
   TRIP_CHARGE_LABEL, areaNames, asTreatedArea, cancelSchema, customerName, daysToRenewal, formatAddress, isTreatedArea, lineAmount, lineTaxRate, nextSeasonDate, packageBulkPricesSchema, packageRenewSchema, packageSchema, packageToLines, packagePricesSchema, propertyPackageSchema,
   propertyPackageUpdateSchema, roundMissed, taxRateFor, visitSetAside, withAreaNote, type PropertyPackageInput, type PackageInput, type PropertyPackageStatus,
-  YARDS, areaForYard, areaWordings, followsYard, packageYardSchema, rewordForArea, yardOf, type Yard,
-  formatDay, packageRoundsChoiceSchema, techNoteSchema, type PackageRoundsChoice, type TechNoteInput,
-} from "@crewdesk/shared";
+  PACKAGE_YARDS, YARDS, areaWordings, followsYard, packageAreaForYard, packageYardOf, packageYardSchema, rewordForArea, type PackageYard,
+  formatDay, packageRoundsChoiceSchema, techNoteSchema, type PackageRoundsChoice, type TechNoteInput, resolveLawnArea } from "@crewdesk/shared";
 import { tripChargeCents } from "../lib/mapCodes";
 import { liveAgreement } from "../lib/levelBilling";
 import { db } from "../db";
@@ -112,9 +111,9 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
   if (by.propertyId) where.push(eq(propertyPackages.propertyId, by.propertyId));
   if (by.customerId) where.push(eq(propertyPackages.customerId, by.customerId));
   if (by.packageId) where.push(eq(propertyPackages.packageId, by.packageId));
-  const rows = await db.select({ e: propertyPackages, p: properties, c: customers, crewName: crews.name, crewColor: crews.color }).from(propertyPackages)
+  const rows = await db.select({ e: propertyPackages, p: properties, c: customers, crewName: crews.name, crewColor: crews.color, pkgArea: packages.lawnArea }).from(propertyPackages)
     .innerJoin(properties, eq(properties.id, propertyPackages.propertyId)).innerJoin(customers, eq(customers.id, propertyPackages.customerId))
-    .leftJoin(crews, eq(crews.id, propertyPackages.crewId))
+    .leftJoin(crews, eq(crews.id, propertyPackages.crewId)).leftJoin(packages, eq(packages.id, propertyPackages.packageId))
     .where(and(...where)).orderBy(desc(propertyPackages.createdAt)).limit(2000);
   if (!rows.length) return [];
   const ids = rows.map((r) => r.e.id);
@@ -133,7 +132,7 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
   const noteCounts = await db.select({ id: techNotes.propertyPackageId, n: sql<number>`count(*)::int` }).from(techNotes)
     .where(and(inArray(techNotes.propertyPackageId, ids), inArray(techNotes.scope, ["package", "service", "round"]), sql`(${techNotes.endDate} is null or ${techNotes.endDate} >= ${today})`))
     .groupBy(techNotes.propertyPackageId);
-  return rows.map(({ e, p, c, crewName, crewColor }) => {
+  return rows.map(({ e, p, c, crewName, crewColor, pkgArea }) => {
     const mine = rounds.filter((x) => x.r.propertyPackageId === e.id).map(({ r, l, service, serviceArea }) => {
       // Its live work order; else the one that was cancelled with the package (kept, to come back with it).
       const mine = made.filter((x) => x.propertyPackageId === e.id && x.packageRoundId === l.id);
@@ -168,7 +167,9 @@ export async function enrollmentViews(companyId: string, by: { propertyId?: stri
       // Notes for the tech on it (Master, By service and Some of its services).
       techNotes: noteCounts.find((x) => x.id === e.id)?.n ?? 0,
       // Entire lawn, front yard only or back yard only: the yard its lawn rounds are on ("mixed" when they differ).
-      yard: yardOf(mine.filter((r) => r.included && r.followsYard).map((r) => r.lawnArea)),
+      yard: packageYardOf(mine.filter((r) => r.included && r.followsYard).map((r) => r.lawnArea)),
+      // What "Follows the property" means here: the package's own area, else the property's Where to treat.
+      inherited: pkgArea && pkgArea !== "whole" ? { lawnArea: pkgArea, source: "package" as const } : { lawnArea: p.lawnArea ?? "whole", source: "property" as const },
     };
   });
 }
@@ -187,6 +188,7 @@ export async function makeRoundVisits(tx: Tx, o: {
   const { companyId, enrollment: e } = o;
   const [property] = await tx.select().from(properties).where(eq(properties.id, e.propertyId));
   const [customer] = await tx.select().from(customers).where(eq(customers.id, e.customerId));
+  const [pkg] = e.packageId ? await tx.select({ lawnArea: packages.lawnArea }).from(packages).where(eq(packages.id, e.packageId)) : [];
   const svcIds = [...new Set(o.items.map((i) => i.round.serviceTypeId).filter((x): x is string => !!x))];
   const services = svcIds.length ? await tx.select().from(serviceTypes).where(inArray(serviceTypes.id, svcIds)) : [];
   const rate = taxRateFor({ settings: await billingSettings(companyId, tx), customer, property });
@@ -205,7 +207,7 @@ export async function makeRoundVisits(tx: Tx, o: {
   for (const item of o.items) {
     const s = services.find((x) => x.id === item.round.serviceTypeId);
     // Priced from the part of the lawn the service covers (front, back…), and the line says so.
-    const [line] = packageToLines([{ serviceTypeId: s?.id ?? null, description: s?.name ?? item.round.description, quantity: item.quantity, budgetedHours: item.budgetedHours, unitPriceCents: item.unitPriceCents, lawnArea: item.lawnArea }], services as never, property);
+    const [line] = packageToLines([{ serviceTypeId: s?.id ?? null, description: s?.name ?? item.round.description, quantity: item.quantity, budgetedHours: item.budgetedHours, unitPriceCents: item.unitPriceCents, lawnArea: item.lawnArea, packageLawnArea: pkg?.lawnArea }], services as never, property);
     const amountCents = lineAmount({ quantity: item.quantity, unitPriceCents: item.unitPriceCents });
     const [v] = await tx.insert(visits).values({
       companyId, number: number++, title: item.round.description, customerId: e.customerId, propertyId: e.propertyId, billing: level ? "level" : "invoice", levelAgreementId: level, crewId: e.crewId,
@@ -396,6 +398,7 @@ async function refreshRound(tx: Tx, companyId: string, packageId: string, old: R
       const custIds = [...new Set(waiting.map((v) => v.customerId))], propIds = [...new Set(waiting.map((v) => v.propertyId).filter((x): x is string => !!x))];
       const custs = await tx.select().from(customers).where(inArray(customers.id, custIds));
       const props = propIds.length ? await tx.select().from(properties).where(inArray(properties.id, propIds)) : [];
+      const [pkgArea] = await tx.select({ lawnArea: packages.lawnArea }).from(packages).where(eq(packages.id, packageId));
       const own = await tx.select({ id: propertyPackageRounds.propertyPackageId, treatedArea: propertyPackageRounds.treatedArea, lawnArea: propertyPackageRounds.lawnArea }).from(propertyPackageRounds)
         .where(and(eq(propertyPackageRounds.roundId, old.id), inArray(propertyPackageRounds.propertyPackageId, current)));
       for (const l of lines) {
@@ -404,8 +407,8 @@ async function refreshRound(tx: Tx, companyId: string, packageId: string, old: R
         const automatic = !!was && areaWordings(was.name.trim(), l, names).includes(l.description.trim());
         const mine = own.find((x) => x.id === v.propertyPackageId);
         const area = mine?.treatedArea;
-        // The property's own size for the round (front yard only) stays; else the new service's.
-        const lawnArea = mine?.lawnArea ?? s.defaultLawnArea ?? "whole";
+        // The property's own size for the round (front yard only) stays; else the package's, the new service's or the property's master.
+        const lawnArea = resolveLawnArea({ propertyPackage: mine?.lawnArea, package: pkgArea?.lawnArea, service: s.defaultLawnArea, property: props.find((p) => p.id === v.propertyId)?.lawnArea }).lawnArea;
         await tx.update(visitLines).set({
           serviceTypeId: s.id, description: automatic ? withAreaNote(s.name, { lawnArea, lawnAreaSqFt: null }, names) : l.description, taxRate: lineTaxRate(s.taxable, rate),
           lawnArea, lawnAreaSqFt: null, treatedArea: isTreatedArea(area) ? area : asTreatedArea(s.treatedArea),
@@ -583,16 +586,16 @@ async function renewEnrollment(tx: Tx, o: { companyId: string; me: string | null
   // A round new to the package: priced for this lawn (or at the round's own rate).
   const svcIds = [...new Set(o.targetRounds.map((r) => r.serviceTypeId).filter((x): x is string => !!x))];
   const services = svcIds.length ? await tx.select().from(serviceTypes).where(inArray(serviceTypes.id, svcIds)) : [];
-  const priced = packageToLines(o.targetRounds.map((r) => ({ serviceTypeId: r.serviceTypeId, description: r.description, quantity: r.quantity, budgetedHours: r.budgetedHours, unitPriceCents: r.unitPriceCents })), services as never, property);
-  const yard = yardOf(settings.filter((x) => x.included || x.renewsIncluded).map((x) => x.lawnArea));
-  const yardArea = yard === "front" || yard === "back" ? yard : null;
+  const priced = packageToLines(o.targetRounds.map((r) => ({ serviceTypeId: r.serviceTypeId, description: r.description, quantity: r.quantity, budgetedHours: r.budgetedHours, unitPriceCents: r.unitPriceCents, packageLawnArea: target.lawnArea })), services as never, property);
+  const yard = packageYardOf(settings.filter((x) => x.included || x.renewsIncluded).map((x) => x.lawnArea));
+  const yardArea = yard && yard !== "inherit" && yard !== "mixed" ? yard : null;
   const picks = o.targetRounds.map((round, i) => {
     const s = settings.find((x) => x.roundId === round.id);
     // Skipped this season only (Edit package) comes back; skipped from next season on stays off.
     if (s) return { round, included: s.renewsIncluded ?? s.included, quantity: s.quantity, unitPriceCents: s.unitPriceCents, budgetedHours: s.budgetedHours, treatedArea: s.treatedArea, lawnArea: s.lawnArea };
     // A new round follows the yard the property has its other rounds on (front yard only stays front yard only).
     const lawnArea = followsYard(services.find((x) => x.id === round.serviceTypeId)) ? yardArea : null;
-    const [mine] = lawnArea ? packageToLines([{ serviceTypeId: round.serviceTypeId, description: round.description, quantity: round.quantity, budgetedHours: round.budgetedHours, unitPriceCents: round.unitPriceCents, lawnArea }], services as never, property) : [priced[i]];
+    const [mine] = lawnArea ? packageToLines([{ serviceTypeId: round.serviceTypeId, description: round.description, quantity: round.quantity, budgetedHours: round.budgetedHours, unitPriceCents: round.unitPriceCents, lawnArea, packageLawnArea: target.lawnArea }], services as never, property) : [priced[i]];
     return { round, included: true, quantity: 1, unitPriceCents: mine.unitPriceCents, budgetedHours: round.budgetedHours, treatedArea: null, lawnArea };
   });
   const unpriced = picks.find((x) => x.included && x.unitPriceCents == null);
@@ -742,7 +745,7 @@ const routes: FastifyPluginAsync = async (app) => {
     await checkServices(req.user.companyId, body);
     const id = await db.transaction(async (tx) => {
       const [{ n }] = await tx.select({ n: max(packages.sortOrder) }).from(packages).where(eq(packages.companyId, req.user.companyId));
-      const [p] = await tx.insert(packages).values({ companyId: req.user.companyId, name: body.name, description: body.description ?? null, renewalDate: body.renewalDate ?? null, active: body.active, sortOrder: (n ?? -1) + 1 }).returning();
+      const [p] = await tx.insert(packages).values({ companyId: req.user.companyId, name: body.name, description: body.description ?? null, renewalDate: body.renewalDate ?? null, lawnArea: body.lawnArea && body.lawnArea !== "whole" ? body.lawnArea : null, active: body.active, sortOrder: (n ?? -1) + 1 }).returning();
       await tx.insert(packageLines).values(body.rounds.map((r, i) => roundRow(p.id, r, i)));
       return p.id;
     });
@@ -760,7 +763,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!p) notFound("Package");
     await checkServices(req.user.companyId, body);
     const moved = await db.transaction(async (tx) => {
-      await tx.update(packages).set({ name: body.name, description: body.description ?? null, renewalDate: body.renewalDate ?? null, active: body.active }).where(eq(packages.id, p.id));
+      await tx.update(packages).set({ name: body.name, description: body.description ?? null, renewalDate: body.renewalDate ?? null, lawnArea: body.lawnArea && body.lawnArea !== "whole" ? body.lawnArea : null, active: body.active }).where(eq(packages.id, p.id));
       const have = await tx.select().from(packageLines).where(eq(packageLines.packageId, p.id));
       const kept = new Set(body.rounds.map((r) => r.id).filter((x): x is string => !!x && have.some((h) => h.id === x)));
       const gone = have.filter((h) => !kept.has(h.id)).map((h) => h.id);
@@ -985,20 +988,23 @@ const routes: FastifyPluginAsync = async (app) => {
    * only), from the price list for this property's sizes: offered beside today's prices when the yard is changed.
    */
   app.get<{ Params: { id: string }; Querystring: { yard?: string } }>("/enrollments/:id/yard-prices", async (req) => {
-    const yard = (YARDS as readonly string[]).includes(req.query.yard ?? "") ? (req.query.yard as Yard) : "whole";
+    const yard = (PACKAGE_YARDS as readonly string[]).includes(req.query.yard ?? "") ? (req.query.yard as PackageYard) : "inherit";
     const e = await findEnrollment(req.user.companyId, req.params.id);
     const [property] = await db.select().from(properties).where(eq(properties.id, e.propertyId));
+    const [tpl] = e.packageId ? await db.select({ lawnArea: packages.lawnArea }).from(packages).where(eq(packages.id, e.packageId)) : [];
     const rows = await db.select({ r: propertyPackageRounds, l: packageLines }).from(propertyPackageRounds).innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId))
       .where(eq(propertyPackageRounds.propertyPackageId, e.id)).orderBy(asc(packageLines.sortOrder));
     const svcIds = [...new Set(rows.map((x) => x.l.serviceTypeId).filter((x): x is string => !!x))];
     const services = svcIds.length ? await db.select().from(serviceTypes).where(inArray(serviceTypes.id, svcIds)) : [];
     const rounds = rows.filter((x) => x.r.included).map(({ r, l }) => {
       const s = services.find((x) => x.id === l.serviceTypeId);
-      const lawnArea = followsYard(s) ? areaForYard(yard) : r.lawnArea;
-      const [line] = packageToLines([{ serviceTypeId: l.serviceTypeId, description: l.description, quantity: r.quantity, unitPriceCents: l.unitPriceCents, lawnArea }], services as never, property ?? null);
+      const lawnArea = followsYard(s) ? packageAreaForYard(yard) : r.lawnArea;
+      const [line] = packageToLines([{ serviceTypeId: l.serviceTypeId, description: l.description, quantity: r.quantity, unitPriceCents: l.unitPriceCents, lawnArea, packageLawnArea: tpl?.lawnArea }], services as never, property ?? null);
       return { roundId: l.id, name: l.description, follows: followsYard(s), currentCents: seasonPrice(r), priceListCents: line.unitPriceCents };
     });
-    return { yard, sizes: { lawnSqFt: property?.lawnSqFt ?? null, frontSqFt: property?.frontSqFt ?? null, backSqFt: property?.backSqFt ?? null }, rounds };
+    // What the rounds follow when this package doesn't choose: the package's own area, else the property's master.
+    const inherited = tpl?.lawnArea && tpl.lawnArea !== "whole" ? { lawnArea: tpl.lawnArea, source: "package" as const } : { lawnArea: property?.lawnArea ?? "whole", source: "property" as const };
+    return { yard, inherited, sizes: { lawnSqFt: property?.lawnSqFt ?? null, frontSqFt: property?.frontSqFt ?? null, backSqFt: property?.backSqFt ?? null }, rounds };
   });
 
   /**
@@ -1015,9 +1021,10 @@ const routes: FastifyPluginAsync = async (app) => {
     if (e.status === "ended") throw new HttpError(400, "This package's season is over. Renew it, then change its yard.");
     if (e.status === "cancelled") throw new HttpError(400, "This package is cancelled. Bring it back, then change its yard.");
     const [property] = await db.select().from(properties).where(eq(properties.id, e.propertyId));
-    if (yard !== "whole" && property && (yard === "front" ? property.frontSqFt : property.backSqFt) == null) {
+    if ((yard === "front" || yard === "back") && property && (yard === "front" ? property.frontSqFt : property.backSqFt) == null) {
       throw new HttpError(400, `This property has no ${yard === "front" ? "Front" : "Back"} Lawn ft yet. Measure it (or fill it in on the property) first, so the work is sized for that yard.`);
     }
+    const [tpl] = e.packageId ? await db.select({ lawnArea: packages.lawnArea }).from(packages).where(eq(packages.id, e.packageId)) : [];
     const changed = await db.transaction(async (tx) => {
       const rows = await tx.select({ r: propertyPackageRounds, l: packageLines }).from(propertyPackageRounds).innerJoin(packageLines, eq(packageLines.id, propertyPackageRounds.roundId))
         .where(eq(propertyPackageRounds.propertyPackageId, e.id));
@@ -1028,7 +1035,7 @@ const routes: FastifyPluginAsync = async (app) => {
       for (const { r, l } of rows) {
         const s = services.find((x) => x.id === l.serviceTypeId);
         if (!s || !followsYard(s)) continue;
-        const want = areaForYard(yard);
+        const want = packageAreaForYard(yard);
         if ((r.lawnArea ?? null) === want) continue;
         await tx.update(propertyPackageRounds).set({ lawnArea: want }).where(and(eq(propertyPackageRounds.propertyPackageId, e.id), eq(propertyPackageRounds.roundId, l.id)));
         // Its work orders still to come: the round's line takes the new size and wording.
@@ -1036,7 +1043,7 @@ const routes: FastifyPluginAsync = async (app) => {
         for (const v of open) {
           const [line] = await tx.select().from(visitLines).where(and(eq(visitLines.visitId, v.id), eq(visitLines.serviceTypeId, s.id))).orderBy(asc(visitLines.sortOrder)).limit(1);
           if (!line) continue;
-          const after = { lawnArea: want ?? s.defaultLawnArea ?? "whole", lawnAreaSqFt: null };
+          const after = { lawnArea: resolveLawnArea({ propertyPackage: want, package: tpl?.lawnArea, service: s.defaultLawnArea, property: property?.lawnArea }).lawnArea, lawnAreaSqFt: null };
           await tx.update(visitLines).set({ ...after, description: rewordForArea(line.description, [s.name, s.invoiceDescription], line, after, names) }).where(eq(visitLines.id, line.id));
           await tx.update(visits).set({ updatedAt: new Date() }).where(eq(visits.id, v.id));
           workOrders += 1;

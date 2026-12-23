@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateLineSchema, hasLawnSize, invoiceLineSchema, lawnAreaNote, lineAreaValues, lineSqFt, packageToLines, priceFor, rewordForArea, serviceTypeSchema, visitLineSchema, withAreaNote, type PricedService } from "../src";
+import { estimateLineSchema, hasLawnSize, packageAreaForYard, packageYardOf, resolveLawnArea, treatWords, invoiceLineSchema, lawnAreaNote, lineAreaValues, lineSqFt, packageToLines, priceFor, rewordForArea, serviceTypeSchema, visitLineSchema, withAreaNote, type PricedService } from "../src";
 
 // A lawn of 4,200 front + 6,800 back; a customer wants flea & tick only where the dog is.
 const lawn = { lawnSqFt: 11000, frontSqFt: 4200, backSqFt: 6800 };
@@ -167,5 +167,47 @@ describe("whether a property has a lawn size", () => {
     expect(hasLawnSize({ lawnSqFt: null, frontSqFt: null, backSqFt: 0 })).toBe(false);
     expect(hasLawnSize({})).toBe(false);
     expect(hasLawnSize(null)).toBe(false);
+  });
+});
+
+describe("where to treat: the order of precedence", () => {
+  it("line, then this customer's package, then the package, then the service, then the property, then the entire lawn", () => {
+    const all = { line: "custom", propertyPackage: "back", package: "partial", service: "other", property: "front" };
+    expect(resolveLawnArea(all)).toEqual({ lawnArea: "custom", source: "line" });
+    expect(resolveLawnArea({ ...all, line: null })).toEqual({ lawnArea: "back", source: "property_package" });
+    expect(resolveLawnArea({ ...all, line: null, propertyPackage: null })).toEqual({ lawnArea: "partial", source: "package" });
+    expect(resolveLawnArea({ ...all, line: null, propertyPackage: null, package: null })).toEqual({ lawnArea: "other", source: "service" });
+    expect(resolveLawnArea({ property: "front", service: "whole" })).toEqual({ lawnArea: "front", source: "property" });
+    expect(resolveLawnArea({})).toEqual({ lawnArea: "whole", source: "default" });
+    // "whole" on a package or a service means "nothing to say", so the property's master still reaches the line;
+    // "whole" chosen on this customer's package is a real choice: the entire lawn whatever the property says.
+    expect(resolveLawnArea({ package: "whole", service: "whole", property: "front" }).lawnArea).toBe("front");
+    expect(resolveLawnArea({ propertyPackage: "whole", property: "front" })).toEqual({ lawnArea: "whole", source: "property_package" });
+  });
+  it("prices a package's lines from the property's master, the package's area or the service's", () => {
+    const services = [
+      { id: "s1", name: "Spring", pricing: "flat", flatPriceCents: 5000, defaultLawnArea: "whole" },
+      { id: "s2", name: "Flea & tick", pricing: "flat", flatPriceCents: 7000, defaultLawnArea: "back" },
+    ] as never;
+    const property = { lawnSqFt: 10000, frontSqFt: 4000, backSqFt: 6000, lawnArea: "front" };
+    const lines = packageToLines([{ serviceTypeId: "s1", description: "Spring", quantity: 1 }, { serviceTypeId: "s2", description: "Flea & tick", quantity: 1 }], services, property);
+    expect(lines.map((l) => l.lawnArea)).toEqual(["front", "back"]);
+    // The package says back yard for every round: it beats the service and the property.
+    const pkg = packageToLines([{ serviceTypeId: "s1", description: "Spring", quantity: 1, packageLawnArea: "back" }], services, property);
+    expect(pkg[0].lawnArea).toBe("back");
+    // This customer's package says entire lawn: it beats them all.
+    const mine = packageToLines([{ serviceTypeId: "s1", description: "Spring", quantity: 1, lawnArea: "whole", packageLawnArea: "back" }], services, property);
+    expect(mine[0].lawnArea).toBe("whole");
+    // "Part of the lawn" is priced from the total and told to the tech.
+    expect(lineSqFt({ lawnArea: "partial" }, property)).toBe(10000);
+    expect(treatWords({ lawnArea: "partial" })).toEqual({ words: "Part of the lawn only (see notes)", only: true });
+  });
+  it("a customer's package yard: nothing chosen is 'inherit', a choice is kept, differing rounds are 'mixed'", () => {
+    expect(packageYardOf([null, undefined])).toBe("inherit");
+    expect(packageYardOf(["front", "front"])).toBe("front");
+    expect(packageYardOf(["whole"])).toBe("whole");
+    expect(packageYardOf([null, "front"])).toBe("mixed");
+    expect(packageAreaForYard("inherit")).toBeNull();
+    expect(packageAreaForYard("whole")).toBe("whole");
   });
 });
