@@ -15,6 +15,8 @@ export const crewSchema = z.object({
   startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 08:00").optional(),
   /** The truck or equipment the crew takes. */
   assetId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  /** No vehicle picked: make it a Fleet vehicle named after the truck (or take the same-named one). */
+  createVehicle: z.boolean().default(false),
   notes: z.preprocess(blankToNull, z.string().trim().max(1000).nullable()).optional(),
   active: z.boolean().default(true),
   /** Editing: also give this crew's open work orders (today on) the new members. */

@@ -4,10 +4,11 @@ import { alias } from "drizzle-orm/pg-core";
 import { assetPasscodeSchema, assetSchema, fleetSettingsSchema, hasRole, isInactive, maintenanceScheduleSchema, maintenanceScheduleUpdateSchema, meterReadingSchema } from "@crewdesk/shared";
 import { db } from "../db";
 import { newRecordCustom, updatedCustom } from "../lib/customFields";
-import { assetPasscodes, assets, companies, employees, fuelEntries, inspections, maintenanceSchedules, meterReadings, newAssetCode, sensitiveAccessLog, workOrders } from "../db/schema";
+import { assetPasscodes, assets, companies, employees, fuelEntries, inspections, maintenanceSchedules, meterReadings, newAssetCode, sensitiveAccessLog, workOrders, crews } from "../db/schema";
 import { authenticate, isManager, requireRole } from "../lib/auth";
 import { decrypt, encrypt } from "../lib/crypto";
 import { HttpError, notFound, parse } from "../lib/errors";
+import { linkCrewsToAssets } from "../lib/crewAssets";
 import { fleetSettingsFor, recordMeter, withDue } from "../lib/fleet";
 
 /** Which area of the Permissions page controls access here. */
@@ -123,11 +124,13 @@ const routes: FastifyPluginAsync = async (app) => {
   /** All assets, each with its worst maintenance status. */
   app.get("/", async (req) => {
     const settings = await fleetSettingsFor(req.user.companyId);
+    await linkCrewsToAssets(db, req.user.companyId);
     const list = await db
       .select()
       .from(assets)
       .where(eq(assets.companyId, req.user.companyId))
       .orderBy(asc(assets.name));
+    const trucks = await db.select({ id: crews.id, name: crews.name, color: crews.color, assetId: crews.assetId }).from(crews).where(eq(crews.companyId, req.user.companyId));
     const schedules = await db
       .select()
       .from(maintenanceSchedules)
@@ -138,7 +141,8 @@ const routes: FastifyPluginAsync = async (app) => {
         (w, s) => (STATUS_RANK[s] > STATUS_RANK[w] ? s : w),
         "ok",
       );
-      return { ...a, maintenanceStatus };
+      const t = trucks.find((c) => c.assetId === a.id);
+      return { ...a, maintenanceStatus, crew: t ? { id: t.id, name: t.name, color: t.color } : null };
     });
   });
 
@@ -232,8 +236,11 @@ const routes: FastifyPluginAsync = async (app) => {
       db.select({ total: sql<number>`coalesce(sum(${fuelEntries.totalCostCents}), 0)::int` }).from(fuelEntries).where(eq(fuelEntries.assetId, asset.id)),
     ]);
     const completed = orders.filter((o) => o.status === "completed");
+    // The truck (People → Trucks & Crews) this vehicle goes out as, if any.
+    const [truck] = await db.select({ id: crews.id, name: crews.name, color: crews.color, active: crews.active }).from(crews).where(and(eq(crews.companyId, req.user.companyId), eq(crews.assetId, asset.id)));
     return {
       ...asset,
+      crew: truck ?? null,
       schedules: schedules.map((s) => withDue(s, asset, settings)),
       workOrders: orders,
       inspections: recentInspections,
@@ -250,6 +257,8 @@ const routes: FastifyPluginAsync = async (app) => {
       .insert(assets)
       .values({ ...body, custom, companyId: req.user.companyId })
       .returning();
+    // A truck with this name and no vehicle takes it.
+    await linkCrewsToAssets(db, req.user.companyId);
     return row;
   });
 
@@ -264,6 +273,8 @@ const routes: FastifyPluginAsync = async (app) => {
       .where(and(eq(assets.id, req.params.id), eq(assets.companyId, req.user.companyId)))
       .returning();
     if (!row) notFound("Asset");
+    // Renamed to match a truck with no vehicle: that truck takes it.
+    if (body.name) await linkCrewsToAssets(db, req.user.companyId);
     return row;
   });
 
