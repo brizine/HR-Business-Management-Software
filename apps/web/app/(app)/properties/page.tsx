@@ -10,6 +10,7 @@ import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { useCustomFields } from "@/components/custom-fields";
 import { CustomerPicker, PropertyFields, TagChips, propertyBody, propertyFormValue, useTags } from "@/components/customers";
+import { DuplicateAddressNotice, duplicateFrom, type ExistingProperty } from "@/components/property-move";
 import { CrmTabs, FilterChips, FilterEditor, Popover, readLocal, useAutomationNames, writeLocal } from "@/components/customer-list";
 import { AssignTruckDialog } from "@/components/assign-truck";
 import { Pager } from "@/components/pager";
@@ -278,13 +279,19 @@ function Properties() {
 function AddProperty({ tags, onCancel, onSaved }: { tags: any[]; onCancel: () => void; onSaved: (id: string) => void }) {
   const [value, setValue] = useState(propertyFormValue());
   const [billTo, setBillTo] = useState<{ id: string; name: string } | null>(null);
+  const [dup, setDup] = useState<ExistingProperty | null>(null);
   const { busy, error, run } = useAction();
+  const submit = (allowDuplicate = false) => {
+    setDup(null);
+    run(async () => {
+      try { const p = await api<{ id: string }>("/properties", { body: { ...propertyBody(value), ...(billTo ? { billToCustomerId: billTo.id } : {}), allowDuplicate } }); onSaved(p.id); }
+      catch (e) { const d = duplicateFrom(e); if (d) { setDup(d); return; } throw e; }
+    });
+  };
   return (
-    <form className="card stack" onSubmit={(e) => {
-      e.preventDefault();
-      run(async () => { const p = await api<{ id: string }>("/properties", { body: { ...propertyBody(value), ...(billTo ? { billToCustomerId: billTo.id } : {}) } }); onSaved(p.id); });
-    }}>
+    <form className="card stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <h2 style={{ fontSize: 16, margin: 0 }}>New Property</h2>
+      {dup && <DuplicateAddressNotice existing={dup} forCustomer={billTo} onAddAnyway={() => submit(true)} />}
       <PropertyFields value={value} onChange={setValue} tags={tags} />
       {billTo ? (
         <div className="row">Bill-to: <strong>{billTo.name}</strong><button type="button" className="btn" onClick={() => setBillTo(null)}>Change</button></div>

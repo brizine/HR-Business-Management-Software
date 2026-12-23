@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { aliasedTable, and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
-import { propertyTypeForKind, NOTICE_CHANNELS, PROPERTY_TREAT, NO_CARD_REASONS, assignmentSchema, bringBackResultText, bringBackSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, toE164, type CustomValues, PROPERTY_CHANGE_KEYS, propertyQuickSchema } from "@crewdesk/shared";
+import { propertyTypeForKind, NOTICE_CHANNELS, PROPERTY_TREAT, NO_CARD_REASONS, assignmentSchema, bringBackResultText, bringBackSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, toE164, type CustomValues, PROPERTY_CHANGE_KEYS, propertyQuickSchema, propertyMoveSchema } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, propertyColumnChanges, updatedCustom } from "../lib/customFields";
@@ -18,6 +18,7 @@ import { bringBack, bringBackList } from "../lib/bringBack";
 import { binOne } from "../lib/binItems";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
+import { movePreview, moveProperty, refuseDuplicate, sameAddress } from "../lib/propertyMove";
 import { billingSettings } from "../lib/invoices";
 import { cardOnFileCheck } from "../lib/paymentMethods";
 import { assignCustomer, checkTags, customerInCompany, leadIfBillToIsLead, propertyInCompany, recordTagChanges, type Tx } from "../lib/crm";
@@ -157,9 +158,13 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
+  /** Properties already at an address (so a second one isn't made by mistake), with whose they are. */
+  app.get<{ Querystring: { street?: string; zip?: string; except?: string } }>("/address-check", async (req) => sameAddress(req.user.companyId, req.query.street, req.query.zip, req.query.except));
+
   app.post("/", async (req) => {
-    const { billToCustomerId, residentIds, tagIds: tags, ...body } = parse(propertyCreateSchema, req.body);
+    const { billToCustomerId, residentIds, tagIds: tags, allowDuplicate, ...body } = parse(propertyCreateSchema, req.body);
     const { companyId, sub } = req.user;
+    await refuseDuplicate(companyId, body.street, body.zip, allowDuplicate);
     const today = await companyToday(companyId);
     // The bill-to customer's same-named fields can transfer onto the property.
     const [payer] = billToCustomerId ? await db.select({ custom: customers.custom, kind: customers.kind }).from(customers).where(and(eq(customers.id, billToCustomerId), eq(customers.companyId, companyId))) : [];
@@ -465,6 +470,29 @@ const routes: FastifyPluginAsync = async (app) => {
       const names = backOn.length ? (await tx.select({ name: automations.name }).from(automations).where(and(eq(automations.companyId, companyId), inArray(automations.id, backOn))).orderBy(asc(automations.name))).map((a) => a.name) : [];
       return { ...row, cleared: { billingEmail: p.billingEmail && !now.billingEmail ? p.billingEmail : null, card: !!p.paymentMethodId && !now.paymentMethodId, preferredPayment: !!p.preferredPayment && !now.preferredPayment, cardExempt: !!p.cardExemptAt && !now.cardExemptAt, automations: names } };
     });
+  });
+
+  /** What moving the property to another customer would do: nothing is changed. */
+  app.get<{ Params: { id: string }; Querystring: { customerId: string; mode: string } }>("/:id/move-preview", { preHandler: requireRole("admin", AREA) }, async (req) => {
+    const q = parse(propertyMoveSchema, req.query);
+    return movePreview(req.user.companyId, req.params.id, q.customerId, q.mode);
+  });
+  /** Moves the property to another customer (see lib/propertyMove). Admins. */
+  app.post<{ Params: { id: string } }>("/:id/move", { preHandler: requireRole("admin", AREA) }, async (req) => {
+    const b = parse(propertyMoveSchema, req.body);
+    const r = await moveProperty(req.user.companyId, req.params.id, b.customerId, b.mode, req.user.sub);
+    await refreshRoutes(req.user.companyId, []).catch(() => undefined);
+    return r;
+  });
+  /** Removes an ended time on the property that was added by mistake (a same-day "lives here" slip). Admins; current ones can't be removed, only ended or moved. */
+  app.delete<{ Params: { id: string; assignmentId: string } }>("/:id/assignments/:assignmentId", { preHandler: requireRole("admin", AREA) }, async (req) => {
+    const { companyId } = req.user;
+    const p = await propertyInCompany(db, companyId, req.params.id);
+    const [a] = await db.select().from(propertyAssignments).where(and(eq(propertyAssignments.id, req.params.assignmentId), eq(propertyAssignments.propertyId, p.id)));
+    if (!a) throw new HttpError(404, "Assignment not found");
+    if (!a.endDate) throw new HttpError(400, "That's current: end it (Moved out) or move the property instead");
+    await db.delete(propertyAssignments).where(eq(propertyAssignments.id, a.id));
+    return { ok: true };
   });
 
   /** Ends someone's time on the property (e.g. a tenant moved out); the record stays as history. */

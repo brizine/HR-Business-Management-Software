@@ -7,6 +7,8 @@ export class HttpError extends Error {
     public statusCode: number,
     message: string,
     public code?: string,
+    /** Extra for the client to act on (sent alongside the message), e.g. the existing record a duplicate was refused for. */
+    public extra?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -49,6 +51,6 @@ export function registerErrorHandler(app: FastifyInstance) {
       );
     }
     // Unexpected errors stay vague; an HttpError's message was written to be shown, whatever its status.
-    return reply.status(status).send({ error: status >= 500 && !(err instanceof HttpError) ? "Internal server error" : err.message, ...(code ? { code } : {}) });
+    return reply.status(status).send({ error: status >= 500 && !(err instanceof HttpError) ? "Internal server error" : err.message, ...(code ? { code } : {}), ...(err instanceof HttpError && err.extra ? err.extra : {}) });
   });
 }

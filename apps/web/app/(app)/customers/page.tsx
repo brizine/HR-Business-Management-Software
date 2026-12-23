@@ -17,6 +17,7 @@ import { CopyPhones, EmailComposer } from "@/components/customer-messages";
 import { BulkText } from "@/components/texting";
 import { DocumentSender } from "@/components/marketing-docs";
 import { CancelForm, CustomerFields, PropertyFields, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
+import { DuplicateAddressNotice, duplicateFrom, type ExistingProperty } from "@/components/property-move";
 
 const TABS = [["active", "Customers"], ["lead", "Leads"], ["cancelled", "Inactive"], ["all", "All"]] as const;
 const SIZES = CUSTOMER_PAGE_SIZES;
@@ -351,14 +352,20 @@ function AddCustomer({ tags, lead, onCancel, onSaved }: { tags: any[]; lead?: bo
   const [sameAsBilling, setSameAsBilling] = useState(true);
   const [property, setProperty] = useState(propertyFormValue());
   const { busy, error, run } = useAction();
+  const [dup, setDup] = useState<ExistingProperty | null>(null);
   const billingAddress = { street: value.billingStreet, city: value.billingCity, state: value.billingState, zip: value.billingZip };
+  const submit = (allowDuplicate = false) => {
+    const prop = sameAsBilling ? { ...property, ...billingAddress } : property;
+    const body = { ...customerBody(value), ...(withProperty ? { property: { ...propertyBody(prop), allowDuplicate } } : {}) };
+    setDup(null);
+    run(async () => {
+      try { const c = await api<{ id: string }>("/customers", { body }); onSaved(c.id); }
+      catch (e) { const d = duplicateFrom(e); if (d) { setDup(d); return; } throw e; }
+    });
+  };
   return (
-    <form className="card stack" onSubmit={(e) => {
-      e.preventDefault();
-      const prop = sameAsBilling ? { ...property, ...billingAddress } : property;
-      const body = { ...customerBody(value), ...(withProperty ? { property: propertyBody(prop) } : {}) };
-      run(async () => { const c = await api<{ id: string }>("/customers", { body }); onSaved(c.id); });
-    }}>
+    <form className="card stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      {dup && <DuplicateAddressNotice existing={dup} onAddAnyway={() => submit(true)} />}
       <h2 style={{ fontSize: 16, margin: 0 }}>{lead ? "New Lead" : "New Customer"}</h2>
       <CustomerFields value={value} onChange={setValue} tags={tags} showStatus />
       <label className="check"><input type="checkbox" checked={withProperty} onChange={(e) => setWithProperty(e.target.checked)} /> Add their service address now (they&apos;ll be its bill-to)</label>

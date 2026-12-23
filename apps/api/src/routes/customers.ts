@@ -17,6 +17,7 @@ import { billingSettings } from "../lib/invoices";
 import { cardOnFileCheck } from "../lib/paymentMethods";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
+import { refuseDuplicate } from "../lib/propertyMove";
 import { assignCustomer, checkTags, customerInCompany, nextCustomerNumber, propertiesFollowCustomer, recordTagChanges, type Tx } from "../lib/crm";
 import { offersFollowNumber } from "../lib/texting";
 import { saveCustomerContacts, saveCustomerContact } from "../lib/contactTexting";
@@ -205,6 +206,7 @@ const routes: FastifyPluginAsync = async (app) => {
     // Not said: the company's choice for new customers (Settings → Company Defaults), where they have what it needs.
     if ((req.body as { delivery?: unknown } | null)?.delivery === undefined) body.delivery = defaultDelivery(body, (await billingSettings(companyId)).newCustomerDelivery);
     const today = await companyToday(companyId);
+    if (property) await refuseDuplicate(companyId, property.street, property.zip, property.allowDuplicate);
     const raw = req.body as { custom?: unknown; property?: { custom?: unknown } };
     const custom = await newRecordCustom(companyId, "customer", raw?.custom);
     // The property's values: Crewdesk's own fields (Gate Code, the sizes …) go to its columns, the rest are its custom values.
@@ -220,7 +222,7 @@ const routes: FastifyPluginAsync = async (app) => {
       if (contacts.length) await saveCustomerContacts(tx, companyId, c.id, contacts.map(({ id: _id, ...k }) => k), { source: "office", employeeId: sub });
       await recordTagChanges(tx, { companyId, before: [], after: tagIds, customerId: c.id, source: "hand", byId: sub });
       if (property) {
-        const { tagIds: propTags, ...typed } = property;
+        const { tagIds: propTags, allowDuplicate: _dup, ...typed } = property;
         const p = { ...typed, ...propOwn.columns };
         const ptags = await checkTags(tx, companyId, propTags);
         // Their first property's type: as picked, else from the kind of customer (a business's starts Commercial).
