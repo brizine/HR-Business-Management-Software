@@ -89,6 +89,8 @@ const optText = (max: number) => z.string().trim().max(max).optional().transform
 const optEmail = z.string().trim().toLowerCase().max(254).email("Enter a valid email").optional().or(z.literal("").transform(() => undefined));
 const optPhone = z.string().trim().max(40).optional().transform((v) => (v ? normalizePhone(v) : undefined));
 const state = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, "Use the 2-letter state").default("OK");
+/** A state typed in a box that saves by itself: two letters, or blank. */
+const stateOrBlank = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, "Use the 2-letter state").or(z.literal("").transform(() => undefined)).optional();
 const zip = z.string().trim().regex(/^\d{5}(-\d{4})?$/, "Enter a 5-digit ZIP").optional().or(z.literal("").transform(() => undefined));
 const sqFt = z.number().nonnegative().max(50_000_000).nullable().optional();
 
@@ -203,15 +205,52 @@ export function contactText(c: Parameters<typeof contactWays>[0]): string {
 const withDelivery = (v: unknown) =>
   v && typeof v === "object" && !Array.isArray(v) && (v as { delivery?: unknown }).delivery === undefined ? { ...v, delivery: defaultDelivery(v) } : v;
 
+/** What can be wrong between a customer's boxes: each has a name, the box a whole-record save points at, and its words. */
+export type CustomerIssue = "name" | "company" | "delivery_email" | "delivery_text" | "delivery_paper" | "contact_email" | "contact_phone";
+type IssueCheck = {
+  kind?: string | null; firstName?: string | null; lastName?: string | null; companyName?: string | null; email?: string | null; billingEmail?: string | null;
+  phone?: string | null; altPhone?: string | null; billingStreet?: string | null; delivery?: readonly string[] | null; preferredContact?: readonly string[] | null;
+};
+/**
+ * What is wrong with a customer as they stand: they need a name, and whatever delivery and contact ways are chosen
+ * need somewhere to send to. A whole-record save is refused for any of these; a change to one box is refused only
+ * for the ones that change would cause (customerChangeIssue).
+ */
+export function customerIssues(c: IssueCheck): { issue: CustomerIssue; path: string; message: string }[] {
+  const out: { issue: CustomerIssue; path: string; message: string }[] = [];
+  const delivery = c.delivery ?? [], contact = c.preferredContact ?? [];
+  if (!c.firstName && !c.lastName && !c.companyName) out.push({ issue: "name", path: "lastName", message: "Enter a name or a company name" });
+  if ((c.kind ?? "residential") !== "residential" && !c.companyName) out.push({ issue: "company", path: "companyName", message: "Enter the company or HOA name" });
+  if (delivery.includes("email") && !c.email && !c.billingEmail) out.push({ issue: "delivery_email", path: "email", message: "Email delivery needs an email address" });
+  if (delivery.includes("text") && !c.phone) out.push({ issue: "delivery_text", path: "phone", message: "Text delivery needs a phone number" });
+  if (delivery.includes("paper") && !c.billingStreet) out.push({ issue: "delivery_paper", path: "billingStreet", message: "Paper delivery needs a billing address" });
+  if (contact.includes("email") && !c.email && !c.billingEmail) out.push({ issue: "contact_email", path: "email", message: "Preferred contact by email needs an email address" });
+  if ((contact.includes("text") || contact.includes("call")) && !c.phone && !c.altPhone) out.push({ issue: "contact_phone", path: "phone", message: "Preferred contact by text or phone call needs a phone number" });
+  return out;
+}
+/** The same, said to someone changing one box: what the change would break, and what to do first. */
+const CHANGE_ISSUE_WORDS: Record<CustomerIssue, string> = {
+  name: "They need a name or a company name.",
+  company: "A business or HOA needs its name. Type the name first.",
+  delivery_email: "Their invoices go by email, which needs an email address. Untick Email under Invoice delivery first.",
+  delivery_text: "Their invoices go by text, which needs a cell phone. Untick Text under Invoice delivery first.",
+  delivery_paper: "Their invoices go by mail, which needs a billing address. Untick Paper (mail) under Invoice delivery first.",
+  contact_email: "Their preferred contact is email, which needs an email address. Untick Email under Preferred contact first.",
+  contact_phone: "Their preferred contact is by phone, which needs a phone number. Untick it under Preferred contact first.",
+};
+/**
+ * Why a change to one box can't be made: the first thing it would leave wrong that wasn't wrong before. Something
+ * already wrong on the record (an import that ticked Text with no cell phone) never stops a change to another box.
+ */
+export function customerChangeIssue(before: IssueCheck, after: IssueCheck): string | null {
+  const had = new Set(customerIssues(before).map((i) => i.issue));
+  const caused = customerIssues(after).find((i) => !had.has(i.issue));
+  return caused ? CHANGE_ISSUE_WORDS[caused.issue] : null;
+}
+
 /** A customer needs a name, and whatever delivery methods are chosen need an address to send to. */
 function checkCustomer(c: z.infer<typeof customerFields>, ctx: z.RefinementCtx) {
-  if (!c.firstName && !c.lastName && !c.companyName) ctx.addIssue({ code: "custom", path: ["lastName"], message: "Enter a name or a company name" });
-  if (c.kind !== "residential" && !c.companyName) ctx.addIssue({ code: "custom", path: ["companyName"], message: "Enter the company or HOA name" });
-  if (c.delivery.includes("email") && !c.email && !c.billingEmail) ctx.addIssue({ code: "custom", path: ["email"], message: "Email delivery needs an email address" });
-  if (c.delivery.includes("text") && !c.phone) ctx.addIssue({ code: "custom", path: ["phone"], message: "Text delivery needs a phone number" });
-  if (c.delivery.includes("paper") && !c.billingStreet) ctx.addIssue({ code: "custom", path: ["billingStreet"], message: "Paper delivery needs a billing address" });
-  if (c.preferredContact?.includes("email") && !c.email && !c.billingEmail) ctx.addIssue({ code: "custom", path: ["email"], message: "Preferred contact by email needs an email address" });
-  if ((c.preferredContact?.includes("text") || c.preferredContact?.includes("call")) && !c.phone && !c.altPhone) ctx.addIssue({ code: "custom", path: ["phone"], message: "Preferred contact by text or phone call needs a phone number" });
+  for (const i of customerIssues(c)) ctx.addIssue({ code: "custom", path: [i.path], message: i.message });
 }
 
 const propertyFields = z.object({
@@ -245,6 +284,19 @@ const propertyFields = z.object({
 });
 
 export const propertySchema = propertyFields;
+/**
+ * The boxes of Property Info that save by themselves (its other details are custom fields, saved one at a time as
+ * values): the address as one change, the label, the type or the tax rate; or one tag put on or taken off.
+ */
+export const PROPERTY_CHANGE_KEYS = ["street", "city", "state", "zip", "name", "propertyType", "taxRate"] as const;
+export type PropertyChangeKey = (typeof PROPERTY_CHANGE_KEYS)[number];
+export const propertyChangeSchema = propertyFields.pick({ street: true, city: true, zip: true, name: true, propertyType: true, taxRate: true })
+  .partial().extend({ state: stateOrBlank }).strict().refine((v) => Object.keys(v).length > 0, { message: "Nothing was changed" });
+export const propertyQuickSchema = z.object({
+  change: propertyChangeSchema.optional(),
+  tag: z.object({ id: z.string().uuid(), on: z.boolean() }).optional(),
+}).refine((v) => [v.change, v.tag].filter((x) => x !== undefined).length === 1, { message: "Send one change at a time" });
+export type PropertyQuickInput = z.infer<typeof propertyQuickSchema>;
 /** What a customer can change about a property from their portal: how the technician gets in, and what's in the yard. */
 export const propertyAccessSchema = z.object({
   gateCode: z.string().trim().max(60).nullable().optional().transform((v) => v || null),
@@ -265,23 +317,43 @@ export const customerUpdateSchema = z.preprocess(withDelivery, customerFields.su
 export type CustomerUpdateInput = z.infer<typeof customerUpdateSchema>;
 
 /**
- * One thing changed on a customer's page without Edit details: one invoice delivery tick, one preferred contact
- * tick, or the office's customer note. It names the one change (which box, on or off), so the server makes it on
- * the record as it stands now and nothing else on the record is saved again.
+ * The boxes of Customer Info that save by themselves, as one change: a single box, or the boxes that belong together
+ * (a name; a billing address). Only the boxes named are changed; one sent blank is cleared.
+ */
+export const CUSTOMER_CHANGE_KEYS = [
+  "kind", "title", "firstName", "lastName", "companyName", "email", "billingEmail", "phone", "altPhone",
+  "billingStreet", "billingCity", "billingState", "billingZip", "source", "county", "poRequired", "taxExempt", "taxExemptNumber",
+  "taxRate", "discountPercent", "termsDays", "invoiceNotes", "status",
+] as const;
+export type CustomerChangeKey = (typeof CUSTOMER_CHANGE_KEYS)[number];
+export const customerChangeSchema = customerFields.pick({
+  kind: true, title: true, firstName: true, lastName: true, companyName: true, email: true, billingEmail: true, phone: true, altPhone: true,
+  billingStreet: true, billingCity: true, billingZip: true, source: true, county: true, poRequired: true, taxExempt: true, taxExemptNumber: true,
+  taxRate: true, discountPercent: true, termsDays: true, invoiceNotes: true, status: true,
+}).partial().extend({ billingState: stateOrBlank }).strict()
+  .refine((v) => Object.keys(v).length > 0, { message: "Nothing was changed" });
+export type CustomerChangeInput = z.infer<typeof customerChangeSchema>;
+
+/**
+ * One thing changed on a customer's page, saved by itself: one invoice delivery tick, one preferred contact tick, the
+ * office's customer note, one tag put on or taken off, or one change to Customer Info's boxes. It names the one
+ * change, so the server makes it on the record as it stands now and nothing else on the record is saved again.
  */
 export const customerQuickSchema = z.object({
   delivery: z.object({ method: z.enum(DELIVERY_METHODS), on: z.boolean() }).optional(),
   preferredContact: z.object({ method: z.enum(CONTACT_METHODS), on: z.boolean() }).optional(),
   notes: z.string().trim().max(5000, "Keep the note under 5,000 characters").nullable().optional(),
-}).refine((v) => [v.delivery, v.preferredContact, v.notes].filter((x) => x !== undefined).length === 1, { message: "Send one change at a time" });
+  tag: z.object({ id: z.string().uuid(), on: z.boolean() }).optional(),
+  change: customerChangeSchema.optional(),
+}).refine((v) => [v.delivery, v.preferredContact, v.notes, v.tag, v.change].filter((x) => x !== undefined).length === 1, { message: "Send one change at a time" });
 export type CustomerQuickInput = z.infer<typeof customerQuickSchema>;
 
 type HasWays = { email?: string | null; billingEmail?: string | null; phone?: string | null; altPhone?: string | null; billingStreet?: string | null };
 /** Why an invoice delivery box can't be ticked for this customer (nothing to send it to), or null. */
 export function deliveryNeeds(method: DeliveryMethod, c: HasWays): string | null {
-  if (method === "email" && !c.email && !c.billingEmail) return "They have no email on file. Add one with Edit details, then tick Email.";
-  if (method === "text" && !c.phone) return "They have no cell phone on file. Add one with Edit details, then tick Text.";
-  if (method === "paper" && !c.billingStreet) return "They have no billing address on file. Add one with Edit details, then tick Paper (mail).";
+  if (method === "email" && !c.email && !c.billingEmail) return "They have no email on file. Add one under Email, then tick Email.";
+  if (method === "text" && !c.phone) return "They have no cell phone on file. Add one under Cell Phone, then tick Text.";
+  if (method === "paper" && !c.billingStreet) return "They have no billing address on file. Add one under Billing address, then tick Paper (mail).";
   return null;
 }
 /**
@@ -296,8 +368,8 @@ export const DELIVERY_GAP_LABELS: Record<DeliveryMethod, string> = {
 };
 /** The same for a preferred contact box. */
 export function contactNeeds(method: ContactMethod, c: HasWays): string | null {
-  if (method === "email" && !c.email && !c.billingEmail) return "They have no email on file. Add one with Edit details, then tick Email.";
-  if ((method === "text" || method === "call") && !c.phone && !c.altPhone) return "They have no phone number on file. Add one with Edit details, then tick this.";
+  if (method === "email" && !c.email && !c.billingEmail) return "They have no email on file. Add one under Email, then tick Email.";
+  if ((method === "text" || method === "call") && !c.phone && !c.altPhone) return "They have no phone number on file. Add one under Cell Phone, then tick this.";
   return null;
 }
 

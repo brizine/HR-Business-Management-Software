@@ -221,7 +221,7 @@ describe("customers and properties", () => {
   });
 });
 
-describe("a change made on the customer's page without Edit details", () => {
+describe("a tick or note changed on the customer's page", () => {
   const quick = (id: string, body: unknown, who = "office") => call("PUT", `/customers/${id}/quick`, who, body);
   const row = async (id: string) => (await db.select().from(customers).where(eq(customers.id, id)))[0];
   let id = "";
@@ -248,7 +248,7 @@ describe("a change made on the customer's page without Edit details", () => {
     await db.update(customers).set({ phone: null, altPhone: null }).where(eq(customers.id, id));
     const text = await quick(id, { delivery: { method: "text", on: true } });
     expect(text.status).toBe(400);
-    expect(text.body.error).toBe("They have no cell phone on file. Add one with Edit details, then tick Text.");
+    expect(text.body.error).toBe("They have no cell phone on file. Add one under Cell Phone, then tick Text.");
     expect((await quick(id, { preferredContact: { method: "call", on: true } })).body.error).toMatch(/no phone number on file/);
     expect((await row(id)).delivery).toEqual(["email"]);
     await db.update(customers).set({ phone: "(405) 555-0177" }).where(eq(customers.id, id));

@@ -43,6 +43,27 @@ export async function saveCustomerContacts(tx: Tx, companyId: string, customerId
   if (gone.length) await tx.delete(customerContacts).where(inArray(customerContacts.id, gone));
 }
 
+/**
+ * One of a customer's contacts, added (no id) or changed by itself; the customer's other contacts are left as they
+ * are. A changed cell phone ends that contact's text agreement, as it does when the whole list is saved.
+ */
+export async function saveCustomerContact(tx: Tx, companyId: string, customerId: string, k: CustomerContactInput, by: ConsentBy) {
+  const cols = { name: k.name, relation: k.relation ?? null, email: k.email ?? null, phone: k.phone ?? null, otherPhone: k.otherPhone ?? null, getsInvoices: k.getsInvoices, notify: k.notify };
+  if (!k.id) {
+    const [{ last }] = await tx.select({ last: sql<number>`coalesce(max(${customerContacts.sortOrder}), -1)::int` }).from(customerContacts).where(eq(customerContacts.customerId, customerId));
+    const [made] = await tx.insert(customerContacts).values({ ...cols, sortOrder: last + 1, companyId, customerId }).returning();
+    return made;
+  }
+  const [old] = await tx.select().from(customerContacts).where(and(eq(customerContacts.id, k.id), eq(customerContacts.customerId, customerId)));
+  if (!old) throw new HttpError(404, "Contact not found");
+  const newNumber = ten(old.phone) !== ten(k.phone);
+  const [saved] = await tx.update(customerContacts).set({ ...cols, ...(newNumber ? { textServiceAt: null, textOptOutAt: null } : {}) }).where(eq(customerContacts.id, old.id)).returning();
+  if (newNumber && old.textServiceAt) {
+    await recordConsent({ companyId, customerId, kind: "text_service", granted: false, by, wording: ENDED_FOR_NUMBER, phone: toE164(old.phone), customerContactId: old.id }, tx);
+  }
+  return saved;
+}
+
 /** A property contact's cell phone changed: the agreement was for the old number. */
 export async function propertyContactNumberChanged(tx: Tx, companyId: string, before: typeof propertyContacts.$inferSelect, by: ConsentBy) {
   if (!before.textServiceAt) return;

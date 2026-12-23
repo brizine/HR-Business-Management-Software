@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { aliasedTable, and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
-import { propertyTypeForKind, NOTICE_CHANNELS, PROPERTY_TREAT, NO_CARD_REASONS, assignmentSchema, bringBackResultText, bringBackSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, toE164, type CustomValues } from "@crewdesk/shared";
+import { propertyTypeForKind, NOTICE_CHANNELS, PROPERTY_TREAT, NO_CARD_REASONS, assignmentSchema, bringBackResultText, bringBackSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, toE164, type CustomValues, PROPERTY_CHANGE_KEYS, propertyQuickSchema } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, propertyColumnChanges, updatedCustom } from "../lib/customFields";
@@ -274,6 +274,46 @@ const routes: FastifyPluginAsync = async (app) => {
     // A new address is looked up for a new pin; either way the map code follows the pin (unless it's set by hand).
     await placeProperty(companyId, saved.id, { moved });
     return propertyInCompany(db, companyId, saved.id);
+  });
+
+  /**
+   * One change to a property made where it sits in Property Info, saved by itself: its address (one change, so a new
+   * address is looked up for its pin once, when it is whole), its label, type or tax rate, or one tag put on or
+   * taken off. Its other details are custom fields, saved one value at a time. Made on the property as it is now
+   * (locked while it is made): nothing else on it is saved again. `was`: what the changed boxes held (Undo).
+   */
+  app.put<{ Params: { id: string } }>("/:id/quick", async (req) => {
+    const body = parse(propertyQuickSchema, req.body);
+    const { companyId, sub } = req.user;
+    const was: Record<string, unknown> = {};
+    let moved = false;
+    await db.transaction(async (tx) => {
+      const [p] = await tx.select().from(properties).where(and(eq(properties.id, req.params.id), eq(properties.companyId, companyId))).for("update");
+      if (!p) throw new HttpError(404, "Property not found");
+      if (body.tag) {
+        const next = body.tag.on ? [...p.tagIds, body.tag.id] : p.tagIds.filter((t) => t !== body.tag!.id);
+        const tagIds = await checkTags(tx, companyId, next, p.tagIds);
+        await tx.update(properties).set({ tagIds, updatedAt: new Date() }).where(eq(properties.id, p.id));
+        await recordTagChanges(tx, { companyId, before: p.tagIds, after: tagIds, propertyId: p.id, source: "hand", byId: sub });
+      }
+      if (body.change) {
+        // Only the boxes named in what was sent: one sent blank is cleared (the rules read "" as not sent).
+        const sent = ((req.body as { change?: Record<string, unknown> }).change ?? {});
+        const parsed = body.change as Record<string, unknown>;
+        const patch: Record<string, unknown> = {};
+        for (const k of PROPERTY_CHANGE_KEYS) {
+          if (!(k in sent)) continue;
+          patch[k] = parsed[k] ?? (k === "state" ? "OK" : null);
+          was[k] = (p as Record<string, unknown>)[k] ?? (k === "taxRate" ? null : "");
+        }
+        if ("street" in patch && !patch.street) throw new HttpError(400, "Enter the street address");
+        moved = formatAddress(p).toLowerCase() !== formatAddress({ ...p, ...patch } as typeof p).toLowerCase();
+        await tx.update(properties).set({ ...patch, updatedAt: new Date() }).where(eq(properties.id, p.id));
+      }
+    });
+    // A new address is looked up for a new pin, and the map code follows the pin (unless it's set by hand).
+    if (moved) await placeProperty(companyId, req.params.id, { moved });
+    return { property: await propertyInCompany(db, companyId, req.params.id), was };
   });
 
   /** Map Code back to automatic: the code typed by hand gives way to the outline the pin is in. */

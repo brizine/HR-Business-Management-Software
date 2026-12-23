@@ -2,39 +2,34 @@
 import { DeleteWithHistory, useCanDelete } from "@/components/delete-with-history";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useEffect, useRef, useState } from "react";
+import { use, useEffect, useState } from "react";
 import {
-  CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, customerName, statusWord, PROPERTY_ROLE_LABELS,
-  cancelEffectsText, formatAddress, formatCustomValue, formatPhone, formatPhoneTyping, type CancelEffects, type ContactMethod, type CustomerKind, type DeliveryMethod, type NotifyBefore, type PropertyRole,
-} from "@crewdesk/shared";
-import { useMenus } from "@/components/menu-select";
+  CUSTOMER_KIND_LABELS, customerName, statusWord, PROPERTY_ROLE_LABELS,
+  cancelEffectsText, type CancelEffects, type CustomerKind, type PropertyRole } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
-import { Inherited, termsWords, usualTax, usualTaxWords, useUsualBilling } from "@/lib/inherited";
 import { LinkedTodos } from "@/components/todos";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { CustomerBilling } from "@/components/invoices";
 import { CreditForm } from "@/components/credits";
 import { CustomerLevelBilling } from "@/components/level-billing";
-import { CancelEffectsList, CancelForm, ReactivateForm, NEW_CONTACT, PropertyFields, TagChips, TagPicker, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
-import { FieldInput, NewFieldModal, fieldsChanged, useCustomFields } from "@/components/custom-fields";
+import { CancelEffectsList, CancelForm, ReactivateForm, PropertyFields, TagChips, propertyBody, propertyFormValue, useTags } from "@/components/customers";
 import { CopyPhones, CustomerEmails, EmailComposer } from "@/components/customer-messages";
 import { NewEmailCard } from "@/components/email-replies";
-import { AutopayToggle, PaymentMethodsCard, PreferredPaymentSelect, useAutopayChanged } from "@/components/payment-methods";
+import { PaymentMethodsCard, useAutopayChanged } from "@/components/payment-methods";
 import { AddPaymentModal } from "@/components/add-payment";
 import { LinkedEstimates } from "@/components/estimates";
 import { Popover, readLocal, writeLocal } from "@/components/customer-list";
 import { VisitFiles } from "@/components/visit-files";
 import { CustomerCalls, CustomerTexts } from "@/components/texting";
 import { CustomerAutomations } from "@/components/automations";
-import { CardExemptToggle } from "@/components/waitlist";
 import { CustomerForms } from "@/components/visit-forms";
 import { BringBackPicker } from "@/components/bring-back";
 import { AccountPanel, CallNotes, PowerButton, ReachButtons, CustomerNotesBox, InvoiceDefaultsBox, PaymentsAndCredits, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
-import { TextPerson, TextsAgreed } from "@/components/contact-texting";
 import { BoxTools, useBoxTab } from "@/components/box-tools";
+import { CustomerInfoBox } from "@/components/customer-info";
 
 /**
  * A customer's page, laid out like Homeworks': Send, Create and More menus; tabs for details,
@@ -53,7 +48,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   useAutopayChanged(id, () => customer.reload());
   // Made inactive or reactivated: their work orders, packages, autopay and tags changed with it, so those boxes are read again.
   const [endedVersion, setEndedVersion] = useState(0);
-  // Bumped to open Customer Info's Edit details from elsewhere on the page (Invoice Settings' Change).
+  // Bumped to bring Customer Info and its invoice boxes up from elsewhere on the page (Invoice Settings' Change).
   const [editAsk, setEditAsk] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -326,307 +321,6 @@ function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any
           </tr>
         ))}</tbody>
       </table>
-    </div>
-  );
-}
-
-/**
- * Customer Info (was Main Info): like the Property Info box, every detail is one item in one grid (so the layout
- * editor can move or hide each), and Edit details turns them into boxes to type in, saved together (the custom
- * fields with them). Preferred payment, invoice delivery, preferred contact, the pre-visit notice and the
- * card-on-file switch save as soon as they're changed (each by its own small save, never the whole customer).
- */
-/** An email that, in a narrow cell, wraps after the @ rather than in the middle of a word (nothing extra is copied). */
-const wrapEmail = (email: string) => { const at = email.indexOf("@"); return at < 0 ? email : <>{email.slice(0, at + 1)}<wbr />{email.slice(at + 1)}</>; };
-
-/**
- * Customer Info: everything about the customer, and the one place to change it (there's no other Edit for a
- * customer). `editAsk`: bumped elsewhere on the page (Invoice Settings' Change) to open Edit details here.
- */
-function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, aside, editAsk = 0 }: { customer: any; tags: any[]; more: boolean; setMore: (v: boolean) => void; onSaved: () => void; /** Their account, at the box's right. */ aside?: React.ReactNode; editAsk?: number }) {
-  const sources = useMenus().leadSources;
-  const { can } = useAuth();
-  const admin = can("admin");
-  const [editing, setEditing] = useState<ReturnType<typeof customerFormValue> | null>(null);
-  const save = useAction();
-  const act = useAction();
-  const fieldList = useCustomFields("customer");
-  const textingOn = !!useApi<{ connected: boolean }>("/texting/settings").data?.connected;
-  const fields = fieldList.data ?? [];
-  const [addingField, setAddingField] = useState(false);
-  const [reason, setReason] = useState("");
-  const [exempting, setExempting] = useState(false);
-  const person = [c.title, c.firstName, c.lastName].filter(Boolean).join(" ");
-  const active = c.status !== "cancelled";
-  const boxRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!editAsk || !active) return;
-    setEditing(customerFormValue(c));
-    boxRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [editAsk]); // eslint-disable-line react-hooks/exhaustive-deps
-  const kind = editing ? editing.kind : c.kind;
-  const set = (patch: Partial<ReturnType<typeof customerFormValue>>) => setEditing((v) => (v ? { ...v, ...patch } : v));
-  const item = (label: string, view: React.ReactNode, edit?: React.ReactNode, o: { wide?: boolean; key?: string } = {}) => (
-    <div key={o.key ?? label} className={`prop-item${o.wide ? " wide" : ""}`} aria-label={label}>
-      <div className="prop-label">{label}</div>
-      {editing && edit !== undefined ? edit : <div className="prop-value">{view || <span className="muted">—</span>}</div>}
-    </div>
-  );
-  const input = (key: keyof ReturnType<typeof customerFormValue>, label: string, props: Record<string, unknown> = {}) => (
-    <input aria-label={label} value={(editing?.[key] as string) ?? ""} onChange={(e) => set({ [key]: e.target.value } as never)} {...props} />
-  );
-  const phoneInput = (key: "phone" | "altPhone", label: string) => (
-    <input type="tel" aria-label={label} autoComplete="off" value={editing?.[key] ?? ""} onChange={(e) => set({ [key]: formatPhoneTyping(e.target.value) })} />
-  );
-  const showMore = more || !!editing;
-  // Ticked while editing, the boxes are part of what Save details sends. Otherwise each tick saves by itself: the
-  // server changes that one box on the record as it stands (not on the copy this page loaded) and answers with what
-  // is now saved, shown here at once, with "Saved" or the reason it wasn't right under the boxes.
-  const [ticked, setTicked] = useState<{ delivery: DeliveryMethod[]; contact: ContactMethod[] } | null>(null);
-  const [tickNote, setTickNote] = useState<{ what: "delivery" | "contact"; ok: boolean; text: string } | null>(null);
-  const [ticking, setTicking] = useState(false);
-  const savedKey = `${(c.delivery ?? []).join()}|${(c.preferredContact ?? []).join()}`;
-  useEffect(() => { setTicked(null); }, [savedKey]);
-  useEffect(() => {
-    if (!tickNote?.ok) return;
-    const t = setTimeout(() => setTickNote(null), 6000);
-    return () => clearTimeout(t);
-  }, [tickNote]);
-  const tick = async (what: "delivery" | "contact", method: string, on: boolean) => {
-    setTicking(true); setTickNote(null);
-    try {
-      const r = await api<{ delivery: DeliveryMethod[]; preferredContact: ContactMethod[] }>(`/customers/${c.id}/quick`, { method: "PUT", body: what === "delivery" ? { delivery: { method, on } } : { preferredContact: { method, on } } });
-      setTicked({ delivery: r.delivery, contact: r.preferredContact });
-      setTickNote({ what, ok: true, text: "Saved" });
-      onSaved();
-    } catch (e) {
-      setTickNote({ what, ok: false, text: (e as Error).message });
-    } finally { setTicking(false); }
-  };
-  const tickNoteFor = (what: "delivery" | "contact") => editing
-    ? <div className="muted" data-tick-note style={{ fontSize: 13 }}>Saved when you press Save details.</div>
-    : tickNote?.what === what && (tickNote.ok
-      ? <div className="tick-saved" data-tick-note role="status">✓ Saved</div>
-      : <div className="error" data-tick-note role="alert">Not saved: {tickNote.text}</div>);
-  const delivery: DeliveryMethod[] = editing ? editing.delivery : ticked?.delivery ?? c.delivery;
-  const tickDelivery = (m: DeliveryMethod, on: boolean) => {
-    if (editing) return set({ delivery: on ? [...delivery, m] : delivery.filter((x) => x !== m) });
-    void tick("delivery", m, on);
-  };
-  // Preferred contact works the same way; nothing ticked means messages go the way their invoices do.
-  const contact: string[] = (editing ? editing.preferredContact : ticked?.contact ?? c.preferredContact) ?? [];
-  const tickContact = (m: ContactMethod, on: boolean) => {
-    if (editing) return set({ preferredContact: on ? [...contact, m] : contact.filter((x) => x !== m) });
-    void tick("contact", m, on);
-  };
-  const notify = (v: NotifyBefore) => act.run(async () => { await api(`/waitlist/customer/${c.id}`, { method: "PUT", body: { notifyBefore: v } }); onSaved(); });
-  // The company's usual terms and tax rate: shown in the fields left blank, which use them.
-  const usual = useUsualBilling();
-  const ownEmail = (editing ? editing.email : c.email)?.trim() || "";
-  const exempt = (on: boolean) => act.run(async () => {
-    await api("/waitlist/card-exempt", { method: "PUT", body: { customerId: c.id, exempt: on, reason: on ? reason : undefined } });
-    setExempting(false); setReason(""); onSaved();
-  });
-  return (
-    // data-lkey: it was called Main Info; the key keeps its place in layouts saved under that name.
-    <div className="card stack" data-lkey="Main Info" ref={boxRef}>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 className="cp-h">Customer Info</h2>
-        <div className="row">
-          {active && !editing && <button type="button" className="btn no-print" data-edit-customer title="Change anything about them: name, phone numbers, email, billing address, tags, invoice defaults, custom fields and the rest" onClick={() => setEditing(customerFormValue(c))}>Edit details</button>}
-          {admin && !editing && <button type="button" className="btn no-print" title="Add your own field to every customer" onClick={() => setAddingField(true)}><Icon name="plus" size={14} /> Add custom field</button>}
-        </div>
-      </div>
-      <div className="info-split">
-      <div className="info-main">
-      <div className="grid prop-items cinfo-items">
-        {/* What kind of client they are (a person, a business or an HOA); a property's own type is its Property Type. */}
-        {item("Customer type", CUSTOMER_KIND_LABELS[c.kind as CustomerKind] ?? c.kind, editing && (
-          <select aria-label="Customer type" value={editing.kind} onChange={(e) => set({ kind: e.target.value })}>
-            {CUSTOMER_KINDS.map((k) => <option key={k} value={k}>{CUSTOMER_KIND_LABELS[k]}</option>)}
-          </select>
-        ))}
-        {kind !== "residential"
-          ? item(kind === "hoa" ? "HOA name" : "Company name", c.companyName, editing && input("companyName", "Company name", { required: true }))
-          : (c.companyName || editing) && item("Company", c.companyName, editing && input("companyName", "Company (optional)", { placeholder: "Optional" }))}
-        {/* A lead becomes a customer here (or when they accept an estimate). */}
-        {c.status === "lead" && item("Status", "Lead (hasn't bought yet)", editing && (
-          <select aria-label="Status" value={editing.status} onChange={(e) => set({ status: e.target.value })} data-customer-status>
-            <option value="lead">Lead (hasn&apos;t bought yet)</option>
-            <option value="active">Active customer</option>
-          </select>
-        ))}
-        {item(c.kind !== "residential" ? "Contact" : "Name", person, editing && (
-          <div className="row nowrap" style={{ gap: 6 }}>
-            {input("title", "Title", { placeholder: "Title", maxLength: 20, style: { maxWidth: 70 } })}
-            {input("firstName", "First name", { placeholder: "First", autoComplete: "off" })}
-            {input("lastName", "Last name", { placeholder: "Last", autoComplete: "off" })}
-          </div>
-        ), { wide: !!editing })}
-        {item("Cell Phone", c.phone ? (
-          <>
-            <a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a>
-            <div className="people-texts"><TextsAgreed who={person || c.name} at={c.textServiceAt} optedOut={c.textOptOutAt} cell={c.phone || c.altPhone} path={`/texting/customers/${c.id}/service`} onChanged={onSaved} /></div>
-          </>
-        ) : null, editing && phoneInput("phone", "Cell Phone"))}
-        {item("Other Phone", c.altPhone ? <a href={`tel:${c.altPhone}`}>{formatPhone(c.altPhone)}</a> : null, editing && phoneInput("altPhone", "Other Phone"))}
-        {item("Email", c.email ? <a href={`mailto:${c.email}`}>{wrapEmail(c.email)}</a> : null, editing && input("email", "Email", { type: "email", autoComplete: "off" }))}
-        {/* Invoices, receipts and billing notices go here; blank: their email. A property can have its own (Property Info). */}
-        {item("Bill to email", c.billingEmail ? <a href={`mailto:${c.billingEmail}`}>{wrapEmail(c.billingEmail)}</a> : c.email ? <Inherited value={<a href={`mailto:${c.email}`}>{wrapEmail(c.email)}</a>} from="same as email" /> : null,
-          editing && input("billingEmail", "Bill to email", { type: "email", autoComplete: "off", placeholder: ownEmail ? `${ownEmail} (same as email)` : "Same as email" }))}
-        {item("Billing address", formatAddress({ street: c.billingStreet, city: c.billingCity, state: c.billingState, zip: c.billingZip }), editing && (
-          <div className="stack" style={{ gap: 6 }}>
-            {input("billingStreet", "Billing street", { placeholder: "Street" })}
-            <div className="row nowrap" style={{ gap: 6 }}>
-              {input("billingCity", "City", { placeholder: "City" })}
-              {input("billingState", "State", { placeholder: "ST", maxLength: 2, style: { maxWidth: 60 } })}
-              {input("billingZip", "ZIP", { placeholder: "ZIP", inputMode: "numeric", style: { maxWidth: 90 } })}
-            </div>
-          </div>
-        ), { wide: true })}
-        {item("Tags", <><TagChips ids={c.tagIds} tags={tags} />{!c.tagIds.length && <span className="muted">—</span>}</>, editing && <TagPicker label="" value={editing.tagIds} onChange={(tagIds) => set({ tagIds })} tags={tags} />, { wide: !!editing })}
-        <div className="prop-item" aria-label="Preferred payment">
-          <div className="prop-label">Preferred payment</div>
-          <PreferredPaymentSelect customerId={c.id} value={c.preferredPayment} onSaved={onSaved} />
-          {/* The same switch as in Cards & Bank Accounts on File: either one turns autopay on or off. */}
-          <AutopayToggle customerId={c.id} />
-        </div>
-        <div className="prop-item" aria-label="Invoice delivery">
-          <div className="prop-label">Invoice delivery</div>
-          <div className="row" style={{ gap: 12 }}>
-            {DELIVERY_METHODS.map((m) => (
-              <label key={m} className="check"><input type="checkbox" disabled={ticking || act.busy || (!active && !editing)} checked={delivery.includes(m)} onChange={(e) => tickDelivery(m, e.target.checked)} /> {DELIVERY_LABELS[m]}</label>
-            ))}
-          </div>
-          {tickNoteFor("delivery")}
-        </div>
-        <div className="prop-item" aria-label="Preferred contact">
-          <div className="prop-label" title="How they'd rather hear from you about anything that isn't an invoice or estimate. Automations with a &quot;Message Customer&quot; step and the Set up autopay link follow it.">Preferred contact</div>
-          <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
-            {CONTACT_METHODS.map((m) => (
-              <label key={m} className="check"><input type="checkbox" disabled={ticking || act.busy || (!active && !editing)} checked={contact.includes(m)} onChange={(e) => tickContact(m, e.target.checked)} /> {CONTACT_LABELS[m]}</label>
-            ))}
-          </div>
-          {tickNoteFor("contact")}
-          {!contact.length && <div className="muted" style={{ fontSize: 13 }}>Nothing ticked: as their invoices are sent.</div>}
-        </div>
-        <div className="prop-item" aria-label="Pre Visit Notification">
-          <label className="prop-label" htmlFor="cust-notify">Pre Visit Notification</label>
-          <select id="cust-notify" value={c.notifyBefore ?? "none"} disabled={act.busy} onChange={(e) => notify(e.target.value as NotifyBefore)}>
-            {NOTIFY_BEFORE.map((n) => <option key={n} value={n}>{NOTIFY_BEFORE_LABELS[n]}</option>)}
-          </select>
-        </div>
-        <div className="prop-item wide" aria-label="Card on file">
-          <CardExemptToggle what="customer" on={!!c.cardExemptAt} reason={c.cardExemptReason ?? ""} placeholder="Why (e.g. net 30, pays by check)" busy={act.busy}
-            exempting={exempting} setExempting={setExempting} draft={reason} setDraft={setReason} onSave={exempt} />
-        </div>
-        {/* The company's own fields for customers, edited with the rest under Edit details. */}
-        {fields.map((f) => (
-          <div key={f.id} className="prop-item" aria-label={f.name}>
-            <label className="prop-label" htmlFor={editing ? `cf-${f.id}` : undefined}>{f.name}</label>
-            {editing
-              ? <FieldInput f={f} value={editing.custom[f.id]} onChange={(v) => set({ custom: { ...editing.custom, [f.id]: v } })} />
-              : <div className="prop-value">{formatCustomValue(f, c.custom?.[f.id]) || <span className="muted">—</span>}</div>}
-          </div>
-        ))}
-        {/* Spouse, property manager, accounts payable: edited here under Edit details, saved with the rest. */}
-        <div className="prop-item wide" aria-label="Other contacts">
-          <div className="prop-label">Other contacts{editing && <span className="muted"> (spouse, property manager, accounts payable)</span>}</div>
-          {editing ? (
-            <div className="cinfo-contacts-edit">
-              {editing.contacts.map((k, i) => {
-                const setContact = (patch: Partial<typeof k>) => set({ contacts: editing.contacts.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
-                return (
-                  <div key={i} className="cinfo-contact">
-                    <input aria-label="Contact name" placeholder="Name" autoComplete="off" value={k.name} onChange={(e) => setContact({ name: e.target.value })} />
-                    <input aria-label="Relation" placeholder="Relation (e.g. Spouse)" value={k.relation ?? ""} onChange={(e) => setContact({ relation: e.target.value })} />
-                    <input type="tel" aria-label="Contact cell phone" placeholder="Cell phone" autoComplete="off" value={k.phone ?? ""} onChange={(e) => setContact({ phone: formatPhoneTyping(e.target.value) })} />
-                    <input type="tel" aria-label="Contact other phone" placeholder="Other phone" autoComplete="off" value={k.otherPhone ?? ""} onChange={(e) => setContact({ otherPhone: formatPhoneTyping(e.target.value) })} />
-                    <input type="email" aria-label="Contact email" placeholder="Email" autoComplete="off" value={k.email ?? ""} onChange={(e) => setContact({ email: e.target.value })} />
-                    <label className="check"><input type="checkbox" checked={k.getsInvoices} onChange={(e) => setContact({ getsInvoices: e.target.checked })} /> Copy on invoices</label>
-                    <label className="check" title="Reminders before a visit, On my way and the other service notifications the customer gets: by text to their cell phone (once they've agreed to texts), else by email"><input type="checkbox" checked={!!k.notify} onChange={(e) => setContact({ notify: e.target.checked })} /> Service notifications</label>
-                    <button type="button" className="btn" onClick={() => set({ contacts: editing.contacts.filter((_, j) => j !== i) })}>Remove</button>
-                  </div>
-                );
-              })}
-              <div><button type="button" className="btn" onClick={() => set({ contacts: [...editing.contacts, NEW_CONTACT] })}>Add a contact</button></div>
-            </div>
-          ) : c.contacts.length ? (
-            <ul className="plain-list cinfo-contacts">
-              {c.contacts.map((k: any) => (
-                <li key={k.id} data-contact={k.name}>
-                  <strong>{k.name}</strong>{k.relation && <span className="muted"> · {k.relation}</span>}{k.getsInvoices && <span className="badge" style={{ marginLeft: 6 }}>gets invoices</span>}
-                  {k.notify && <span className="badge ok" style={{ marginLeft: 6 }} title="Gets the customer's service notifications: by text to their cell phone once they've agreed to texts, else by email">Service notifications</span>}
-                  {(k.email || k.phone || k.otherPhone) && (
-                    <div className="muted">
-                      {[
-                        k.phone && <span key="c">Cell <a href={`tel:${k.phone}`}>{formatPhone(k.phone)}</a></span>,
-                        k.otherPhone && <span key="o">Other <a href={`tel:${k.otherPhone}`}>{formatPhone(k.otherPhone)}</a></span>,
-                        k.email && <a key="e" href={`mailto:${k.email}`}>{k.email}</a>,
-                      ].filter(Boolean).flatMap((x, i) => (i ? [" · ", x] : [x]))}
-                    </div>
-                  )}
-                  <div className="row people-texts">
-                    <TextsAgreed who={k.name} at={k.textServiceAt} optedOut={k.textOptOutAt} cell={k.phone} path={`/texting/customers/${c.id}/contacts/${k.id}/service`} onChanged={onSaved} />
-                    {textingOn && k.phone && !k.textOptOutAt && <TextPerson customerId={c.id} phone={k.phone} who={k.name} />}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : <div className="prop-value"><span className="muted">None{active ? ". Add a spouse, property manager or accounts payable contact with Edit details." : ""}</span></div>}
-        </div>
-        {showMore && (
-          <>
-            {item("Customer #", String(c.number))}
-            {item("County", c.county, editing && input("county", "County", { maxLength: 60 }))}
-            {item("Heard about us", c.source, editing && (
-              <>
-                {input("source", "Heard about us", { list: "info-lead-sources" })}
-                <datalist id="info-lead-sources">{sources.map((x) => <option key={x} value={x} />)}</datalist>
-              </>
-            ))}
-            {item("Customer since", fmtDate(c.createdAt))}
-            {item("Tax exempt", c.taxExempt ? `Yes${c.taxExemptNumber ? ` (${c.taxExemptNumber})` : ""}` : "No", editing && (
-              <div className="stack" style={{ gap: 6 }}>
-                <label className="check"><input type="checkbox" checked={editing.taxExempt} onChange={(e) => set({ taxExempt: e.target.checked })} /> Tax exempt</label>
-                {editing.taxExempt && input("taxExemptNumber", "Exemption certificate number", { placeholder: "Certificate # (optional)", maxLength: 60 })}
-              </div>
-            ))}
-            {item("Discount", c.discountPercent ? `${c.discountPercent}%` : "None", editing && input("discountPercent", "Discount %", { inputMode: "decimal", placeholder: "0" }))}
-            {/* Their own rate, when they aren't exempt (blank: the property's, else the company's). */}
-            {!(editing ? editing.taxExempt : c.taxExempt) && item("Sales tax rate", c.taxRate != null ? `${c.taxRate}%` : usual ? <Inherited {...usualTax(usual)} /> : <span className="muted">The usual rate</span>,
-              editing && input("taxRate", "Their own tax rate (%)", { inputMode: "decimal", placeholder: usual ? usualTaxWords(usual) : "Blank: your usual rate" }))}
-            {item("Days to pay", c.termsDays != null ? termsWords(c.termsDays) : usual ? <Inherited value={termsWords(usual.termsDays)} from="your usual terms" /> : <span className="muted">Your usual terms</span>,
-              editing && input("termsDays", "Days to pay", { inputMode: "numeric", placeholder: usual ? `${termsWords(usual.termsDays)} (your usual terms)` : "Blank: your usual terms" }))}
-            {item("PO number", c.poRequired ? "Needed on every invoice" : "Not needed", editing && (
-              <label className="check"><input type="checkbox" checked={editing.poRequired} onChange={(e) => set({ poRequired: e.target.checked })} /> Needs a PO number on invoices</label>
-            ))}
-            {item("Notes on invoices", c.invoiceNotes ? <span style={{ whiteSpace: "pre-wrap" }}>{c.invoiceNotes}</span> : null, editing && (
-              <textarea aria-label="Notes on invoices" rows={2} maxLength={2000} value={editing.invoiceNotes} placeholder="e.g. Gate code 1234. Bill to the HOA office." onChange={(e) => set({ invoiceNotes: e.target.value })} />
-            ), { wide: !!editing || (c.invoiceNotes ?? "").length > 60 })}
-          </>
-        )}
-        {editing && (
-          <div className="prop-item wide" aria-label="Save details">
-            <ErrorBox error={save.error} />
-            <div className="row">
-              <button type="button" className="btn primary" disabled={save.busy} onClick={() => save.run(async () => {
-                if (editing.contacts.some((k) => !k.name.trim())) throw new Error("Each other contact needs a name (or Remove it).");
-                // The whole customer goes back (delivery and the rest as they were), with these changes.
-                await api(`/customers/${c.id}`, { method: "PUT", body: customerBody(editing) });
-                setEditing(null); onSaved();
-              })}>{save.busy ? "Saving…" : "Save details"}</button>
-              <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
-            </div>
-          </div>
-        )}
-      </div>
-      <ErrorBox error={act.error} />
-      {!editing && <div><button type="button" className="btn no-print" onClick={() => setMore(!more)}>{more ? "Show less" : "Show more"}</button></div>}
-      </div>
-      {aside}
-      </div>
-      {addingField && <NewFieldModal appliesTo="customer" onClose={() => setAddingField(false)} onSaved={() => { setAddingField(false); fieldsChanged(); }} />}
     </div>
   );
 }

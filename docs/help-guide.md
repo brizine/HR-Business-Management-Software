@@ -574,7 +574,8 @@ it, so you can put it back.
   owner only); text conversations and emails (the owner only; see below); notes on a customer, a to-do, an
   employee, and notes for the tech, whoever deletes them; shifts; files and photos on a customer, a work order or
   a to-do, and documents; estimates (a draft is staff's to delete, one that has gone to the customer is the
-  owner's); property contacts, fuel fill-ups and lawn measurements, whoever deletes them; and set-up items (next).
+  owner's); property contacts, a customer's other contacts, fuel fill-ups and lawn measurements, whoever deletes
+  them; and set-up items (next).
 - **Set-up items** go there too, whoever deletes them. Who may delete each one is as it always was, and the
   Deleting switch doesn't come into it; the difference is that a delete is no longer for good.
   - **Templates:** email and text templates, saved email rows, estimate templates and layouts, visit forms,
@@ -947,7 +948,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       is addressed to the service address (wrong for a landlord or anyone billed somewhere else), one with no email is
       texted if Text is ticked and can go, otherwise it joins the **To mail** list, and one with no cell phone is
       texted to their other phone if there is one (a landline won't get it), otherwise emailed or mailed. To fix a
-      customer, open them and add what's missing with **Edit details**, or tick the way that fits and untick the other.
+      customer, open them and type what's missing into its box in Customer Info, or tick the way that fits and untick the other.
       Customers brought in from Service Autopilot who weren't on email came in on Paper, so start with that one.
   - **Views ▾:** ready-made views (Owes money, Overdue, Nothing scheduled, Not serviced this year, Never
     serviced, New this month, Unused credit or prepaid). **Save this view…** keeps your status, search, filters,
@@ -1101,24 +1102,43 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       Drop-down Lists, or type another), customer since, tax exempt, discount, their own **sales tax rate** (when
       they aren't exempt; blank: the property's, else the company's), **days to pay**, whether invoices need a **PO
       number**, and **notes on their invoices** (Show more or
-      Show less stays as you last left it, on every customer's page, on that browser). Like the Property Info box,
-      **Edit details** turns these into boxes to type in right there, custom fields and other contacts included (**Add a
-      contact**, **Remove**, tick **Copy on invoices**); **Save details** saves
-      them together (or **Cancel**). **Preferred payment, invoice delivery, preferred contact, the pre-visit notice
-      and the card switch save by themselves the moment you change them: there is no Save button to press.** For the
-      invoice delivery and preferred contact boxes, the boxes grey out for a moment and **✓ Saved** shows under them.
-      If a tick can't be saved, a red **Not saved** line under the boxes says why and the box stays as it was: either
-      the customer has nothing on file to send to that way (add the email, cell phone or billing address with Edit
-      details, then tick it), or it is the only way ticked (to switch, tick the new way first, then untick the old
-      one). A tick changes that one box and nothing else about the customer, so something else on the record that
-      needs fixing (a ZIP, a state, a missing address for a way already ticked) never stops it, and a page left open
-      can't put old details back. **While Edit details is open**, the same boxes are part of what you're editing
-      and wait for **Save details** (it says so under them); **Cancel** drops them. Owners and admins get **Add custom
-      field** beside Edit details. This box is the one
-      place to change anything about the customer: there's no separate Edit at the top of the page. A residential
-      customer can have an optional **Company**, and a lead has a **Status** (Lead or Active customer) to make them a
-      customer by hand. **Change** in the Invoice Settings box opens Edit details here. In the layout editor each
-      detail can be moved or hidden.
+      Show less stays as you last left it, on every customer's page, on that browser).
+    - **There is no Edit button and no Save button: every detail saves by itself.** Click a value (or the small
+      pencil that shows beside it) and it turns into a box to type in. Click anywhere else, press **Tab** or press
+      **Enter**, and that one change is saved: **✓ Saved · Undo** shows under it for a few seconds, and **Undo**
+      puts back what was there. **Esc** leaves it as it was. A box you open and don't change sends nothing. Menus
+      and tick boxes save the moment you pick. Only what you changed is saved, on the customer as they are right
+      now, so a page left open all afternoon can't put old details back over a coworker's change, and something
+      else on the record that needs fixing never stops your change.
+    - **A name is one change, and so is an address.** Click the name and its three boxes open (title, first, last);
+      move between them freely, and it saves when you leave the last of them. Change only the first name and only
+      the first name is saved; the same goes for a street with the city, state and ZIP left alone.
+    - **If a change can't be saved,** the box stays open with what you typed and a red **Not saved** line under it
+      says why (not a real email address; a business needs its name; their invoices go by email, so the email can't
+      be emptied until Email is unticked). Put it right and leave the box again, or click **Put back what was
+      there**. Nothing else on the page is affected.
+    - **A few changes ask first,** because they do more than change a box: a new **cell phone** for someone who
+      agreed to texts (the agreement was for the old number, so it ends), and making a **lead** an **Active
+      customer** under **Status** (their properties become Active).
+    - **Customer type:** picking Business or HOA for someone with no company name opens a box for the name, and
+      both save together. A residential customer can have an optional **Company** (under Show more until it has
+      one).
+    - **Tags:** click them and the tag list opens; each tag you click is put on or taken off at once. **Done**
+      closes the list.
+    - **Other contacts:** **Add a contact** opens a row to fill in; it is added when you click away or press Enter.
+      Click a contact to change it (its boxes save together when you leave the row), and **Remove** inside it sends
+      the contact to the Recycle Bin, where the owner can put it back.
+    - **Preferred payment, invoice delivery, preferred contact, the pre-visit notice and the card switch** work the
+      same way they always have: they save the moment you change them. For the invoice delivery and preferred
+      contact boxes, the boxes grey out for a moment and **✓ Saved** shows under them. If a tick can't be saved, a
+      red **Not saved** line under the boxes says why and the box stays as it was: either the customer has nothing
+      on file to send to that way (type the email, cell phone or billing address into its box first, then tick it),
+      or it is the only way ticked (to switch, tick the new way first, then untick the old one).
+    - Owners and admins get **Add custom field** at the top of the box; your own fields show among the details and
+      save the same way. This box is the one place to change anything about the customer: there's no separate Edit
+      at the top of the page. **Change** in the Invoice Settings box brings you here with the invoice details
+      (Show more) open. A cancelled customer's details can't be changed until they're reactivated. In the layout
+      editor each detail can be moved or hidden (clicking a value there moves it rather than opening it).
   - **Left column:**
     - **Customer notes:** office-only notes you can save right there.
     - **Work orders:** the same box as on a property's page. Tabs for **All** (the packages, then everything coming
@@ -1284,11 +1304,16 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     outline the property's pin is in. A code you type is kept and marked **(set by hand)**, with **Back to
     automatic** beside it. **No MC** means it has no code: none was typed and the pin is outside every
     outline, or there's no pin yet.
-  - **Edit details** turns every field into a box to type in, the address, label, tags and tax rate included;
-    **Save details** saves them all. Empty a box (the label, a gate code, a note) and saving clears it. A changed
-    address gets a new map pin.
-  - **The sizes:** **Total ft** follows Front + Back + Other while you type them. Type your own total and it
-    stays as you typed it (that is how you override it). Leave the total blank and it is added up for you.
+  - **Every detail saves by itself, as in Customer Info: there is no Edit and no Save.** Click a value (or the
+    pencil beside it), type, then click away or press **Enter** (in Notes and Access Notes, **Ctrl+Enter**, since
+    Enter starts a new line). **✓ Saved · Undo** shows under it; **Esc** leaves it as it was. The address is one
+    change (street, city, state and ZIP open together and save when you leave them; change the street alone and
+    only the street is saved), and a changed address gets a new map pin. Empty a box (the label, a gate code, a
+    note) and leaving it clears it. Tags open as a list where each click is saved. An inactive property's details
+    can't be changed.
+  - **The sizes:** **Total ft** follows Front + Back + Other: change one of them and the total is saved with it,
+    as long as the total was still their sum (or blank). Type your own total and it stays as you typed it (that
+    is how you override it). Empty the total and the next size you change adds it up again.
   - **Pin Location:** the property on the aerial photo, with a pin where Crewdesk has it. Routes, drive times and
     the weather use that spot, so it's worth having it on the house or the driveway. Its cell shows a blue link:
     **View Pin Location** when the property has a pin, **Add Pin Location** when it hasn't. Either opens the map
@@ -5022,8 +5047,9 @@ Your own fields, like Homeworks' Custom Fields: "Gallons used" on work orders, "
   - Owners and admins also see **Add custom field**, which adds one without leaving the form.
   - On a new record the defaults are filled in. A transferable field left blank says where it will be filled from.
 - **On each page:** customers, work orders, to-dos, invoices and equipment have a **Custom fields**
-  card. Click **Edit**, change the values, then **Save custom fields**. A property's fields are in its
-  **Property Info** box instead (**Edit details**).
+  card. Click **Edit**, change the values, then **Save custom fields**. A customer's fields are in their
+  **Customer Info** box and a property's in its **Property Info** box instead: click a value there and it saves
+  by itself.
   - Customers, properties and invoices: Customers & billing managers can change them.
   - Work orders: managers, or the crew on the work order.
   - To-dos: managers, whoever made it, or the people it's for.

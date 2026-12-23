@@ -30,7 +30,7 @@ export const BIN_KINDS = {
   file: "File or photo",
   document: "Document",
   estimate: "Estimate",
-  contact: "Property contact",
+  contact: "Contact",
   fuel: "Fuel fill-up",
   measurement: "Measurement",
   template: "Template",

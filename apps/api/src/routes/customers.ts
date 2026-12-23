@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { CONTACT_METHODS, DELIVERY_METHODS, contactNeeds, customerQuickSchema, deliveryNeeds, propertyTypeForKind, defaultDelivery, toE164, BULK_MAX, NO_CANCEL_EFFECTS, bringBackResultText, bringBackSchema, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection } from "@crewdesk/shared";
+import { CONTACT_METHODS, DELIVERY_METHODS, contactNeeds, customerQuickSchema, deliveryNeeds, propertyTypeForKind, defaultDelivery, toE164, BULK_MAX, NO_CANCEL_EFFECTS, bringBackResultText, bringBackSchema, NO_CARD_REASONS, addCancelEffects, cancelSchema, customerName, customerSchema, customerIdsSchema, customerMatchSchema, customerUpdateSchema, lawnTotal, parseCustomerFilters, splitPropertyValues, type CustomerFilter, type CustomerSelection, CUSTOMER_CHANGE_KEYS, customerChangeIssue, customerContactSchema } from "@crewdesk/shared";
 import { placeProperty } from "../lib/mapCodes";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, updatedCustom } from "../lib/customFields";
@@ -19,9 +19,10 @@ import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { assignCustomer, checkTags, customerInCompany, nextCustomerNumber, propertiesFollowCustomer, recordTagChanges, type Tx } from "../lib/crm";
 import { offersFollowNumber } from "../lib/texting";
-import { saveCustomerContacts } from "../lib/contactTexting";
+import { saveCustomerContacts, saveCustomerContact } from "../lib/contactTexting";
 import { offersForNewCustomer, recordConsent } from "../lib/consents";
 import { queueBillingSync, syncCustomer } from "../lib/billingSync";
+import { binBy, binOne } from "../lib/binItems";
 
 const AREA = "customers" as const;
 
@@ -294,18 +295,23 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /**
-   * One change made on the customer's page without Edit details: an invoice delivery tick, a preferred contact tick,
-   * or the customer note. The change is made on the record as it is now (locked while it is made), so two ticks one
-   * after the other both count, and nothing else on the record is saved again or checked: a page opened a while ago
-   * can't put old details back, and something else wrong on the record (a ZIP, a state) can't stop a tick.
+   * One change made on the customer's page, saved by itself: an invoice delivery tick, a preferred contact tick, the
+   * customer note, a tag put on or taken off, or a change to Customer Info's boxes (one box, or the ones that belong
+   * together: a name, a billing address). The change is made on the record as it is now (locked while it is made),
+   * so two changes one after the other both count, and nothing else on the record is saved again or checked: a page
+   * opened a while ago can't put old details back, and something else wrong on the record (a ZIP, a state) can't
+   * stop it. It is refused only for what it would itself leave wrong. `was`: what the changed boxes held, ready to
+   * send back as a change (Undo).
    */
   app.put<{ Params: { id: string } }>("/:id/quick", async (req) => {
     const body = parse(customerQuickSchema, req.body);
-    const { companyId } = req.user;
-    return db.transaction(async (tx) => {
+    const { companyId, sub } = req.user;
+    const by = { source: "office" as const, employeeId: sub };
+    const done = await db.transaction(async (tx) => {
       const [c] = await tx.select().from(customers).where(and(eq(customers.id, req.params.id), eq(customers.companyId, companyId))).for("update");
       if (!c) throw new HttpError(404, "Customer not found");
       const set: Partial<typeof customers.$inferInsert> = {};
+      const was: Record<string, unknown> = {};
       if (body.delivery) {
         const { method, on } = body.delivery;
         // Only the box being ticked needs somewhere to send to; one ticked before (in an import, say) can be unticked freely.
@@ -323,9 +329,74 @@ const routes: FastifyPluginAsync = async (app) => {
         set.preferredContact = CONTACT_METHODS.filter((m) => (m === method ? on : now.includes(m)));
       }
       if (body.notes !== undefined) set.notes = body.notes || null;
-      const [u] = await tx.update(customers).set({ ...set, updatedAt: new Date() }).where(eq(customers.id, c.id)).returning();
-      return { delivery: u.delivery, preferredContact: u.preferredContact ?? [], notes: u.notes };
+      if (body.tag) {
+        const next = body.tag.on ? [...c.tagIds, body.tag.id] : c.tagIds.filter((t) => t !== body.tag!.id);
+        set.tagIds = await checkTags(tx, companyId, next, c.tagIds);
+      }
+      if (body.change) {
+        // Only the boxes named in what was sent: one sent blank is cleared (the rules read "" as not sent).
+        const sent = ((req.body as { change?: Record<string, unknown> }).change ?? {});
+        const parsed = body.change as Record<string, unknown>;
+        const patch: Record<string, unknown> = {};
+        for (const k of CUSTOMER_CHANGE_KEYS) {
+          if (!(k in sent)) continue;
+          patch[k] = parsed[k] ?? (k === "billingState" ? "OK" : k === "discountPercent" ? 0 : k === "poRequired" || k === "taxExempt" ? false : k === "kind" ? c.kind : null);
+          const old = (c as Record<string, unknown>)[k];
+          was[k] = old ?? (k === "taxRate" || k === "termsDays" ? null : "");
+        }
+        // Cancelling and reactivating have their own steps (with a reason); a lead can become a customer here.
+        if ("status" in patch && (c.status === "cancelled" || patch.status == null)) { delete patch.status; delete was.status; }
+        // A certificate number belongs to an exempt customer only.
+        if (patch.taxExempt === false) patch.taxExemptNumber = null;
+        const why = customerChangeIssue(c, { ...c, ...patch });
+        if (why) throw new HttpError(400, why);
+        Object.assign(set, patch);
+      }
+      const [saved] = await tx.update(customers).set({ ...set, updatedAt: new Date() }).where(eq(customers.id, c.id)).returning();
+      let u = saved;
+      if (body.tag) await recordTagChanges(tx, { companyId, before: c.tagIds, after: saved.tagIds, customerId: c.id, source: "hand", byId: sub });
+      if (body.change) {
+        // Offers by text were agreed to for one number: a different number has no agreement behind it.
+        if (await offersFollowNumber(companyId, c, saved, by, tx)) u = { ...u, textOffersAt: null };
+        // A lead made a customer here: offers by text are ticked, as they are when a lead accepts an estimate.
+        if (c.status === "lead" && saved.status === "active" && (await offersForNewCustomer(tx, { companyId, customerId: c.id }))) u = { ...u, textOffersAt: new Date() };
+        // Their properties follow: a customer's are Active, a lead's are Leads.
+        if (c.status !== saved.status && (saved.status === "active" || saved.status === "lead")) await propertiesFollowCustomer(tx, { customerIds: [c.id], to: saved.status });
+      }
+      return { u, was };
     });
+    const { u } = done;
+    // Already in Bigcapital: keep their name, email, phone and address in step there.
+    if (body.change && u.bigcapitalCustomerId) queueBillingSync(() => syncCustomer(companyId, u.id));
+    return { delivery: u.delivery, preferredContact: u.preferredContact ?? [], notes: u.notes, tagIds: u.tagIds, name: customerName(u), was: done.was };
+  });
+
+  /** One of their other contacts (a spouse, accounts payable) added by itself: the rest are left as they are. */
+  app.post<{ Params: { id: string } }>("/:id/contacts", async (req) => {
+    const { id: _id, ...k } = parse(customerContactSchema, req.body);
+    const { companyId, sub } = req.user;
+    return db.transaction(async (tx) => {
+      const c = await customerInCompany(tx, companyId, req.params.id);
+      return saveCustomerContact(tx, companyId, c.id, k, { source: "office", employeeId: sub });
+    });
+  });
+  /** …or changed by itself. A new cell phone ends that contact's agreement to texts: it was for the old number. */
+  app.put<{ Params: { id: string; contactId: string } }>("/:id/contacts/:contactId", async (req) => {
+    const k = parse(customerContactSchema, req.body);
+    const { companyId, sub } = req.user;
+    return db.transaction(async (tx) => {
+      const c = await customerInCompany(tx, companyId, req.params.id);
+      return saveCustomerContact(tx, companyId, c.id, { ...k, id: req.params.contactId }, { source: "office", employeeId: sub });
+    });
+  });
+  /** …or removed, to the recycle bin. */
+  app.delete<{ Params: { id: string; contactId: string } }>("/:id/contacts/:contactId", async (req) => {
+    const { companyId } = req.user;
+    const c = await customerInCompany(db, companyId, req.params.id);
+    const [k] = await db.select({ id: customerContacts.id, name: customerContacts.name, relation: customerContacts.relation }).from(customerContacts).where(and(eq(customerContacts.id, req.params.contactId), eq(customerContacts.customerId, c.id)));
+    if (!k) throw new HttpError(404, "Contact not found");
+    await binOne(binBy(req), "contact", "customer_contacts", k.id, `Contact: ${k.name}`, `${k.relation ? `${k.relation} of` : "For"} ${customerName(c)}`);
+    return { ok: true };
   });
 
   /**
