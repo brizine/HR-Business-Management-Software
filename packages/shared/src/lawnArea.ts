@@ -11,7 +11,11 @@ import { isNumberField, type CustomFieldDef, type CustomValues } from "./customF
  * A line stores a short key: Crewdesk's own four sizes are "whole", "front", "back" and "other"; a
  * field the company added is "cf:<its id>"; "custom" is a size typed on the line.
  */
-export const LAWN_AREAS = ["whole", "front", "back", "other", "custom"] as const;
+/**
+ * "partial": a part of the lawn that isn't measured separately (not the entire yard; the notes say where). Priced
+ * from the total like "whole"; the tech is told to read the notes.
+ */
+export const LAWN_AREAS = ["whole", "front", "back", "other", "partial", "custom"] as const;
 /** One of LAWN_AREAS, or "cf:<custom field id>". */
 export type LawnArea = string;
 /** What a service's lines start on: any of them except a typed size (that belongs to one customer's line). */
@@ -52,9 +56,9 @@ export function yardOnlyWords(area: string | null | undefined): string | null {
  * property's package, it applies to every line whose service is priced from the whole lawn (a service that's already
  * for the back yard, like flea & tick, keeps its own size). "whole" means each service's own size.
  */
-export const YARDS = ["whole", "front", "back"] as const;
+export const YARDS = ["whole", "front", "back", "partial"] as const;
 export type Yard = (typeof YARDS)[number];
-export const YARD_LABELS: Record<Yard, string> = { whole: "Entire lawn", front: "Front yard only", back: "Back yard only" };
+export const YARD_LABELS: Record<Yard, string> = { whole: "Entire lawn", front: "Front yard only", back: "Back yard only", partial: "Part of the lawn (see notes)" };
 /** A service the yard choice applies to: one priced from the whole lawn. */
 export const followsYard = (s: { defaultLawnArea?: string | null } | null | undefined) => !!s && (s.defaultLawnArea ?? "whole") === "whole";
 /** The size a line for this service takes for a yard (null: the service's own). */
@@ -62,7 +66,7 @@ export const areaForYard = (yard: Yard) => (yard === "whole" ? null : yard);
 /** The yard a set of lines (or rounds) is on: the one they share, "mixed" when they differ, null with none to go by. */
 export function yardOf(areas: (string | null | undefined)[]): Yard | "mixed" | null {
   if (!areas.length) return null;
-  const keys = [...new Set(areas.map((a) => (a === "front" || a === "back" ? a : !a || a === "whole" ? "whole" : "other")))];
+  const keys = [...new Set(areas.map((a) => (a === "front" || a === "back" || a === "partial" ? a : !a || a === "whole" ? "whole" : "other")))];
   return keys.length === 1 && keys[0] !== "other" ? (keys[0] as Yard) : "mixed";
 }
 
@@ -83,7 +87,7 @@ export function lineSqFt(line: LineArea | null | undefined, property: LawnSizes 
     case "back": return property?.backSqFt ?? null;
     case "other": return property?.otherSqFt ?? null;
     case "custom": return line?.lawnAreaSqFt ?? null;
-    case "whole": return property?.lawnSqFt ?? null;
+    case "whole": case "partial": return property?.lawnSqFt ?? null;
   }
   const id = areaFieldId(area);
   if (!id) return property?.lawnSqFt ?? null;
@@ -131,6 +135,7 @@ export function lawnAreaNote(line: LineArea | null | undefined, names?: Record<s
     case "front": return "front yard only";
     case "back": return "back yard only";
     case "other": return "other area only";
+    case "partial": return "part of the lawn, see notes";
     case "custom": return line?.lawnAreaSqFt ? `${Math.round(line.lawnAreaSqFt).toLocaleString("en-US")} sq ft only` : "";
   }
   const name = names?.[area] ? plainName(names[area]) : "";
@@ -203,7 +208,58 @@ export function treatWords(line: LineArea | null | undefined, names?: Record<str
   if (area === "front") return { words: "Front lawn only", only: true };
   if (area === "back") return { words: "Back lawn only", only: true };
   if (area === "other") return { words: "Other lawn area only", only: true };
+  if (area === "partial") return { words: "Part of the lawn only (see notes)", only: true };
   if (area === "custom") return { words: line?.lawnAreaSqFt ? `${Math.round(line.lawnAreaSqFt).toLocaleString("en-US")} sq ft only` : "A part of the lawn only (see notes)", only: true };
   const id = areaFieldId(area);
   return { words: id && names?.[id] ? `${names[id]} only` : "A part of the lawn only (see notes)", only: true };
+}
+
+/**
+ * Where to treat at a property: the master setting in Property Info. It applies to every service priced from the
+ * whole lawn, at every package and work order there, unless something more specific says otherwise (see
+ * resolveLawnArea). Null means "Entire lawn".
+ */
+export const PROPERTY_TREAT = YARDS;
+export type PropertyTreat = Yard;
+export const PROPERTY_TREAT_LABELS = YARD_LABELS;
+/** Who decided a line's area, most specific first. */
+export type LawnAreaSource = "line" | "property_package" | "package" | "service" | "property" | "default";
+export const LAWN_AREA_SOURCE_LABELS: Record<LawnAreaSource, string> = {
+  line: "set on this line", property_package: "set on this customer's package", package: "from the package", service: "from the service", property: "from the property", default: "entire lawn",
+};
+/**
+ * The order of precedence for where a line is treated:
+ *   1. the line itself (manual entry: a work order, estimate or invoice line somebody set)
+ *   2. this customer's package on their property (the round's own setting there)
+ *   3. the package template (Products & Services → Packages: "every round in this package is back yard")
+ *   4. the service (Products & Services → Services: flea & tick is a back-yard service)
+ *   5. the property's master "Where to treat", for services priced from the whole lawn
+ *   6. the entire lawn.
+ * Each level stores null to defer to the next, so a change higher up reaches every line that didn't say otherwise.
+ */
+export function resolveLawnArea(o: {
+  line?: string | null; propertyPackage?: string | null; package?: string | null; service?: string | null; property?: string | null;
+}): { lawnArea: string; source: LawnAreaSource } {
+  if (o.line) return { lawnArea: o.line, source: "line" };
+  if (o.propertyPackage) return { lawnArea: o.propertyPackage, source: "property_package" };
+  if (o.package && o.package !== "whole") return { lawnArea: o.package, source: "package" };
+  if (o.service && o.service !== "whole") return { lawnArea: o.service, source: "service" };
+  if (o.property && o.property !== "whole") return { lawnArea: o.property, source: "property" };
+  return { lawnArea: "whole", source: "default" };
+}
+
+/**
+ * The yard a customer's package is on at their property: "inherit" (nothing chosen here: the package's own area, the
+ * service's, then the property's master decide), or one of YARDS chosen for this customer.
+ */
+export const PACKAGE_YARDS = ["inherit", ...YARDS] as const;
+export type PackageYard = (typeof PACKAGE_YARDS)[number];
+export const PACKAGE_YARD_LABELS: Record<PackageYard, string> = { inherit: "Follows the property", ...YARD_LABELS };
+/** What a round stores for a package yard: nothing for "inherit", else the yard itself. */
+export const packageAreaForYard = (yard: PackageYard): string | null => (yard === "inherit" ? null : yard);
+/** The package yard a set of rounds is on: the one they share, "mixed" when they differ, null with none to go by. */
+export function packageYardOf(areas: (string | null | undefined)[]): PackageYard | "mixed" | null {
+  if (!areas.length) return null;
+  const keys = [...new Set(areas.map((a) => (!a ? "inherit" : (YARDS as readonly string[]).includes(a) ? a : "other")))];
+  return keys.length === 1 && keys[0] !== "other" ? (keys[0] as PackageYard) : "mixed";
 }

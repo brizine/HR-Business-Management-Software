@@ -3,7 +3,7 @@ import { BringBackPicker } from "@/components/bring-back";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
-  asTreatedArea, type TreatedArea, YARDS, YARD_LABELS, type Yard,
+  asTreatedArea, type TreatedArea, PACKAGE_YARDS, PACKAGE_YARD_LABELS, YARDS, YARD_LABELS, type PackageYard, type Yard,
   PACKAGE_PRICE_CHANGE_LABELS, PACKAGE_RENEWALS, PACKAGE_RENEWAL_LABELS, PACKAGE_RENEW_WARNING_DAYS, PRICE_NOTICE_TAGS, PRICE_ROUNDINGS, PRICE_ROUNDING_LABELS, PRICING_DEFINITIONS, PRICING_LABELS, PROPERTY_PACKAGE_STATUS_LABELS, formatAddress, formatMoney, formatPhone, lineAmount, packageToLines,
   defaultPriceNotice, roundMissed, tripChargeFor, visitNumber,
   type PackagePriceChange, type PackageRenewal, type PriceNotice, type PricingKind, type PropertyPackageStatus,
@@ -20,7 +20,7 @@ import { Grip, useDragOrder } from "./drag-order";
 
 export interface PackageRound { id?: string; name: string; description?: string; serviceTypeId: string | null; quantity?: number; startDate: string | null; endDate: string | null; minDays: number | null; budgetedHours: number | null; unitPriceCents: number | null; notes: string | null }
 export interface Package {
-  id: string; name: string; description: string | null; renewalDate: string | null; active: boolean; startDate: string | null; endDate: string | null; propertyCount: number; rounds: PackageRound[];
+  id: string; name: string; description: string | null; renewalDate: string | null; lawnArea?: string | null; active: boolean; startDate: string | null; endDate: string | null; propertyCount: number; rounds: PackageRound[];
   /** Days to the renewal date (negative once passed), and how many properties wait on a call to renew. */
   daysToRenewal?: number | null; toCall?: number; renewedAt?: string | null;
 }
@@ -567,6 +567,7 @@ function PackageForm({ pkg, onDone }: { pkg: Package | null; onDone: () => void 
   const [name, setName] = useState(pkg?.name ?? "");
   const [description, setDescription] = useState(pkg?.description ?? "");
   const [renewalDate, setRenewalDate] = useState(pkg?.renewalDate ?? "");
+  const [lawnArea, setLawnArea] = useState<string>(pkg?.lawnArea ?? "");
   const [active, setActive] = useState(pkg?.active ?? true);
   const [rounds, setRounds] = useState<RoundDraft[]>(pkg?.rounds.length ? pkg.rounds.map(roundDraft) : [roundDraft()]);
   const [moved, setMoved] = useState<number | null>(null);
@@ -585,7 +586,7 @@ function PackageForm({ pkg, onDone }: { pkg: Package | null; onDone: () => void 
       e.preventDefault();
       save.run(async () => {
         const body = {
-          name, description, renewalDate, active,
+          name, description, renewalDate, lawnArea: lawnArea || null, active,
           rounds: rounds.filter((r) => r.name.trim() || r.serviceTypeId).map((r) => ({
             id: r.id, name: r.name.trim(), serviceTypeId: r.serviceTypeId, startDate: r.startDate, endDate: r.endDate, minDays: r.minDays.trim() === "" ? null : Number(r.minDays),
             budgetedHours: r.hours.trim() === "" ? null : Number(r.hours), unitPriceCents: r.price.trim() === "" ? null : toCents(r.price), notes: r.notes,
@@ -602,6 +603,12 @@ function PackageForm({ pkg, onDone }: { pkg: Package | null; onDone: () => void 
         <label>Package name *<input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Eco Lawn Service" /></label>
         <label>Description (optional)<input maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Weed control & fertilization, 6 rounds" /></label>
         <label title="When this season ends: you're reminded 30 days before it to renew the package for next season">Renewal date<input type="date" value={renewalDate} onChange={(e) => setRenewalDate(e.target.value)} /></label>
+        <label title="Where every round of this package is done, whatever its service says. Blank: each round goes by its service (flea & tick: the back yard), then the property's Where to treat.">Where to treat
+          <select value={lawnArea} onChange={(e) => setLawnArea(e.target.value)}>
+            <option value="">Each service&apos;s own, then the property&apos;s</option>
+            {YARDS.filter((y) => y !== "whole").map((y) => <option key={y} value={y}>{YARD_LABELS[y]} (every round)</option>)}
+          </select>
+        </label>
       </div>
       <div className="tablewrap">
         <table className="invoice-lines package-rounds">
@@ -724,7 +731,9 @@ type Enrollment = {
   id: string; propertyId: string; packageId: string | null; packageName: string; renewal: PackageRenewal; status: PropertyPackageStatus; notes: string | null; startedOn: string; crew: { id: string; name: string } | null;
   property: { id: string; address: string }; rounds: RoundOnProperty[]; totalCents: number; levelAgreementId?: string | null;
   /** The yard its lawn rounds are on: the entire lawn, the front or back yard only ("mixed" when they differ). */
-  yard?: Yard | "mixed" | null;
+  yard?: PackageYard | "mixed" | null;
+  /** What "Follows the property" means here: the package's own area or the property's master. */
+  inherited?: { lawnArea: string; source: "package" | "property" } | null;
   /** Renewal: its season (by its rounds' dates), waiting on a call, and the seasons before and after it. */
   season?: string | null; callToRenew?: boolean; renewedFromId?: string | null; renewedIntoId?: string | null;
   /** Why it was cancelled (asked for every time since December 2026; older ones have none). */
@@ -902,7 +911,7 @@ function EnrollmentRow({ e, today, showProperty, onChanged }: { e: Enrollment; t
       <div className="pkg-card-head">
         <div style={{ minWidth: 0 }}>
           <strong>{e.packageName}</strong>{e.status === "pending" ? <span className="muted"> · next season</span> : e.season && <span className="muted"> · {e.season} season</span>} <span className={`badge ${STATUS_TONE[e.status]}`}>{PROPERTY_PACKAGE_STATUS_LABELS[e.status]}</span>
-          {(e.yard === "front" || e.yard === "back") && <> <span className="badge lb" data-package-yard title="Its lawn rounds are priced from and done on this part of the yard; change it in Edit package → Settings → Edit prices">{YARD_LABELS[e.yard]}</span></>}
+          {(e.yard === "front" || e.yard === "back" || e.yard === "partial") && <> <span className="badge lb" data-package-yard title="Its lawn rounds are priced from and done on this part of the yard; change it in Edit package → Settings → Edit prices">{YARD_LABELS[e.yard]}</span></>}
           {e.callToRenew && <> <span className="badge warn" title="Its season is over and it wasn't renewed automatically: renew it, or not">To call about renewing</span></>}
           {e.renewedIntoId && <span className="muted" style={{ fontSize: 13 }}> · renewed for next season</span>}
           <div className="muted" style={{ fontSize: 13 }}>
@@ -1253,7 +1262,7 @@ function PackageSettings({ e, today, onChanged, onUnsaved }: { e: Enrollment; to
   const running = e.status === "active" || e.status === "paused";
   const changed = renewal !== e.renewal || crewId !== (e.crew?.id ?? "") || notes !== (e.notes ?? "");
   useEffect(() => { onUnsaved?.(changed); return () => onUnsaved?.(false); }, [changed, onUnsaved]);
-  const yard = e.yard === "front" || e.yard === "back" ? YARD_LABELS[e.yard] : e.yard === "mixed" ? "Some rounds on part of the yard" : YARD_LABELS.whole;
+  const yard = e.yard === "mixed" ? "Some rounds on part of the yard" : PACKAGE_YARD_LABELS[e.yard ?? "inherit"];
   return (
     <div className="stack" data-package-settings>
       <form className="stack" onSubmit={(ev) => { ev.preventDefault(); save.run(async () => { await api(`/packages/enrollments/${e.id}`, { method: "PUT", body: { renewal, crewId, notes } }); setSaid("Saved."); onChanged(`${e.packageName}: settings saved.`); }); }}>
@@ -1326,12 +1335,14 @@ function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: strin
   const [pct, setPct] = useState("");
   const save = useAction();
   const history = useApi<{ items: PriceChangeRow[] }>(`/packages/enrollments/${e.id}/price-changes`);
-  // The yard: entire lawn, front yard only, back yard only. A new one fills in the price list's prices for it.
-  const yardWas: Yard | "mixed" = e.yard ?? "whole";
-  const [yard, setYard] = useState<Yard | "mixed">(yardWas);
+  // The yard: follows the property (the package's own area, the service's, then the property's Where to treat),
+  // or chosen for this customer: entire lawn, front or back yard only, part of the lawn. A new one fills in the
+  // price list's prices for it.
+  const yardWas: PackageYard | "mixed" = e.yard ?? "inherit";
+  const [yard, setYard] = useState<PackageYard | "mixed">(yardWas);
   const [yardNote, setYardNote] = useState<string | null>(null);
   const hasLawnRounds = e.rounds.some((r) => r.included && r.followsYard);
-  const pickYard = (y: Yard | "mixed") => {
+  const pickYard = (y: PackageYard | "mixed") => {
     setYard(y);
     if (y === "mixed") return;
     if (y === yardWas) { setYardPrices({}); setPrices(fill(kind)); setYardNote(null); return; }
@@ -1340,7 +1351,7 @@ function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: strin
       const listed = Object.fromEntries(r.rounds.filter((q) => q.follows && q.priceListCents != null).map((q) => [q.roundId, q.priceListCents!]));
       setYardPrices(listed);
       setPrices(fill(kind, (x) => listed[x.roundId] ?? start(x, kind)));
-      setYardNote(`${YARD_LABELS[y]}: the price list's prices for ${y === "whole" ? "the entire lawn" : `the ${y} yard`} are filled in below. Change them if you like; a price you leave as it was stays.`);
+      setYardNote(`${PACKAGE_YARD_LABELS[y]}: the price list's prices for ${y === "front" || y === "back" ? `the ${y} yard` : y === "inherit" ? "what the property follows" : "the entire lawn"} are filled in below. Change them if you like; a price you leave as it was stays.`);
     });
   };
   const yardChanged = yard !== yardWas && yard !== "mixed";
@@ -1387,12 +1398,12 @@ function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: strin
       {hasLawnRounds && (
         <div className="stack" style={{ gap: 4 }} data-package-yard-pick>
           <label className="row" style={{ gap: 8 }}>Yard
-            <select value={yard} disabled={save.busy} onChange={(ev) => pickYard(ev.target.value as Yard | "mixed")} style={{ width: "auto" }}>
-              {YARDS.map((y) => <option key={y} value={y}>{YARD_LABELS[y]}</option>)}
+            <select value={yard} disabled={save.busy} onChange={(ev) => pickYard(ev.target.value as PackageYard | "mixed")} style={{ width: "auto" }}>
+              {PACKAGE_YARDS.map((y) => <option key={y} value={y}>{y === "inherit" && e.inherited ? `Follows the property (${YARD_LABELS[(e.inherited.lawnArea as Yard) in YARD_LABELS ? (e.inherited.lawnArea as Yard) : "whole"]}${e.inherited.source === "package" ? ", from the package" : ""})` : PACKAGE_YARD_LABELS[y]}</option>)}
               {yardWas === "mixed" && <option value="mixed">Mixed (rounds differ)</option>}
             </select>
           </label>
-          {yardChanged && <span className="muted" style={{ fontSize: 13 }}>Its lawn rounds are done on {yard === "whole" ? "the entire lawn" : `the ${yard} yard only`} from now on: the work orders still to come (product amounts and time with them) and every renewal. Rounds for one part already (flea &amp; tick) keep theirs.</span>}
+          {yardChanged && <span className="muted" style={{ fontSize: 13 }}>Its lawn rounds are done on {yard === "inherit" ? "whatever the property, the package and each service say" : yard === "whole" ? "the entire lawn" : yard === "partial" ? "part of the lawn (the notes say where)" : `the ${yard} yard only`} from now on: the work orders still to come (product amounts and time with them) and every renewal. Rounds for one part already (flea &amp; tick) keep theirs.</span>}
           {yardNote && yardChanged && <span className="muted" style={{ fontSize: 13 }} data-yard-prices-note>{yardNote}</span>}
         </div>
       )}
@@ -1429,7 +1440,7 @@ function EditPrices({ e, today, onClose, onDone }: { e: Enrollment; today: strin
       </div>
       <ErrorBox error={save.error ?? (bad ? "Check the prices: each needs an amount of 0 or more." : null)} />
       <div className="row">
-        <button className="btn primary" disabled={save.busy || (!changed.length && !yardChanged) || bad}>{save.busy ? "Saving…" : !changed.length ? (yardChanged ? `Change to ${YARD_LABELS[yard as Yard].toLowerCase()}` : "Change prices") : `${yardChanged ? `${YARD_LABELS[yard as Yard]}, and change` : "Change"} ${changed.length} price${changed.length === 1 ? "" : "s"} ${kind === "temporary" ? "for this season" : when}`}</button>
+        <button className="btn primary" disabled={save.busy || (!changed.length && !yardChanged) || bad}>{save.busy ? "Saving…" : !changed.length ? (yardChanged ? `Change to ${PACKAGE_YARD_LABELS[yard as PackageYard].toLowerCase()}` : "Change prices") : `${yardChanged ? `${PACKAGE_YARD_LABELS[yard as PackageYard]}, and change` : "Change"} ${changed.length} price${changed.length === 1 ? "" : "s"} ${kind === "temporary" ? "for this season" : when}`}</button>
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
       </div>
       {(history.data?.items.length ?? 0) > 0 && (

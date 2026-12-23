@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PROPERTY_TREAT } from "./lawnArea";
 import { optionalTaxRateSchema } from "./tax";
 import { normalizePhone } from "./phone";
 import { formatMoney } from "./money";
@@ -239,6 +240,8 @@ const propertyFields = z.object({
   tagIds: z.array(z.string().uuid()).max(50).default([]),
   /** Sales tax rate where the property is (blank: the customer's, else the company default). */
   taxRate: optionalTaxRateSchema,
+  /** Where to treat (the master for every whole-lawn service here): one of PROPERTY_TREAT; blank or "whole" = the entire lawn. */
+  lawnArea: z.preprocess((v) => (typeof v === "string" && !v.trim() ? null : v), z.enum(PROPERTY_TREAT).nullable()).optional(),
 });
 
 export const propertySchema = propertyFields;

@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { aliasedTable, and, arrayContains, arrayOverlaps, asc, desc, eq, ilike, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
-import { propertyTypeForKind, NOTICE_CHANNELS, NO_CARD_REASONS, assignmentSchema, bringBackResultText, bringBackSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, toE164, type CustomValues } from "@crewdesk/shared";
+import { propertyTypeForKind, NOTICE_CHANNELS, PROPERTY_TREAT, NO_CARD_REASONS, assignmentSchema, bringBackResultText, bringBackSchema, cancelSchema, customerName, endAssignmentSchema, formatAddress, lawnTotal, propertyContactSchema, propertyCreateSchema, propertySchema, splitPropertyValues, toE164, type CustomValues } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
 import { fieldsFor, newRecordCustom, propertyColumnChanges, updatedCustom } from "../lib/customFields";
@@ -113,7 +113,7 @@ async function ownColumns(companyId: string, raw: unknown, cleaned: CustomValues
  * size can come from a saved Property Measure.
  */
 /** The property's own words that can be emptied: the label, city, ZIP and the notes for the crew. */
-const CLEARABLE = ["name", "propertyType", "city", "zip", "gateCode", "pets", "accessNotes", "notes"] as const;
+const CLEARABLE = ["name", "propertyType", "city", "zip", "gateCode", "pets", "accessNotes", "notes", "lawnArea"] as const;
 
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
@@ -300,6 +300,21 @@ const routes: FastifyPluginAsync = async (app) => {
     const at = await locateAddress(formatAddress(p)).catch(() => null);
     if (!at) throw new HttpError(404, "That address couldn't be found on the map. Zoom in and click where the property is instead");
     return { lat: at.lat, lng: at.lng };
+  });
+
+  /**
+   * Where to treat here, the property's master: every service priced from the whole lawn is done on this part at
+   * every package and work order, unless the customer's package, the package or the service says otherwise.
+   * Work orders already made keep what they were made with; the next ones follow.
+   */
+  app.put<{ Params: { id: string } }>("/:id/lawn-area", async (req) => {
+    const { lawnArea } = parse(z.object({ lawnArea: z.enum(PROPERTY_TREAT) }), req.body);
+    const p = await propertyInCompany(db, req.user.companyId, req.params.id);
+    if ((lawnArea === "front" || lawnArea === "back") && (lawnArea === "front" ? p.frontSqFt : p.backSqFt) == null) {
+      throw new HttpError(400, `This property has no ${lawnArea === "front" ? "Front" : "Back"} Lawn ft yet. Fill it in (or measure it) first, so the work is priced and sized for that yard.`);
+    }
+    await db.update(properties).set({ lawnArea: lawnArea === "whole" ? null : lawnArea, updatedAt: new Date() }).where(eq(properties.id, p.id));
+    return { lawnArea };
   });
 
   /** How the customer hears about a chemical application here: email, text, printed or none. */

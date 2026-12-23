@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { MoveWorkTicks, type AssignCounts } from "@/components/assign-truck";
 import {
-  NOTICE_CHANNELS, NOTICE_CHANNEL_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, followPropertyTotal, formatCustomValue, formatTaxRate, propertyFieldValues,
+  NOTICE_CHANNELS, NOTICE_CHANNEL_LABELS, NOTIFY_BEFORE, NOTIFY_BEFORE_LABELS, PROPERTY_TREAT, PROPERTY_TREAT_LABELS, followPropertyTotal, formatCustomValue, formatTaxRate, propertyFieldValues,
   type CustomFieldDef, type CustomValue, type CustomValues, type NotifyBefore, type PreferredPayment,
 } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -36,7 +36,7 @@ type Property = {
   lat?: number | null; lng?: number | null;
   mapCode: string | null; mapCodeManual: boolean; frontSqFt: number | null; backSqFt: number | null; otherSqFt: number | null; lawnSqFt: number | null;
   gateCode: string | null; pets: string | null; accessNotes: string | null; notes: string | null;
-  measurementId: string | null; preferredCrewId?: string | null; notifyBefore?: NotifyBefore | null; chemicalNotice?: string | null;
+  measurementId: string | null; preferredCrewId?: string | null; notifyBefore?: NotifyBefore | null; chemicalNotice?: string | null; lawnArea?: string | null;
   cardExemptReason?: string | null; cardExemptAt?: string | null;
   /** Why it has no card on file that counts (only when one is required and it isn't exempt). */
   needsCard?: string | null;
@@ -264,6 +264,19 @@ export function PropertyBox({ property: p, tags, onSaved, aside }: { property: P
             <option value="">Same as the customer{billTo?.notifyBefore ? ` (${NOTIFY_BEFORE_LABELS[billTo.notifyBefore]})` : ""}</option>
             {NOTIFY_BEFORE.map((x) => <option key={x} value={x}>{NOTIFY_BEFORE_LABELS[x]}</option>)}
           </select>
+        </div>
+        {/* The master for the whole-lawn services here; a package, the package or the service can still say otherwise. */}
+        <div className="prop-item" aria-label="Where to treat">
+          <label className="prop-label" htmlFor="prop-treat" title="Where every entire-lawn service is done at this property, unless the customer's package, the package or the service says otherwise">Where to treat</label>
+          <select id="prop-treat" value={p.lawnArea ?? "whole"} disabled={act.busy}
+            onChange={(e) => act.run(async () => { await api(`/properties/${p.id}/lawn-area`, { method: "PUT", body: { lawnArea: e.target.value } }); onSaved(); })}>
+            {PROPERTY_TREAT.map((x) => <option key={x} value={x}>{PROPERTY_TREAT_LABELS[x]}</option>)}
+          </select>
+          <span className="muted prop-hint">
+            {p.lawnArea === "partial" ? "Priced from the total; the tech is told to read the notes for where."
+              : p.lawnArea === "front" || p.lawnArea === "back" ? `Priced from and done on the ${p.lawnArea} yard only. A package or service for another part of the yard (flea & tick in the back) still goes there.`
+              : "Every entire-lawn service here. A customer's package, a package or a service can still say otherwise."}
+          </span>
         </div>
         {/* data-lkey: it was called "After a chemical application"; the key keeps its place in layouts saved under that name. */}
         <div className="prop-item" aria-label="Chemical Notice" data-lkey="After a chemical application">

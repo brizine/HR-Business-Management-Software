@@ -1669,6 +1669,11 @@ export const properties = pgTable(
     billingEmail: text("billing_email"),
     /** Overrides the customer's: "none", "text" or "call". */
     notifyBefore: text("notify_before"),
+    /**
+     * Where to treat (PROPERTY_TREAT): the master for every service priced from the whole lawn here, unless the
+     * customer's package, the package or the service says otherwise (resolveLawnArea). Null: the entire lawn.
+     */
+    lawnArea: text("lawn_area"),
     /** After a chemical application: "email", "text", "printed" or "none" (Chemical Tracking notices). */
     chemicalNotice: text("chemical_notice").notNull().default("none"),
     /** Card on file not required for this property: why, who, when. */
@@ -3347,6 +3352,11 @@ export const packages = pgTable(
     renewalDate: date("renewal_date"),
     /** When it was last renewed (its properties moved on to the next season). */
     renewedAt: timestamp("renewed_at", { withTimezone: true }),
+    /**
+     * Where every round of this package is treated (YARDS), whatever its service says: a back-yard package. Null:
+     * each round goes by its service, then the property's master (resolveLawnArea).
+     */
+    lawnArea: text("lawn_area"),
     active: boolean("active").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: createdAt(),

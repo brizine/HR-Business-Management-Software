@@ -288,6 +288,9 @@ if (ONLY.has("customers")) {
         frontSqFt: num(p["Front Sq Ft"]), backSqFt: num(p["Back Sq Ft"]), otherSqFt: num(p["Other Sq Ft"]), lawnSqFt: num(p["Total Sq Ft (SA)"]) ?? num(p["Front+Back+Other"]),
         pets: blank(p.Pets), billingEmail: emails(p["Property Billing Email"])[0] ?? null, notes: blank(acct), status: p["Property Status"] === "cancelled" ? "cancelled" : "active",
         notifyBefore: notifyBeforeOf(p["Notify Before Service"]),
+        // SA's Service Area → Where to treat, the property's master: FRONT ONLY → the front yard; OTHER → part of
+        // the lawn (SA used it for "not the whole yard", the route sheet notes say where); ENTIRE/blank → entire lawn.
+        lawnArea: /front/i.test(p["Service Area (SA)"] ?? "") ? "front" : /back/i.test(p["Service Area (SA)"] ?? "") ? "back" : /other/i.test(p["Service Area (SA)"] ?? "") ? "partial" : null,
         cardExemptReason: CARD_EXEMPT, cardExemptAt: new Date(),
         custom, updatedAt: new Date(),
       };
