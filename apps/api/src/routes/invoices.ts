@@ -9,7 +9,8 @@ import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { newRecordCustom, updatedCustom } from "../lib/customFields";
 import { companies, creditApplications, customerContacts, customerCredits, customers, invoiceLateFees, invoiceLines, invoicePayments, invoices, paymentRefunds, prepayments, properties, serviceTypes, levelBillingAgreements, visits } from "../db/schema";
-import { authenticate, requireRole } from "../lib/auth";
+import { authenticate, requireOwner, requireRole } from "../lib/auth";
+import { deleteDraftInvoice, deleteInvoiceToBin, deletePaymentToBin } from "../lib/moneyDeletion";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { customerInCompany, type Tx } from "../lib/crm";
@@ -535,13 +536,21 @@ const routes: FastifyPluginAsync = async (app) => {
     return updated;
   });
 
+  /**
+   * Deletes an invoice, to the recycle bin. A draft: anyone who manages invoices. A sent or voided one: the owner
+   * only, for one typed in by mistake; it is voided first and the books follow the void rule (see moneyDeletion).
+   */
   app.delete<{ Params: { id: string } }>("/:id", async (req) => {
     const [inv] = await db.select().from(invoices).where(and(eq(invoices.id, req.params.id), eq(invoices.companyId, req.user.companyId)));
     if (!inv) throw new HttpError(404, "Invoice not found");
-    if (inv.status !== "draft") throw new HttpError(400, "Only drafts can be deleted; void a sent invoice instead");
-    await db.delete(invoices).where(eq(invoices.id, inv.id));
-    return { ok: true };
+    if (inv.status === "draft") return deleteDraftInvoice(req.user.companyId, inv, req.user.sub);
+    if (req.user.role !== "owner") throw new HttpError(403, "Only drafts can be deleted; void a sent invoice instead. (The owner can delete one typed in by mistake.)");
+    return deleteInvoiceToBin(req.user.companyId, inv.id, req.user.sub);
   });
+
+  /** The owner deletes a cash, check or other payment typed in by mistake. Card and bank payments are refunded. */
+  app.post<{ Params: { id: string; paymentId: string } }>("/:id/payments/:paymentId/delete", { preHandler: requireOwner }, async (req) =>
+    deletePaymentToBin(req.user.companyId, req.params.id, req.params.paymentId, req.user.sub));
 
   app.get<{ Params: { id: string } }>("/:id/pdf", async (req, reply) => {
     const data = await pdfInvoice(req.user.companyId, req.params.id);

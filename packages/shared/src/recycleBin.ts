@@ -14,6 +14,8 @@ export const BIN_KINDS = {
   package: "Package",
   customer: "Customer",
   property: "Property",
+  invoice: "Invoice",
+  payment: "Payment",
 } as const;
 export type BinKind = keyof typeof BIN_KINDS;
 export const binKindLabel = (kind: string) => (BIN_KINDS as Record<string, string>)[kind] ?? "Other";

@@ -23,7 +23,8 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
   const [charged, setCharged] = useState<string | null>(null);
   const [refunding, setRefunding] = useState<string | null>(null);
   const [addingCredit, setAddingCredit] = useState(false);
-  const { can } = useAuth();
+  const { can, me } = useAuth();
+  const isOwner = me?.user.role === "owner";
   const taxSettings = useBillingSettings();
   const action = useAction();
   // "Save and send" on the new-invoice page lands here with the send panel open.
@@ -49,7 +50,15 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
         {(inv.status === "sent" || inv.status === "partial") && <button className="btn" onClick={() => setAddingCredit(!addingCredit)}>Add credit</button>}
         <a className="btn" href={`${API_URL}/invoices/${id}/pdf`} target="_blank" rel="noopener noreferrer">PDF</a>
         {editable && <button className="btn" onClick={() => setPanel(panel === "edit" ? null : "edit")}>Edit</button>}
-        {inv.status === "draft" && <button className="btn danger" disabled={action.busy} onClick={() => confirm("Delete this draft?") && action.run(async () => { await api(`/invoices/${id}`, { method: "DELETE" }); router.push("/invoices"); })}>Delete</button>}
+        {inv.status === "draft" && <button className="btn danger" disabled={action.busy} onClick={() => confirm("Delete this draft? It goes to the Recycle Bin, where the owner can put it back.") && action.run(async () => { await api(`/invoices/${id}`, { method: "DELETE" }); router.push("/invoices"); })}>Delete</button>}
+        {/* The owner: an invoice typed in by mistake. Voided first (the books follow the void rule), then to the Recycle Bin. */}
+        {isOwner && inv.status !== "draft" && (inv.status === "void" || inv.paidCents === 0) && (
+          <button className="btn danger" disabled={action.busy} data-delete-invoice title="For an invoice typed in by mistake (the owner only)"
+            onClick={() => confirm(inv.status === "void"
+              ? "Delete this voided invoice? It comes off the customer's history and goes to the Recycle Bin. The books aren't changed again."
+              : "Delete this invoice? For one typed in by mistake.\n\nIt is voided first. In the books, one dated this month comes out; one dated in an earlier month stays in its month and is reversed today.\n\nThen it comes off every list and goes to the Recycle Bin. Put back, it returns as a voided invoice.")
+              && action.run(async () => { await api(`/invoices/${id}`, { method: "DELETE" }); router.push("/invoices"); })}>Delete…</button>
+        )}
         {(inv.status === "sent" || inv.status === "partial") && inv.paidCents === 0 && <button className="btn danger" onClick={() => setPanel(panel === "void" ? null : "void")}>Void</button>}
       </PageHead>
       <ErrorBox error={action.error} />
@@ -142,6 +151,14 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
                     )}
                     {p.status === "completed" && p.method !== "prepaid" && p.amountCents > p.refundedCents && can("admin", "customers") && (
                       <button className="btn" onClick={() => setRefunding(refunding === p.id ? null : p.id)}>Refund</button>
+                    )}
+                    {/* The owner: a payment typed in by mistake. Card and bank payments are refunded, never deleted. */}
+                    {isOwner && p.status !== "pending" && (p.method === "cash" || p.method === "check" || p.method === "other" || p.method === "prepaid") && (
+                      <button className="btn danger" disabled={action.busy} data-delete-payment title="For a payment typed in by mistake (the owner only)"
+                        onClick={() => confirm(p.status === "void" || p.refundedCents >= p.amountCents
+                          ? "Delete this payment record? It comes off the invoice's history and goes to the Recycle Bin. The books aren't changed again."
+                          : "Delete this payment? For one typed in by mistake: no money is paid back.\n\nThe invoice goes back to owing it. In the books, one dated this month comes out; one dated in an earlier month stays on its day and is reversed today.\n\nThen it goes to the Recycle Bin.")
+                          && action.run(async () => { await api(`/invoices/${id}/payments/${p.id}/delete`, { body: {} }); invoice.reload(); })}>Delete</button>
                     )}
                   </div>
                   <RefundLines refunds={p.refunds ?? []} />

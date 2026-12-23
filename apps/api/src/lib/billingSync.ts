@@ -468,15 +468,17 @@ async function syncRefundEntries(conn: Conn, companyId: string, p: typeof invoic
     : p.method === "check" ? `check${p.reference ? ` ${p.reference}` : ""}` : p.method === "cash" ? "cash" : "payment";
   const paid = `the ${dollarsText(p.amountCents)} ${how} payment on invoice ${inv?.number ?? ""}`.replace(/\s+$/, "");
   for (const r of todo) {
-    const what = !r.stripeRefundId ? "Refund paid back to the customer"
+    // A payment entered by mistake and deleted: reversed on that day with the same entries, said as what it is.
+    const mistake = r.reason === "entered_by_mistake";
+    const what = mistake ? "Entered by mistake, reversed" : !r.stripeRefundId ? "Refund paid back to the customer"
       : `Refund to ${p.methodDetail ?? (p.method === "ach" ? "their bank account" : "their card")} through Stripe${r.createdById ? "" : " (made in Stripe's dashboard)"}`;
     if (!r.bigcapitalJournalId) {
       const id = await conn.bc.createJournal({
-        date: r.refundedOn, reference: `Invoice ${inv?.number ?? ""} refund`.replace("  ", " "),
+        date: r.refundedOn, reference: `Invoice ${inv?.number ?? ""} ${mistake ? "payment reversed" : "refund"}`.replace("  ", " "),
         description: `${what}: ${dollarsText(r.amountCents)} of ${paid}${r.note ? ` · ${r.note}` : ""}`,
         lines: [
-          { accountId: receivable, debitCents: r.amountCents, contactId: customerBcId, note: `Refunded: owed again on invoice ${inv?.number ?? ""}`.trim() },
-          { accountId: deposit, creditCents: r.amountCents, note: r.stripeRefundId ? "Refunded through Stripe" : "Paid back by the office" },
+          { accountId: receivable, debitCents: r.amountCents, contactId: customerBcId, note: `${mistake ? "Entered by mistake" : "Refunded"}: owed again on invoice ${inv?.number ?? ""}`.trim() },
+          { accountId: deposit, creditCents: r.amountCents, note: mistake ? "Entered by mistake: reversed" : r.stripeRefundId ? "Refunded through Stripe" : "Paid back by the office" },
         ],
       });
       if (!id) throw new BigcapitalError("Bigcapital didn't return the refund journal's id");
@@ -485,10 +487,12 @@ async function syncRefundEntries(conn: Conn, companyId: string, p: typeof invoic
     if (!r.bigcapitalInJournalId) {
       const id = await conn.bc.createJournal({
         date: p.receivedOn, reference: `Invoice ${inv?.number ?? ""} payment`.replace("  ", " "),
-        description: `${dollarsText(r.amountCents)} of ${paid}, refunded on ${r.refundedOn}. The payment here is for what was kept; with this, the day still shows all that came in.`,
+        description: mistake
+          ? `${dollarsText(r.amountCents)} of ${paid}, entered by mistake and reversed on ${r.refundedOn}. With this, the day still shows what was recorded on it.`
+          : `${dollarsText(r.amountCents)} of ${paid}, refunded on ${r.refundedOn}. The payment here is for what was kept; with this, the day still shows all that came in.`,
         lines: [
-          { accountId: deposit, debitCents: r.amountCents, note: "Received, later refunded" },
-          { accountId: receivable, creditCents: r.amountCents, contactId: customerBcId, note: "Received, later refunded" },
+          { accountId: deposit, debitCents: r.amountCents, note: mistake ? "Recorded, later reversed" : "Received, later refunded" },
+          { accountId: receivable, creditCents: r.amountCents, contactId: customerBcId, note: mistake ? "Recorded, later reversed" : "Received, later refunded" },
         ],
       });
       if (!id) throw new BigcapitalError("Bigcapital didn't return the journal's id");

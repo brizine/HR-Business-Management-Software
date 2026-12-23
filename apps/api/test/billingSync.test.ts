@@ -660,3 +660,146 @@ describe("Bigcapital billing sync", () => {
     await db.update(customerCredits).set({ bigcapitalCreditNoteId: null }).where(eq(customerCredits.id, stays.id));
   });
 });
+
+describe("the owner deletes money typed in by mistake", () => {
+  const email2 = (n: string) => `${n}-${randomUUID().slice(0, 8)}@del.test`;
+  const today = async () => (await call("GET", "/my-day", "owner")).body.today as string;
+  const bin = async (query = "") => (await call("GET", `/recycle-bin${query}`, "owner")).body.items as any[];
+  const toBooks = (from: number) => calls.slice(from).filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path.split("/")[1]}`);
+
+  beforeAll(async () => {
+    const e = email2("admin");
+    await call("POST", "/employees", "owner", { firstName: "Ada", lastName: "Admin", email: e, password: "password123", role: "admin" });
+    T.admin = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: e, password: "password123" } })).json().token;
+    // A customer of their own: nothing on their account from the tests above.
+    ID.mia = (await call("POST", "/customers", "owner", { firstName: "Mia", lastName: "Mistake", email: email2("mia"), billingStreet: "9 Elm St", billingCity: "Norman", billingZip: "73069", property: { street: "9 Elm St", city: "Norman", zip: "73069", lawnSqFt: 8000 } })).body.id;
+    expect(ID.mia).toBeTruthy();
+  });
+
+  it("an invoice dated this month is voided, comes out of the books and goes to the recycle bin; put back, it is a voided invoice", async () => {
+    const day = await today();
+    const id = await sentInvoice(ID.mia, [{ description: "Typed twice", quantity: 1, unitPriceCents: 12000, incomeAccountCode: "4200" }], { issueDate: day, dueDate: day });
+    const before = (await call("GET", `/invoices/${id}`, "owner")).body;
+    expect(before.bigcapitalInvoiceId).toBeTruthy();
+    // Only the owner, whatever someone's level in billing.
+    const refused = await call("DELETE", `/invoices/${id}`, "admin");
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toMatch(/owner can delete one typed in by mistake/);
+    const n = calls.length;
+    expect((await call("DELETE", `/invoices/${id}`, "owner")).body).toEqual({ ok: true, books: "out of the books" });
+    expect(toBooks(n)).toEqual(["DELETE sale-invoices"]);
+    expect(last("DELETE", "/sale-invoices")!.path).toBe(`/sale-invoices/${before.bigcapitalInvoiceId}`);
+    expect((await call("GET", `/invoices/${id}`, "owner")).status).toBe(404);
+    const [entry] = await bin("?kind=invoice");
+    expect(entry.label).toBe(`Invoice #${before.number}: Mia Mistake`);
+    expect(entry.detail).toMatch(/^\$120\.00 · dated .* · voided, out of the books$/);
+    // Put back: the record returns, voided. The books aren't touched again.
+    const m = calls.length;
+    expect((await call("POST", `/recycle-bin/${entry.id}/restore`, "owner", {})).status).toBe(200);
+    expect((await call("GET", `/invoices/${id}`, "owner")).body).toMatchObject({ status: "void", voidReason: "Entered by mistake (deleted)", number: before.number });
+    await retryBillingSyncs();
+    expect(toBooks(m)).toEqual([]);
+    // Deleted again (already void): nothing more for the books.
+    expect((await call("DELETE", `/invoices/${id}`, "owner")).body).toEqual({ ok: true, books: "nothing more for the books" });
+    expect(toBooks(m)).toEqual([]);
+    expect((await bin("?kind=invoice"))[0].detail).toMatch(/already void/);
+  });
+
+  it("an invoice dated in an earlier month stays in its month and is reversed on the day it was deleted", async () => {
+    const day = await today();
+    const id = await sentInvoice(ID.mia, [{ description: "Wrong customer", quantity: 1, unitPriceCents: 9000, incomeAccountCode: "4000" }]);
+    const before = (await call("GET", `/invoices/${id}`, "owner")).body;
+    expect(before.issueDate.slice(0, 7) < day.slice(0, 7)).toBe(true);
+    const n = calls.length;
+    const r = (await call("DELETE", `/invoices/${id}`, "owner")).body;
+    expect(r.books).toMatch(/^reversed in the books on /);
+    expect(toBooks(n)).toEqual(["POST credit-notes", "POST credit-notes"]);
+    expect(calls.slice(n).find((c) => c.method === "POST" && c.path === "/credit-notes")!.body).toMatchObject({ creditNoteDate: day, creditNoteNumber: `VOID-${before.number}` });
+    // The invoice itself is never removed from the earlier month.
+    expect(calls.slice(n).some((c) => c.method === "DELETE")).toBe(false);
+    expect((await call("GET", `/invoices/${id}`, "owner")).status).toBe(404);
+    expect((await bin("?kind=invoice"))[0].detail).toMatch(/voided, reversed in the books on /);
+  });
+
+  it("an invoice with a payment on it is held until the payment is dealt with; a draft goes straight to the bin", async () => {
+    const id = await sentInvoice(ID.mia, [{ description: "Paid one", quantity: 1, unitPriceCents: 5000, incomeAccountCode: "4000" }]);
+    await call("POST", `/invoices/${id}/payments`, "owner", { amountCents: 5000, method: "cash", receivedOn: "2026-03-05" });
+    await flushBillingSync();
+    const held = await call("DELETE", `/invoices/${id}`, "owner");
+    expect(held.status).toBe(400);
+    expect(held.body.error).toMatch(/payments on it/);
+    const draft = (await call("POST", "/invoices", "owner", { customerId: ID.mia, issueDate: "2026-03-02", dueDate: "2026-03-17", lines: [{ description: "Never sent", quantity: 1, unitPriceCents: 1000 }] })).body;
+    const n = calls.length;
+    expect((await call("DELETE", `/invoices/${draft.id}`, "admin")).body).toEqual({ ok: true });
+    expect(toBooks(n)).toEqual([]);
+    expect((await bin("?kind=invoice"))[0]).toMatchObject({ label: "Draft invoice: Mia Mistake", detail: "$10.00 · never sent", deletedBy: "Ada Admin" });
+  });
+
+  it("a check dated this month is voided and comes out of the books", async () => {
+    const day = await today();
+    const id = await sentInvoice(ID.mia, [{ description: "Round", quantity: 1, unitPriceCents: 7000, incomeAccountCode: "4000" }], { issueDate: day, dueDate: day });
+    const p = (await call("POST", `/invoices/${id}/payments`, "owner", { amountCents: 7000, method: "check", reference: "881", receivedOn: day })).body.payment;
+    await flushBillingSync();
+    const [row] = await db.select().from(invoicePayments).where(eq(invoicePayments.id, p.id));
+    expect(row.bigcapitalPaymentId).toBeTruthy();
+    expect((await call("POST", `/invoices/${id}/payments/${p.id}/delete`, "admin", {})).status).toBe(403);
+    const n = calls.length;
+    expect((await call("POST", `/invoices/${id}/payments/${p.id}/delete`, "owner", {})).body).toEqual({ ok: true, books: "out of the books" });
+    expect(toBooks(n)).toEqual(["DELETE payments-received"]);
+    expect(await db.select().from(invoicePayments).where(eq(invoicePayments.id, p.id))).toEqual([]);
+    expect((await call("GET", `/invoices/${id}`, "owner")).body).toMatchObject({ paidCents: 0, status: "sent" });
+    const [entry] = await bin("?kind=payment");
+    expect(entry.label).toMatch(/^Payment: \$70\.00 check 881 on invoice #\d+, Mia Mistake$/);
+    expect(entry.detail).toMatch(/· out of the books$/);
+    expect((await call("POST", `/recycle-bin/${entry.id}/restore`, "owner", {})).status).toBe(200);
+    expect((await db.select().from(invoicePayments).where(eq(invoicePayments.id, p.id)))[0]).toMatchObject({ status: "void", bigcapitalPaymentId: null });
+    expect((await call("GET", `/invoices/${id}`, "owner")).body.paidCents).toBe(0);
+  });
+
+  it("a check dated in an earlier month is reversed on the day it was deleted, and its own day still shows what was recorded", async () => {
+    const day = await today();
+    const id = await sentInvoice(ID.mia, [{ description: "Round", quantity: 1, unitPriceCents: 8000, incomeAccountCode: "4000" }]);
+    const p = (await call("POST", `/invoices/${id}/payments`, "owner", { amountCents: 8000, method: "check", reference: "990", receivedOn: "2026-03-14" })).body.payment;
+    await flushBillingSync();
+    // The books are down: nothing is deleted, and it says why.
+    failJournals = true;
+    const down = await call("POST", `/invoices/${id}/payments/${p.id}/delete`, "owner", {});
+    expect(down.status).toBe(409);
+    expect(down.body.error).toMatch(/books \(Bigcapital\) haven't taken this yet, so the payment wasn't deleted: .*restarting/);
+    expect(await db.select({ id: invoicePayments.id }).from(invoicePayments).where(eq(invoicePayments.id, p.id))).toHaveLength(1);
+    failJournals = false;
+    // Pressed again: the same reversal goes through (made once), then the record goes.
+    const n = calls.length;
+    const r = (await call("POST", `/invoices/${id}/payments/${p.id}/delete`, "owner", {})).body;
+    expect(r).toEqual({ ok: true, books: expect.any(String) });
+    expect(toBooks(n)).toEqual(["POST manual-journals", "POST manual-journals", "DELETE payments-received"]);
+    const [out, came] = calls.slice(n).filter((c) => c.method === "POST");
+    expect(out.body).toMatchObject({ date: day });
+    expect(out.body.description).toContain("Entered by mistake, reversed: $80.00 of the $80.00 check 990 payment on invoice");
+    expect(came.body).toMatchObject({ date: "2026-03-14" });
+    expect(came.body.description).toContain(`entered by mistake and reversed on ${day}`);
+    expect(JSON.stringify([out.body, came.body])).not.toMatch(/[Rr]efund|[Pp]aid back/);
+    expect(await db.select().from(invoicePayments).where(eq(invoicePayments.id, p.id))).toEqual([]);
+    expect((await call("GET", `/invoices/${id}`, "owner")).body.paidCents).toBe(0);
+    const [entry] = await bin("?kind=payment");
+    expect(entry.detail).toMatch(/^Received Mar 14, 2026 · /);
+    // Put back: a payment reversed in full, with the note of why. Nothing new for the books.
+    const m = calls.length;
+    await call("POST", `/recycle-bin/${entry.id}/restore`, "owner", {});
+    expect((await db.select().from(invoicePayments).where(eq(invoicePayments.id, p.id)))[0]).toMatchObject({ status: "completed", amountCents: 8000, refundedCents: 8000 });
+    expect((await db.select().from(paymentRefunds).where(eq(paymentRefunds.paymentId, p.id))).map((x) => [x.reason, x.refundedOn, x.amountCents])).toEqual([["entered_by_mistake", day, 8000]]);
+    await retryBillingSyncs();
+    expect(toBooks(m)).toEqual([]);
+  });
+
+  it("card and bank payments are never deleted", async () => {
+    const id = await sentInvoice(ID.mia, [{ description: "Round", quantity: 1, unitPriceCents: 4000, incomeAccountCode: "4000" }]);
+    const [inv] = await db.select().from(invoices).where(eq(invoices.id, id));
+    const [card] = await db.insert(invoicePayments).values({ companyId: inv.companyId, invoiceId: id, customerId: inv.customerId, receivedOn: "2026-03-13", amountCents: 4000, method: "card", methodDetail: "Visa ·· 4242", stripePaymentId: `pi_${randomUUID().slice(0, 8)}`, status: "completed" }).returning();
+    const r = await call("POST", `/invoices/${id}/payments/${card.id}/delete`, "owner", {});
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBe("Card and bank payments moved real money: they are refunded, not deleted");
+    expect(await db.select({ id: invoicePayments.id }).from(invoicePayments).where(eq(invoicePayments.id, card.id))).toHaveLength(1);
+  });
+});
+

@@ -557,7 +557,8 @@ it, so you can put it back.
 
 - **What goes there today:** clock punches, attendance days, extra pay and pay periods (deleting any of these is the
   owner's alone); work orders (a finished one is the owner's to delete), to-dos and packages, whoever deletes them;
-  customers and properties (with their history: the owner only). More kinds of record are being added.
+  customers and properties (with their history: the owner only); draft invoices, and invoices and cash or check
+  payments typed in by mistake (the owner only; see Invoices). More kinds of record are being added.
 - **The list** is newest first: what it was, when it was deleted and who deleted it. **Show** narrows it to one
   kind, and **Search** finds a name, a date or the person who deleted it.
 - **Put back** returns an item as it was, with what went with it: a punch with its breaks, an attendance day with its
@@ -1899,6 +1900,16 @@ billing; admins change prices).
   - **In the portal**, a customer with unpaid invoices has a **Statement (PDF)** button for their own, on Billing.
 - **Editing and voiding:** a draft, or a sent invoice with no payments, can be edited (send it again afterwards).
   **Void** keeps a sent invoice on record with a reason and stops it counting as owed; void its payments first.
+  **Delete…** on a sent or voided invoice, and **Delete** on a cash, check or other payment (both the owner only), are
+  for one typed in by mistake, where you don't want it left in the history. Crewdesk voids it first and the books
+  follow the same rule as a void: dated this month, it comes out of the books; dated in an earlier month, it stays in
+  its month as reported and is reversed on the day you delete it (an invoice with a VOID credit note; a payment with
+  dated entries worded "Entered by mistake", so no refund is shown). Then the record goes to the
+  [Recycle Bin](#recycle-bin). Delete an invoice's payments before the invoice. If Bigcapital can't be reached, it
+  isn't deleted: Crewdesk says so and tries the books again by itself; press Delete again afterwards. Put back from
+  the bin, a record returns as it was deleted (a voided invoice, a voided or reversed payment) and the books aren't
+  changed again; one you wanted after all is entered again. Card and bank payments moved real money, so they are
+  refunded, never deleted. A draft invoice's **Delete** (anyone who manages invoices) goes to the Recycle Bin too.
 - **Statuses:** Draft, Unpaid, Overdue (past the due date), Partly paid, Paid, Void. The tabs (Open, Overdue, Drafts,
   To mail, Paid, Void, All) and search (invoice number, customer, address, PO) find them; the total due shows at the top.
   Beside the search are two more filters: **Tag** (invoices whose customer has the tag, or whose property has it)
