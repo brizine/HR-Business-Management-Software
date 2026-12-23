@@ -1371,7 +1371,9 @@ function PackageSettings({ e, today, onChanged, onUnsaved, onSaver, onPricesUnsa
   };
   useEffect(() => { onSaver?.(changed ? { blocked: () => null, save: put } : null); });
   useEffect(() => () => onSaver?.(null), [onSaver]);
-  const yard = e.yard === "mixed" ? "Some rounds on part of the yard" : PACKAGE_YARD_LABELS[e.yard ?? "inherit"];
+  // "Follows the property" says what that comes to today (the property's Where to treat, or the package's own area).
+  const inheritedLabel = e.inherited ? `${YARD_LABELS[(e.inherited.lawnArea as Yard) in YARD_LABELS ? (e.inherited.lawnArea as Yard) : "whole"]} (follows the ${e.inherited.source === "package" ? "package" : "property"})` : PACKAGE_YARD_LABELS.inherit;
+  const yard = e.yard === "mixed" ? "Some rounds on part of the yard" : (e.yard ?? "inherit") === "inherit" ? inheritedLabel : PACKAGE_YARD_LABELS[e.yard ?? "inherit"];
   return (
     <div className="stack" data-package-settings>
       <form className="stack" onSubmit={(ev) => { ev.preventDefault(); if (onSaveAll) onSaveAll(); else save.run(put); }}>
@@ -1520,7 +1522,7 @@ function EditPrices({ e, today, onClose, onDone, onUnsaved, onSaver }: { e: Enro
         <div className="stack" style={{ gap: 4 }} data-package-yard-pick>
           <label className="row" style={{ gap: 8 }}>Yard
             <select value={yard} disabled={save.busy} onChange={(ev) => pickYard(ev.target.value as PackageYard | "mixed")} style={{ width: "auto" }}>
-              {PACKAGE_YARDS.map((y) => <option key={y} value={y}>{y === "inherit" && e.inherited ? `Follows the property (${YARD_LABELS[(e.inherited.lawnArea as Yard) in YARD_LABELS ? (e.inherited.lawnArea as Yard) : "whole"]}${e.inherited.source === "package" ? ", from the package" : ""})` : PACKAGE_YARD_LABELS[y]}</option>)}
+              {PACKAGE_YARDS.map((y) => <option key={y} value={y}>{y === "inherit" && e.inherited ? `${YARD_LABELS[(e.inherited.lawnArea as Yard) in YARD_LABELS ? (e.inherited.lawnArea as Yard) : "whole"]} (follows the ${e.inherited.source === "package" ? "package" : "property"})` : PACKAGE_YARD_LABELS[y]}</option>)}
               {yardWas === "mixed" && <option value="mixed">Mixed (rounds differ)</option>}
             </select>
           </label>
