@@ -12,6 +12,7 @@ import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Badge, Empty, ErrorBox, PageHead, formValues } from "@/components/ui";
 import { InviteResult } from "@/components/invite-result";
+import { DeleteWithHistory, useCanDelete } from "@/components/delete-with-history";
 import { HwToggle } from "@/components/automation-bits";
 import { Icon } from "@/components/icons";
 import type { BuilderKit } from "@/components/email-builder";
@@ -251,6 +252,9 @@ export default function Hiring() {
 
   const [hiring, setHiring] = useState<any>(null);
   const [hired, setHired] = useState<any>(null);
+  // The owner, with Deleting switched on (Settings → Recycle Bin): an applicant entered by mistake, or a duplicate.
+  const canDelete = useCanDelete();
+  const [deleting, setDeleting] = useState<string | null>(null);
   const staff = useApi<any[]>(can("admin", "people") ? "/employees" : null);
 
   const list = jobs.data ?? [];
@@ -379,6 +383,7 @@ export default function Hiring() {
                         </select>
                       )}
                       {stage === "offer" && can("admin", "hiring") && <button className="btn sm primary" onClick={() => { setHired(null); setHiring(a); }}>Hire</button>}
+                      {canDelete && <button type="button" className="btn sm danger" data-delete-applicant title="Delete this applicant, to the Recycle Bin (the owner only)" onClick={() => setDeleting(a.id)}>Delete…</button>}
                     </div>
                   </div>
                 ))}
@@ -387,6 +392,7 @@ export default function Hiring() {
           </div>
         </>
       )}
+      {deleting && <DeleteWithHistory kind="applicant" id={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); applicants.reload(); jobs.reload(); }} />}
     </>
   );
 }

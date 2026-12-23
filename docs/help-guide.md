@@ -586,7 +586,8 @@ it, so you can put it back.
 - **An employee's note** is listed without its words ("Employee note on Sam Hill"): nobody reads the notes kept
   about themselves, the owner included. Put back, it is on the employee's profile again.
 - **People and fleet records entered by mistake:** with Deleting on, the owner has **Delete…** at the top of an employee's page and a
-  vehicle's or piece of equipment's page, and on an open repair order. The box lists what is deleted with it (a
+  vehicle's or piece of equipment's page, on an open repair order, on each row of the **Inspections** page, and on
+  an applicant's card under **Hiring**. The box lists what is deleted with it (a
   vehicle's inspections, repair orders, fuel entries, meter readings and documents, for example) and anything that
   stays without its link, and it all goes to the bin as one item. An employee who has clock punches, extra pay or
   time off requests can't be deleted: delete those first if they were mistakes too, or make the employee inactive,
@@ -5990,6 +5991,9 @@ template, and one-click hire.
   an applicant to another template, for example from the My Next Career row to a job that has opened.
 - **Blank application** prints the template's application with lines to write on and a signature box,
   for someone applying on paper. **Add applicant** adds a person by hand; they have no signed application.
+- **Delete…** on an applicant's card (the owner only, with [Deleting](#recycle-bin) turned on) is for one entered by
+  mistake, or a duplicate. The applicant goes to the Recycle Bin with their signed application and can be put
+  back. For anyone else you don't want on the board, move the card to **Rejected**, which keeps the record.
 - **Hire** (on a card in Offer) makes the employee, starts the onboarding checklist and sends the invite,
   as before. Their signed application is copied into their documents as "Employment application".
 - **Delete** shows on a template with no applicants. One with applicants is switched off instead, so
@@ -6142,6 +6146,10 @@ new tab (until Bigcapital is connected, the link opens Settings → Integrations
 
 Pre-trip / pre-use checklists, mostly done in the phone app. Any failed item opens a repair order
 automatically.
+
+- **Delete…** on an inspection's row (the owner only, with [Deleting](#recycle-bin) turned on) is for one entered
+  by mistake, such as one done on the wrong vehicle. It goes to the Recycle Bin, named by its vehicle, day and
+  result, and can be put back. A repair order it opened stays.
 
 ## Phone App
 

@@ -4,6 +4,7 @@ import { DEFAULT_INSPECTION_ITEMS } from "@crewdesk/shared";
 import { api, fmtDateTime } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
+import { DeleteWithHistory, useCanDelete } from "@/components/delete-with-history";
 
 const NO_FILTERS = { q: "", asset: "", inspector: "", result: "", item: "", from: "", to: "" };
 const ymd = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -12,6 +13,9 @@ export default function Inspections() {
   const list = useApi<any[]>("/inspections");
   const assets = useApi<any[]>("/assets");
   const [doing, setDoing] = useState(false);
+  // The owner, with Deleting switched on (Settings → Recycle Bin): an inspection entered by mistake.
+  const canDelete = useCanDelete();
+  const [deleting, setDeleting] = useState<string | null>(null);
   const { busy, error, run } = useAction();
   const [filters, setFilters] = useState(NO_FILTERS);
   const setFilter = (patch: Partial<typeof NO_FILTERS>) => setFilters((f) => ({ ...f, ...patch }));
@@ -113,7 +117,7 @@ export default function Inspections() {
       <div className="card tablewrap">
         {rows.length ? (
           <table>
-            <thead><tr><th>When</th><th>Asset</th><th>Inspector</th><th>Result</th><th>Defects</th></tr></thead>
+            <thead><tr><th>When</th><th>Asset</th><th>Inspector</th><th>Result</th><th>Defects</th>{canDelete && <th />}</tr></thead>
             <tbody>{rows.map(({ inspection: i, assetName, inspector }) => (
               <tr key={i.id}>
                 <td>{fmtDateTime(i.createdAt)}</td>
@@ -121,11 +125,13 @@ export default function Inspections() {
                 <td>{inspector?.firstName} {inspector?.lastName}</td>
                 <td><Badge value={i.passed ? "passed" : "failed"} /></td>
                 <td className="muted">{i.items.filter((x: any) => !x.ok).map((x: any) => x.item + (x.note ? ` (${x.note})` : "")).join(", ") || "—"}</td>
+                {canDelete && <td style={{ textAlign: "right" }}><button type="button" className="btn danger sm" data-delete-inspection title="Delete this inspection, to the Recycle Bin (the owner only)" onClick={() => setDeleting(i.id)}>Delete…</button></td>}
               </tr>
             ))}</tbody>
           </table>
         ) : <Empty>{all.length ? "No inspections match your filters." : "No inspections yet."}</Empty>}
       </div>
+      {deleting && <DeleteWithHistory kind="inspection" id={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); list.reload(); }} />}
     </>
   );
 }

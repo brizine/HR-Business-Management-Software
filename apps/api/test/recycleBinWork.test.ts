@@ -330,9 +330,14 @@ describe("the recycle bin: the owner deletes people and fleet records entered by
     const asset = (await call("POST", "/assets", "owner", { name: "Mower 2", type: "small_equipment" })).body;
     const made = (await call("POST", "/inspections", "tech", { assetId: asset.id, items: [{ item: "Blades", ok: true }] })).body;
     const inspId = made.inspection?.id ?? made.id;
-    expect((await preview("inspection", inspId)).body.name).toMatch(/^Inspection of \w{3} \d{1,2}, \d{4}$/);
+    expect((await preview("inspection", inspId)).body.name).toMatch(/^Inspection of Mower 2, \w{3} \d{1,2}, \d{4} \(passed\)$/);
     expect((await del("inspection", inspId)).body).toMatchObject({ deleted: true });
-    expect((await bin("?kind=inspection")).items).toHaveLength(1);
+    const binned = (await bin("?kind=inspection")).items;
+    expect(binned).toHaveLength(1);
+    expect(binned[0].label).toMatch(/^Inspection of Mower 2, .* \(passed\)$/);
+    // Put back, it is on the Inspections list again.
+    expect((await restore(binned[0].id)).status).toBe(200);
+    expect((await call("GET", "/inspections", "owner")).body.some((r: any) => r.inspection.id === inspId)).toBe(true);
   });
 });
 

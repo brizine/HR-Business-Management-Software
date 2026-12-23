@@ -44,7 +44,8 @@ export const OWNER_DELETES: Record<string, Kind> = {
   },
   inspection: {
     table: "inspections",
-    label: (r) => `Inspection of ${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(text(r.created_at)))}`,
+    // `of` is the vehicle or equipment's name, looked up when the record is loaded.
+    label: (r) => `Inspection of ${r.of ? `${text(r.of)}, ` : ""}${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(text(r.created_at)))} (${r.passed ? "passed" : "failed"})`,
     instead: "",
   },
   applicant: {
@@ -72,6 +73,11 @@ async function load(companyId: string, kind: string, id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound("That record");
   const [row] = (await db.execute(sql`select to_jsonb(t) as row from ${sql.identifier(k.table)} t where t.id = ${id} and t.company_id = ${companyId}`)).rows as { row: Row }[];
   if (!row) notFound("That record");
+  // What an inspection was of, for its name in the box and the bin.
+  if (kind === "inspection" && row.row.asset_id) {
+    const [a] = (await db.execute(sql`select name from assets where id = ${text(row.row.asset_id)}`)).rows as { name: string }[];
+    row.row.of = a?.name ?? null;
+  }
   return { k, row: row.row };
 }
 
