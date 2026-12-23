@@ -1,5 +1,5 @@
 "use client";
-import { DeleteWithHistory, useIsOwner } from "@/components/delete-with-history";
+import { DeleteWithHistory, useCanDelete } from "@/components/delete-with-history";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
@@ -38,7 +38,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   const property = useApi<any>(`/properties/${id}`);
   const [cancelling, setCancelling] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const isOwner = useIsOwner();
+  const canDelete = useCanDelete();
   // Reactivate found cancelled work to offer: the Bring back list shows before anything is changed.
   const [reactivating, setReactivating] = useState(false);
   // The power button on an inactive property: Reactivate is asked first.
@@ -113,7 +113,7 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
         </Popover>
         <PowerButton active={p.status !== "cancelled"} what="property" disabled={action.busy}
           onClick={() => { if (p.status !== "cancelled") { setCancelling(true); setAskReactivate(false); } else { setAskReactivate(true); setCancelling(false); } }} />
-        {isOwner && <button type="button" className="btn danger" title="Delete this property and what goes with it, to the Recycle Bin (the owner only)" onClick={() => setDeleting(true)}>Delete…</button>}
+        {canDelete && <button type="button" className="btn danger" title="Delete this property and what goes with it, to the Recycle Bin (the owner only)" onClick={() => setDeleting(true)}>Delete…</button>}
       </PageHead>
       {deleting && <DeleteWithHistory kind="property" id={id} onClose={() => setDeleting(false)} onDone={() => router.push("/properties")} />}
       <ErrorBox error={action.error} />

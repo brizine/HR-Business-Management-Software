@@ -10,7 +10,7 @@ import { cancellationReasons, cancellations, customerContacts, customerCredits, 
 import { billedProperties, cancelCustomer, cancelPreview, cancelReasonFor, customerReactivated } from "../lib/cancelling";
 import { refreshRoutes } from "../lib/dispatch";
 import { bringBack, bringBackList } from "../lib/bringBack";
-import { authenticate, requireOwner, requireRole } from "../lib/auth";
+import { authenticate, requireOwner, requireRole, requireDeleting } from "../lib/auth";
 import { BinEntry } from "../lib/recycleBin";
 import { customerDeletion, deleteCustomerToBin } from "../lib/deletion";
 import { billingSettings } from "../lib/invoices";
@@ -413,7 +413,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { id: string } }>("/:id/deletion", { preHandler: requireOwner }, async (req) => (await customerDeletion(req.user.companyId, req.params.id)).preview);
 
   /** Deletes them and what goes with them, to the recycle bin as one item. Not while there is money on record. */
-  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireOwner }, async (req) => deleteCustomerToBin(req.user.companyId, req.params.id, req.user.sub));
+  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireDeleting }, async (req) => deleteCustomerToBin(req.user.companyId, req.params.id, req.user.sub));
 };
 
 export default routes;

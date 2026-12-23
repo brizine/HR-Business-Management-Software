@@ -21,8 +21,9 @@ import { cancellations, companies, techNoteViews, techNotes, crewMembers, crews,
 import { followTruckDay, myTruckOn } from "../lib/truckDays";
 import { addFormHistory, applyFlags, autoFormIds, emailCopiesAfter, emailEntry, entryPdf, formHistory, formsByVisit, formsFor, formsLocked, formsStillNeeded, syncVisitForms } from "../lib/visitForms";
 import { authenticate, isManager } from "../lib/auth";
-import { binVisits } from "../lib/binItems";
+import { binOne, binVisits, fileWord } from "../lib/binItems";
 import { binTechNote } from "../lib/binMessages";
+import { mustBeDeleting } from "../lib/deleting";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { retimeStops } from "../lib/stopTimes";
 import { callbackLinks, makeCallback } from "../lib/callbacks";
@@ -1206,7 +1207,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const v = await findVisit(req, req.params.id);
     const f = await loadFile(v.id, req.params.fileId);
     if (!canManageVisits(req) && f.uploadedById !== req.user.sub) throw new HttpError(403, "Only whoever added it or a manager can remove it");
-    await db.delete(visitFiles).where(eq(visitFiles.id, f.id));
+    // Its stored file stays until the item is deleted from the recycle bin for good, so it can be put back.
+    await binOne({ companyId: req.user.companyId, byId: req.user.sub }, "file", "visit_files", f.id, `${fileWord(f.contentType)} on work order #${v.number}: ${f.fileName}`, [f.label, f.caption].filter(Boolean).join(" · ") || null);
     return { ok: true };
   });
 
@@ -1220,6 +1222,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { companyId, sub } = req.user;
     const v = await findVisit(req, req.params.id);
     if (v.status === "completed" && req.user.role !== "owner") throw new HttpError(403, "Only the owner can delete a finished work order");
+    if (v.status === "completed") await mustBeDeleting(companyId);
     const live = sql`exists (select 1 from invoices i where i.id = ${visits.invoiceId} and i.status <> 'void')`;
     if (v.invoiceId && (await db.select({ id: visits.id }).from(visits).where(and(eq(visits.id, v.id), live))).length) throw new HttpError(400, "This work order is on an invoice; void the invoice first");
     const following = req.query.scope === "following" && !!v.seriesId && !!v.date;

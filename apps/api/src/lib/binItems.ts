@@ -4,9 +4,9 @@
  */
 import { eq, inArray } from "drizzle-orm";
 import { customerName } from "@crewdesk/shared";
-import type { db } from "../db";
+import { db } from "../db";
 import { customers, todos, visits } from "../db/schema";
-import { BinEntry, binDay } from "./recycleBin";
+import { BinEntry, binDay, binDelete } from "./recycleBin";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export interface BinBy { companyId: string; byId: string }
@@ -61,3 +61,13 @@ export async function binTodos(tx: Tx, by: BinBy, ids: string[], o: { asOne?: bo
   }
   return rows.length;
 }
+
+/**
+ * One everyday record into the bin, in its own transaction: a shift, a file, a contact, a fill-up. `label` and
+ * `detail` are the words the Recycle Bin page shows. Returns whether it was there to delete.
+ */
+export const binOne = (by: BinBy, kind: string, table: string, id: string, label: string, detail?: string | null) =>
+  db.transaction(async (tx) => (await binDelete(tx, { companyId: by.companyId, byId: by.byId, kind, label, detail }, table, [id])) > 0);
+
+/** "Photo" for a picture, "File" for anything else. */
+export const fileWord = (contentType: string | null | undefined) => (contentType?.startsWith("image/") ? "Photo" : "File");

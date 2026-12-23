@@ -8,7 +8,7 @@ import {
 import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { companies, crewMembers, crews, customerTexts, customers, employees, phoneCalls, properties, propertyAssignments, pushTokens, textBatches, textGroupMembers, textGroups, textMedia, textQuickReplies, textThreads } from "../db/schema";
-import { authenticate, isManager, requireOwner, requireRole, roleIn } from "../lib/auth";
+import { authenticate, isManager, requireRole, roleIn, requireDeleting } from "../lib/auth";
 import { binConversation } from "../lib/binMessages";
 import { consentsFor } from "../lib/consents";
 import { recordTextAgreement, textAgreementFor } from "../lib/contactTexting";
@@ -417,7 +417,7 @@ const routes: FastifyPluginAsync = async (app) => {
    * Homeworks' "Delete Messages": the conversation's texts leave Crewdesk for the recycle bin (they stay in
    * Talkroute). The owner's alone, as with anything sent to a customer; everyone else marks a conversation done.
    */
-  app.delete<{ Params: { id: string } }>("/threads/:id", { preHandler: requireOwner }, async (req) => binConversation({ companyId: req.user.companyId, byId: req.user.sub }, req.params.id));
+  app.delete<{ Params: { id: string } }>("/threads/:id", { preHandler: requireDeleting }, async (req) => binConversation({ companyId: req.user.companyId, byId: req.user.sub }, req.params.id));
 
   /** Starts (or finds) the conversation with a customer, someone on the team, or a typed number. */
   app.post("/threads/open", async (req) => {

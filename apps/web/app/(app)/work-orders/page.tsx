@@ -1,5 +1,5 @@
 "use client";
-import { DeleteWithHistory, useIsOwner } from "@/components/delete-with-history";
+import { DeleteWithHistory, useCanDelete } from "@/components/delete-with-history";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { WORK_ORDER_STATUSES } from "@crewdesk/shared";
@@ -93,7 +93,7 @@ const PRIORITIES = ["low", "medium", "high", "critical"];
 function WorkOrders() {
   const { label } = useMenuData();
   const { me, can } = useAuth();
-  const isOwner = useIsOwner();
+  const canDelete = useCanDelete();
   const [deleting, setDeleting] = useState<string | null>(null);
   const params = useSearchParams();
   const highlight = params.get("highlight");
@@ -227,7 +227,7 @@ function WorkOrders() {
                 open === w.id && (
                   <tr key={w.id + "-edit"}><td colSpan={8}>
                     <WorkOrderEditor wo={w} meter={assetMeter} employees={employees.data ?? []} canManage={can("manager", "fleet")} onDone={() => { setOpen(null); list.reload(); }} />
-                    {isOwner && <div style={{ marginTop: 8 }}><button type="button" className="btn danger sm" title="Delete this repair order, to the Recycle Bin (the owner only)" onClick={(ev) => { ev.stopPropagation(); setDeleting(w.id); }}>Delete…</button></div>}
+                    {canDelete && <div style={{ marginTop: 8 }}><button type="button" className="btn danger sm" title="Delete this repair order, to the Recycle Bin (the owner only)" onClick={(ev) => { ev.stopPropagation(); setDeleting(w.id); }}>Delete…</button></div>}
                   </td></tr>
                 ),
               ];

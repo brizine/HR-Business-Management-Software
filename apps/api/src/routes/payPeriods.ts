@@ -6,7 +6,7 @@ import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { accountingPostings, attendanceOverrides, companies, employees, extraPay, payPeriodApprovers, payPeriods, timeEntries } from "../db/schema";
 import { computeAttendance, deleteDay } from "../lib/attendance";
-import { authenticate, requireOwner, requireRole, roleIn } from "../lib/auth";
+import { authenticate, requireOwner, requireRole, roleIn, requireDeleting, mayDelete } from "../lib/auth";
 import { BinEntry, binDay } from "../lib/recycleBin";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { notify, staffWithRole } from "../lib/notify";
@@ -97,7 +97,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return {
       canApprove: isApprover || hasRole(roleIn(req, AREA), "owner"),
       /** Only the owner deletes a pay period entered by mistake (see POST /:id/delete). */
-      canDelete: req.user.role === "owner",
+      canDelete: await mayDelete(req),
       /** For the calendar that shades each pay period. */
       schedule: { frequency: c.frequency as PayFrequency | null, anchorDate: c.anchorDate, paydayOffsetDays: c.paydayOffsetDays },
       // The saved figures stay out of the list (the period's own page shows them).
@@ -123,7 +123,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { approvedLines, ...periodInfo } = row.period;
     return {
       ...periodInfo,
-      canDelete: req.user.role === "owner",
+      canDelete: await mayDelete(req),
       /** Approved periods show the figures saved at approval. */
       locked: row.period.status === "approved" && !!approvedLines,
       approvedBy: row.approver?.firstName ? `${row.approver.firstName} ${row.approver.lastName}` : null,
@@ -226,7 +226,7 @@ const routes: FastifyPluginAsync = async (app) => {
    * Approved time off and holidays are left alone. An approved period is reopened first. It all goes to the recycle
    * bin as one entry: putting that back returns the pay period, waiting for approval, and the hours with it.
    */
-  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireOwner }, async (req) => {
+  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireDeleting }, async (req) => {
     const { hours } = parse(z.object({ hours: z.boolean() }), req.body);
     const { companyId, sub } = req.user;
     const period = await deletable(companyId, req.params.id);

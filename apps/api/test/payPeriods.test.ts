@@ -28,6 +28,8 @@ beforeAll(async () => {
   ID.owner = (await call("GET", "/auth/me", "owner")).body.user.id;
   // Let the admin sign in without setting up two-factor (this test isn't about sign-in).
   await call("PUT", "/auth/policy", "owner", { twoFactorRequiredFor: "none" });
+  // The owner's deletes need deleting switched on (Settings → Recycle Bin); these tests are about the deletes themselves.
+  await call("PUT", "/recycle-bin/deleting", "owner", { on: true, autoOff: "never" });
   for (const [who, role] of [["lead", "manager"], ["crew", "employee"], ["book", "admin"]]) {
     const e = await call("POST", "/employees", "owner", { firstName: who, lastName: "Person", email: email(who), password: "password123", role });
     ID[who] = e.body.id;

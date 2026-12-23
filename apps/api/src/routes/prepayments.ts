@@ -4,7 +4,7 @@ import { z } from "zod";
 import { billToEmail, customerName, formatAddress, formatMoney, prepaymentSchema, prepayTotals, splitIncome } from "@crewdesk/shared";
 import { db } from "../db";
 import { accountingPostings, companies, customers, employees, invoicePayments, invoices, prepayments, properties, propertyAssignments, serviceTypes } from "../db/schema";
-import { authenticate, requireRole, requireOwner } from "../lib/auth";
+import { authenticate, requireRole, requireDeleting } from "../lib/auth";
 import { deletePrepaymentToBin, voidPrepaymentIn } from "../lib/moneyDeletion";
 import { HttpError, parse } from "../lib/errors";
 import { customerInCompany } from "../lib/crm";
@@ -155,7 +155,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /** The owner deletes a prepayment typed in by mistake: voided by the same rule, then to the recycle bin. */
-  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireOwner }, async (req) => deletePrepaymentToBin(req.user.companyId, req.params.id, req.user.sub));
+  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireDeleting }, async (req) => deletePrepaymentToBin(req.user.companyId, req.params.id, req.user.sub));
 
   app.post<{ Params: { id: string } }>("/:id/sync", async (req) => {
     const [p] = await db.select({ id: prepayments.id }).from(prepayments).where(and(eq(prepayments.id, req.params.id), eq(prepayments.companyId, req.user.companyId)));

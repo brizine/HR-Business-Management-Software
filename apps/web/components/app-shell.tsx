@@ -14,6 +14,7 @@ import { useHelp } from "./help-window";
 import { Badge } from "./ui";
 import { ClockActions, clockWords, useClockPunch } from "@/components/clock-card";
 import { TestBadge, backToRealCompany, openTestCompany } from "@/components/test-company";
+import { DeletingBadge } from "@/components/deleting-switch";
 import { THEME_CHOICES, setTheme, useTheme } from "@/lib/theme";
 import { DoneBox, dayLabel, type Todo } from "@/components/todos";
 
@@ -116,6 +117,7 @@ export function TopBar(props: {
         onClick={() => (isNarrow() ? props.onMenu() : props.onToggleRail())}><Icon name="sidebar" /></button>
       <Brand company={me.company} />
       <TestBadge />
+      <DeletingBadge />
       <div className="side-switch" role="tablist" aria-label="Menu">
         {SIDES.map((o) => (
           <button key={o.key} type="button" role="tab" aria-selected={props.side === o.key} onClick={() => props.onSwitch(o.key)}>{o.label}</button>

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { extraPaySchema } from "@crewdesk/shared";
 import { db } from "../db";
 import { employees, extraPay, payPeriods } from "../db/schema";
-import { authenticate, requireOwner, requireRole } from "../lib/auth";
+import { authenticate, requireRole, requireDeleting } from "../lib/auth";
 import { binDay, binDelete } from "../lib/recycleBin";
 import { notFound, parse } from "../lib/errors";
 
@@ -44,7 +44,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /** The owner deletes an entry made by mistake. It goes to the recycle bin. */
-  app.delete<{ Params: { id: string } }>("/:id", { preHandler: requireOwner }, async (req) => {
+  app.delete<{ Params: { id: string } }>("/:id", { preHandler: requireDeleting }, async (req) => {
     const { companyId, sub } = req.user;
     const [row] = await db.select({ x: extraPay, first: employees.firstName, last: employees.lastName }).from(extraPay)
       .innerJoin(employees, eq(employees.id, extraPay.employeeId)).where(and(eq(extraPay.id, req.params.id), eq(extraPay.companyId, companyId)));

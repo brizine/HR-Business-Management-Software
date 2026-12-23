@@ -240,14 +240,16 @@ export async function restoreFromBin(companyId: string, id: string) {
 }
 
 /**
- * Tables whose rows each own one stored file (an email's attachment, a picture on a text). Deleting such a row to the
- * bin leaves its file where it is, so the item can be put back whole; the file goes when the item is deleted for good.
+ * Tables whose rows each stand for one stored file (an email's attachment, a picture on a text, a photo on a work
+ * order, a document). Deleting such a row to the bin leaves its file where it is, so the item can be put back whole;
+ * the file goes when the item is deleted for good, unless something else still uses it (a document handed out from a
+ * template shares the template's file).
  */
-const FILE_TABLES = ["customer_email_files", "text_media"];
-/** The stored files that entries matching `where` hold. */
-const filesHeld = async (where: ReturnType<typeof and>) => ((await db.execute(sql`
+const FILE_TABLES = ["customer_email_files", "text_media", "customer_files", "visit_files", "todo_files", "documents"];
+/** The stored files that entries matching `where` hold: in the tables above, or (`anywhere`) in any row at all. */
+const filesHeld = async (where: ReturnType<typeof and>, anywhere = false) => ((await db.execute(sql`
   select distinct r->>'storage_key' as key from ${recycleBin}, jsonb_array_elements(${recycleBin.payload}->'tables') t, jsonb_array_elements(t->'rows') r
-  where ${where} and t->>'table' in ${FILE_TABLES} and r->>'storage_key' is not null`)).rows as { key: string }[]).map((r) => r.key);
+  where ${where} and ${anywhere ? sql`true` : sql`t->>'table' in ${FILE_TABLES}`} and r->>'storage_key' is not null`)).rows as { key: string }[]).map((r) => r.key);
 
 /**
  * Deletes entries for good: the named ones, or all (of one kind, if given). Returns how many went. Attachments and
@@ -259,8 +261,10 @@ export async function purgeBin(companyId: string, what: { ids: string[] } | { al
   const files = await filesHeld(where);
   const gone = (await db.delete(recycleBin).where(where).returning({ id: recycleBin.id })).length;
   if (files.length) {
-    const kept = new Set(await filesHeld(mine));
-    for (const table of FILE_TABLES) {
+    // Still used: by something left in the bin, or by any record still in Crewdesk that keeps a stored file.
+    const kept = new Set(await filesHeld(mine, true));
+    const { columns } = await catalog();
+    for (const table of [...columns].filter(([t, cols]) => t !== BIN_TABLE && cols.includes("storage_key")).map(([t]) => t)) {
       for (const part of chunks(files)) {
         for (const r of (await db.execute(sql`select storage_key as key from ${ident(table)} where storage_key in ${part}`)).rows as { key: string }[]) kept.add(r.key);
       }

@@ -5,7 +5,7 @@ import { CREDIT_REASONS, CREDIT_REASON_LABELS, formatMoney, type CreditReason } 
 import { api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
-import { useIsOwner } from "@/components/delete-with-history";
+import { useCanDelete } from "@/components/delete-with-history";
 
 /* Customer credits: add one, see what's on the account, where it was used, take it off or void it. */
 
@@ -84,7 +84,7 @@ export function CreditsSection({ customerId, onChange }: { customerId: string; o
   const list = useApi<{ credits: Credit[]; availableCents: number }>(`/credits?customerId=${customerId}`);
   const [showVoid, setShowVoid] = useState(false);
   const action = useAction();
-  const isOwner = useIsOwner();
+  const canDelete = useCanDelete();
   const reload = () => { list.reload(); onChange?.(); };
   const credits = list.data?.credits ?? [];
   const shown = credits.filter((c) => showVoid || c.status !== "void");
@@ -123,7 +123,7 @@ export function CreditsSection({ customerId, onChange }: { customerId: string; o
                   }}>Void</button>
                 )}
                 {/* The owner: a credit typed in by mistake. A prepayment's discount goes with its prepayment. */}
-                {isOwner && !c.prepaymentId && (
+                {canDelete && !c.prepaymentId && (
                   <button className="btn danger" disabled={action.busy} data-delete-credit title="For a credit typed in by mistake (the owner only)"
                     onClick={() => confirm(c.status === "void"
                       ? `Delete the record of credit CR-${c.number}? It goes to the Recycle Bin. The books aren't changed again.`

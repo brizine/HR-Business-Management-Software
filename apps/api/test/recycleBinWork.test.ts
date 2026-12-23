@@ -33,6 +33,8 @@ beforeAll(async () => {
   app = await buildApp({ logger: false });
   T.owner = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Bin Work Co", firstName: "Olive", lastName: "Owner", email: email("owner"), password: "password123" } })).json().token;
   await call("PUT", "/auth/policy", "owner", { twoFactorRequiredFor: "none" });
+  // The owner's deletes need deleting switched on (Settings → Recycle Bin); these tests are about the deletes themselves.
+  await call("PUT", "/recycle-bin/deleting", "owner", { on: true, autoOff: "never" });
   for (const [who, role] of [["admin", "admin"], ["mgr", "manager"], ["tech", "employee"]]) {
     ID[who] = (await call("POST", "/employees", "owner", { firstName: who, lastName: "Person", email: email(who), password: "password123", role })).body.id;
     T[who] = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: email(who), password: "password123" } })).json().token;

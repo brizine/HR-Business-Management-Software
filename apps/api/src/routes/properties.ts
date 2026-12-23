@@ -9,12 +9,13 @@ import { propertyContactNumberChanged, setContactTextService } from "../lib/cont
 import { locateAddress } from "../lib/dispatch";
 import { assignMapCode, placeProperty } from "../lib/mapCodes";
 import { automations, cancellationReasons, cancellations, customers, measurements, properties, propertyAssignments, propertyContacts, visits } from "../db/schema";
-import { authenticate, requireRole, requireOwner } from "../lib/auth";
+import { authenticate, requireRole, requireOwner, requireDeleting } from "../lib/auth";
 import { binDelete } from "../lib/recycleBin";
 import { deletePropertyToBin, propertyDeletion } from "../lib/deletion";
 import { cancelPreview, cancelProperty, cancelReasonFor } from "../lib/cancelling";
 import { refreshRoutes } from "../lib/dispatch";
 import { bringBack, bringBackList } from "../lib/bringBack";
+import { binOne } from "../lib/binItems";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { billingSettings } from "../lib/invoices";
@@ -403,7 +404,8 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Removes a contact added by mistake (use Moved out to keep them as history). */
   app.delete<{ Params: { id: string; contactId: string } }>("/:id/contacts/:contactId", async (req) => {
     const c = await contactOn(req.user.companyId, req.params.id, req.params.contactId);
-    await db.delete(propertyContacts).where(eq(propertyContacts.id, c.id));
+    const [at] = await db.select({ street: properties.street }).from(properties).where(eq(properties.id, c.propertyId));
+    await binOne({ companyId: req.user.companyId, byId: req.user.sub }, "contact", "property_contacts", c.id, `Contact at ${at?.street ?? "a property"}: ${c.name}`, c.relation);
     return { ok: true };
   });
 
@@ -521,7 +523,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { id: string } }>("/:id/deletion", { preHandler: requireOwner }, async (req) => (await propertyDeletion(req.user.companyId, req.params.id)).preview);
 
   /** Deletes it and what goes with it, to the recycle bin as one item. Not while there is money on record. */
-  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireOwner }, async (req) => deletePropertyToBin(req.user.companyId, req.params.id, req.user.sub));
+  app.post<{ Params: { id: string } }>("/:id/delete", { preHandler: requireDeleting }, async (req) => deletePropertyToBin(req.user.companyId, req.params.id, req.user.sub));
 
   /** Quick list of customers matching a name, for the "assign a customer" picker. */
   app.get<{ Querystring: { q?: string } }>("/customer-search", async (req) => {

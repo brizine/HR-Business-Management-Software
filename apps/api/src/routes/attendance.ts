@@ -4,7 +4,7 @@ import { z } from "zod";
 import { DELETED_DAY, INACTIVE_STATUSES, attendanceDeleteDaySchema, attendanceOverrideSchema, attendanceRulesSchema, hasRole } from "@crewdesk/shared";
 import { db } from "../db";
 import { attendanceOverrides, companies, employees, timeEntries } from "../db/schema";
-import { authenticate, requireOwner, requireRole, roleIn } from "../lib/auth";
+import { authenticate, requireRole, roleIn, requireDeleting } from "../lib/auth";
 import { BinEntry, binDay } from "../lib/recycleBin";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { attendanceRulesFor, computeAttendance, deleteDay } from "../lib/attendance";
@@ -51,7 +51,7 @@ const routes: FastifyPluginAsync = async (app) => {
    * status and carries no points. All of it goes to the recycle bin: putting it back returns the punches and whatever
    * the day said before.
    */
-  app.post("/delete-day", { preHandler: requireOwner }, async (req) => {
+  app.post("/delete-day", { preHandler: requireDeleting }, async (req) => {
     const body = parse(attendanceDeleteDaySchema, req.body);
     const { companyId, sub } = req.user;
     const [who] = await db.select().from(employees).where(and(eq(employees.id, body.employeeId), eq(employees.companyId, companyId)));

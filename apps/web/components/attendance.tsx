@@ -1,4 +1,5 @@
 "use client";
+import { useCanDelete } from "@/components/delete-with-history";
 import { useEffect, useState } from "react";
 import { ATTENDANCE_LABELS, EARLY_CLOCK_IN_ACTIONS, EARLY_CLOCK_IN_LABELS, OVERRIDE_STATUSES, type AttendanceRules, type AttendanceStatus, type EarlyClockInAction } from "@crewdesk/shared";
 import { api } from "@/lib/api";
@@ -101,7 +102,7 @@ function DayEditor({ employeeId, date, day, onSaved, onClose }: { employeeId: st
  */
 function PunchFixer({ employeeId, date, day, onSaved }: { employeeId: string; date: string; day: AttendanceDay | undefined; onSaved: () => void }) {
   const { busy, error, run } = useAction();
-  const isOwner = useAuth().me?.user.role === "owner";
+  const canDelete = useCanDelete();
   const [editing, setEditing] = useState<string | null>(null); // a punch id, or "new"
   const [inAt, setInAt] = useState("");
   const [outAt, setOutAt] = useState("");
@@ -128,7 +129,7 @@ function PunchFixer({ employeeId, date, day, onSaved }: { employeeId: string; da
         <div key={p.id} className="row" style={{ gap: 8, fontSize: 13 }}>
           <span>In {time(Date.parse(p.clockIn))} · Out {p.clockOut ? time(Date.parse(p.clockOut)) : "— (still clocked in or forgot)"}</span>
           <button type="button" className="btn primary sm" onClick={() => open(p)}>Fix times</button>
-          {isOwner && <button type="button" className="btn sm danger" disabled={busy} onClick={() => confirm("Delete this punch? Use this for a duplicate or a mistake. It goes to the Recycle Bin, where you can put it back.") && run(async () => { await api(`/time/entries/${p.id}`, { method: "DELETE" }); onSaved(); })}>Delete</button>}
+          {canDelete && <button type="button" className="btn sm danger" disabled={busy} onClick={() => confirm("Delete this punch? Use this for a duplicate or a mistake. It goes to the Recycle Bin, where you can put it back.") && run(async () => { await api(`/time/entries/${p.id}`, { method: "DELETE" }); onSaved(); })}>Delete</button>}
         </div>
       ))}
       {editing && (
@@ -178,7 +179,7 @@ function DeleteDay({ employeeId, date, day, onDone, onClose }: { employeeId: str
 export function AttendanceCalendar({ employeeId, compact = false, highlight = "" }: { employeeId: string; compact?: boolean; highlight?: string }) {
   const { can, me } = useAuth();
   const canFixPunches = can("admin", "time");
-  const isOwner = me?.user.role === "owner";
+  const canDelete = useCanDelete();
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [picked, setPicked] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -257,7 +258,7 @@ export function AttendanceCalendar({ employeeId, compact = false, highlight = ""
                 {data.data?.canEdit && (
                   <div className="row" style={{ gap: 6 }}>
                     <button className="btn primary sm" onClick={() => setEditing(true)}>Change status or points</button>
-                    {pickedDay && isOwner && <button className="btn danger sm" onClick={() => setDeleting(true)}>Delete day</button>}
+                    {pickedDay && canDelete && <button className="btn danger sm" onClick={() => setDeleting(true)}>Delete day</button>}
                   </div>
                 )}
               </div>

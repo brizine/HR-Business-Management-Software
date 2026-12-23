@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "../db";
 import { assets, documents, employees } from "../db/schema";
 import { authenticate, isManager } from "../lib/auth";
+import { binOne } from "../lib/binItems";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { storage } from "../lib/storage";
 import { except, notify } from "../lib/notify";
@@ -141,11 +142,12 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.delete<{ Params: { id: string } }>("/:id", async (req) => {
     if (!isManager(req, AREA)) throw new HttpError(403, "Only managers can delete documents");
-    const [row] = await db
-      .delete(documents)
-      .where(and(eq(documents.id, req.params.id), eq(documents.companyId, req.user.companyId)))
-      .returning();
+    const [row] = await db.select().from(documents).where(and(eq(documents.id, req.params.id), eq(documents.companyId, req.user.companyId)));
     if (!row) notFound("Document");
+    const [who] = row.employeeId ? await db.select({ first: employees.firstName, last: employees.lastName }).from(employees).where(eq(employees.id, row.employeeId)) : [];
+    // Its stored file stays until the item is deleted from the recycle bin for good, so it can be put back.
+    await binOne({ companyId: req.user.companyId, byId: req.user.sub }, "document", "documents", row.id, `Document: ${row.name}${who ? ` (${who.first} ${who.last})` : ""}`,
+      `${row.category}${row.signedAt ? ` · signed by ${row.signedName ?? "the employee"}` : row.requiresSignature ? " · not signed yet" : ""}`);
     return { ok: true };
   });
 };

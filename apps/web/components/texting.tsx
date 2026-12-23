@@ -8,7 +8,7 @@ import {
 } from "@crewdesk/shared";
 import { API_URL, api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { useIsOwner } from "@/components/delete-with-history";
+import { useCanDelete } from "@/components/delete-with-history";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox } from "@/components/ui";
 import { ConfirmDialog } from "./automation-bits";
@@ -579,7 +579,7 @@ const localInput = (d: Date) => new Date(+d - d.getTimezoneOffset() * 60_000).to
 
 function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: () => void; onChanged: () => void; onGone: () => void }) {
   const { can } = useAuth();
-  const isOwner = useIsOwner();
+  const canDelete = useCanDelete();
   const router = useRouter();
   const conv = useApi<ThreadFull>(`/texting/threads/${id}`);
   const people = useApi<{ people: { id: string; name: string }[]; me: string }>("/texting/people");
@@ -660,7 +660,7 @@ function Conversation({ id, onBack, onChanged, onGone }: { id: string; onBack: (
           <button type="button" className={`btn sm txt-state ${d.status}`} disabled={busy} aria-pressed={d.status === "done"} title={d.status === "done" ? "Marked done. Click to open it again." : "Open. Click when it's been dealt with."}
             onClick={() => act("status", { status: d.status === "done" ? "open" : "done" })}>{d.status === "done" ? "Done" : "Open"}</button>
           {/* The owner: everyone else marks a conversation done. */}
-          {isOwner && <button type="button" className="btn sm" disabled={busy} data-delete-conversation title="The owner only. The texts go to the Recycle Bin." onClick={() => setDeleting(true)}>Delete Messages</button>}
+          {canDelete && <button type="button" className="btn sm" disabled={busy} data-delete-conversation title="The owner only. The texts go to the Recycle Bin." onClick={() => setDeleting(true)}>Delete Messages</button>}
         </div>
       </header>
       {made && <div className="txt-file" role="status">To-do made: <Link href={`/todos/${made.id}`}>{made.title}</Link> <button type="button" className="linkbtn" onClick={() => setMade(null)}>OK</button></div>}

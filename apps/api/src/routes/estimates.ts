@@ -15,6 +15,8 @@ import { startFromEstimate, startedText } from "../lib/estimateStart";
 import { startPrepay } from "../lib/prepayOffers";
 import { autopayAgreement, cardOnFileCheck, finishSetup, setAutopay, startSetup } from "../lib/paymentMethods";
 import { deviceOf } from "../lib/consents";
+import { binOne } from "../lib/binItems";
+import { mustBeDeleting } from "../lib/deleting";
 import { authenticate, requireRole } from "../lib/auth";
 import { WEB_URL, emailTransport } from "../lib/channels";
 import { messageTemplates, sendTemplateEmail, sendTemplateText } from "../lib/templates";
@@ -294,6 +296,9 @@ export async function createEstimate(companyId: string, by: string, body: Estima
   return (await db.select().from(estimates).where(eq(estimates.id, e.id)))[0];
 }
 
+/** A status as the recycle bin says it. */
+const ESTIMATE_STATUS_WORDS: Record<string, string> = { draft: "draft", sent: "sent", accepted: "accepted", declined: "declined", changes: "changes asked for" };
+
 const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
   app.addHook("preHandler", requireRole("manager", AREA));
@@ -386,11 +391,20 @@ const routes: FastifyPluginAsync = async (app) => {
     return estimateView(await find(companyId, e.id), { office: true });
   });
 
-  /** Deletes it, unless it's become a work order or an invoice. */
+  /**
+   * Deletes it, to the recycle bin, unless it's become a work order or an invoice. A draft is anyone's who manages
+   * estimates; one that has gone to the customer is the owner's alone, with deleting switched on.
+   */
   app.delete<{ Params: { id: string } }>("/:id", async (req) => {
     const e = await find(req.user.companyId, req.params.id);
     if (e.visitId || e.invoiceId) throw new HttpError(400, "It's been made into a work order or invoice, so it's kept");
-    await db.delete(estimates).where(eq(estimates.id, e.id));
+    if (e.status !== "draft") {
+      if (req.user.role !== "owner") throw new HttpError(403, "Only a draft can be deleted. One that has gone to the customer is the owner's to delete.");
+      await mustBeDeleting(req.user.companyId);
+    }
+    const [c] = e.customerId ? await db.select().from(customers).where(eq(customers.id, e.customerId)) : [];
+    await binOne({ companyId: req.user.companyId, byId: req.user.sub }, "estimate", "estimates", e.id, `Estimate #${e.number}: ${c ? customerName(c) : "no customer"}`,
+      [e.title, ESTIMATE_STATUS_WORDS[e.status] ?? e.status, formatMoney(e.totalCents)].filter(Boolean).join(" · "));
     return { ok: true };
   });
 

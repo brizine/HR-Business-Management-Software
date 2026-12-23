@@ -39,6 +39,17 @@ export const companies = pgTable("companies", {
    */
   creditNumberFloor: integer("credit_number_floor").notNull().default(0),
   prepaymentNumberFloor: integer("prepayment_number_floor").notNull().default(0),
+  /**
+   * The owner's switch for deleting (Settings → Recycle Bin). Off, nothing that is the owner's alone to delete can be
+   * deleted. On until `deletingOffAt` (null: until the owner turns it off); `deletingAutoOff` is how the owner last
+   * chose for it to turn itself off ("hour", "midnight" or "never").
+   */
+  deletingOn: boolean("deleting_on").notNull().default(false),
+  deletingOffAt: timestamp("deleting_off_at", { withTimezone: true }),
+  deletingAutoOff: text("deleting_auto_off").notNull().default("hour"),
+  /** Who turned it on, and when. */
+  deletingByName: text("deleting_by_name"),
+  deletingSince: timestamp("deleting_since", { withTimezone: true }),
   /** Stripe connection (Settings → Integrations): publishable key, test or live, the webhook Crewdesk made. */
   stripe: jsonb("stripe").$type<{ publishableKey: string; mode: "test" | "live"; webhookEndpointId?: string | null; accountName?: string | null; connectedAt?: string; webhookEvents?: number }>(),
   /** Stripe secret key and webhook signing secret, encrypted. */

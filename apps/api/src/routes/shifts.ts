@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "../db";
 import { assets, availability, companies, employees, ptoRequests, shiftTemplates, shifts } from "../db/schema";
 import { authenticate, isManager, requireRole } from "../lib/auth";
+import { binOne } from "../lib/binItems";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { approversFor, except, notify, staffWithRole } from "../lib/notify";
 import { WEB_URL } from "../lib/channels";
@@ -444,7 +445,9 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.delete<{ Params: { id: string } }>("/:id", { preHandler: requireRole("manager", AREA) }, async (req) => {
     const existing = await loadShift(req.user.companyId, req.params.id);
-    await db.delete(shifts).where(eq(shifts.id, existing.id));
+    const [who] = existing.employeeId ? await db.select({ first: employees.firstName, last: employees.lastName }).from(employees).where(eq(employees.id, existing.employeeId)) : [];
+    await binOne({ companyId: req.user.companyId, byId: req.user.sub }, "shift", "shifts", existing.id, `Shift: ${who ? `${who.first} ${who.last}` : "open shift"}`,
+      `${fmtShift(existing.startsAt, existing.endsAt, await companyTz(req.user.companyId))}${existing.position ? ` · ${existing.position}` : ""} · ${existing.status === "published" ? "published" : "not published yet"}`);
     if (existing.status === "published") {
       notify(req.user.companyId, except([existing.employeeId], req.user.sub), {
         kind: "schedule.my_shifts",

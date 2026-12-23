@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useCanDelete } from "@/components/delete-with-history";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 import { CONTACT_PHONES, FORM_OF_CONTACT_LABELS, PRIORITY_LABELS, VISIT_BILLING_LABELS, type FormOfContact, formatMoney, formatPhone, formatRateAmount, formatTaxRate, taxFor, visitNumber } from "@crewdesk/shared";
@@ -39,6 +40,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
   const [notice, setNotice] = useState<string | null>(null);
   const act = useAction();
   const { me } = useAuth();
+  const canDelete = useCanDelete();
   const v = data.data;
   if (data.error) return <><PageHead title="Work Order" /><ErrorBox error={data.error} /></>;
   if (!v) return <PageHead title="Work Order" sub="Loading…" />;
@@ -184,7 +186,7 @@ export default function WorkOrder({ params }: { params: Promise<{ id: string }> 
               {v.createdBy && <><dt>Made by</dt><dd>{v.createdBy}</dd></>}
             </dl>
             {/* A finished work order is the owner's to delete. Whatever is deleted goes to the Recycle Bin. */}
-            {v.canManage && !v.invoiced && (v.status !== "completed" || me?.user.role === "owner") && (
+            {v.canManage && !v.invoiced && (v.status !== "completed" || canDelete) && (
               <div className="row">
                 {v.seriesId && !gone ? (
                   <>

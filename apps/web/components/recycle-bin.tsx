@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { binKindLabel } from "@crewdesk/shared";
 import { Empty, ErrorBox } from "@/components/ui";
+import { useCanDelete } from "@/components/delete-with-history";
+import { DeletingSwitch } from "@/components/deleting-switch";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 
@@ -24,6 +26,8 @@ export function RecycleBin() {
   useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 300); return () => clearTimeout(t); }, [typed]);
   const list = useApi<Listing>(`/recycle-bin?limit=${limit}${kind ? `&kind=${encodeURIComponent(kind)}` : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
   const act = useAction();
+  // Deleting for good follows the owner's switch, like every other delete that is the owner's alone.
+  const canDelete = useCanDelete();
   const items = list.data?.items ?? [];
   const shown = new Set(items.map((i) => i.id));
   const picked = [...ticked].filter((id) => shown.has(id));
@@ -45,6 +49,7 @@ export function RecycleBin() {
 
   return (
     <div className="stack" data-recycle-bin>
+      <DeletingSwitch />
       <div className="card stack">
         <p style={{ margin: 0 }}>What has been deleted in Crewdesk, by anyone. Only the owner sees this page. A deleted item is off every list, count and report; <strong>Put back</strong> returns it as it was. Items stay here until you delete them for good.</p>
         <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
@@ -57,9 +62,12 @@ export function RecycleBin() {
           <label style={{ flex: 1, minWidth: 200 }}>Search
             <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="A name, a date, who deleted it" />
           </label>
-          <button type="button" className="btn danger" disabled={act.busy || picked.length === 0} onClick={() => purge(picked, `Delete the ${things(picked.length)} you ticked for good?`)}>Delete ticked for good{picked.length ? ` (${picked.length})` : ""}</button>
-          <button type="button" className="btn danger" disabled={act.busy || !(list.data?.total)} onClick={empty}>{kind ? `Empty these (${binKindLabel(kind)})` : "Empty the Recycle Bin"}</button>
+          {canDelete && <>
+            <button type="button" className="btn danger" disabled={act.busy || picked.length === 0} onClick={() => purge(picked, `Delete the ${things(picked.length)} you ticked for good?`)}>Delete ticked for good{picked.length ? ` (${picked.length})` : ""}</button>
+            <button type="button" className="btn danger" disabled={act.busy || !(list.data?.total)} onClick={empty}>{kind ? `Empty these (${binKindLabel(kind)})` : "Empty the Recycle Bin"}</button>
+          </>}
         </div>
+        {!canDelete && (list.data?.total ?? 0) > 0 && <p className="muted" style={{ margin: 0, fontSize: 13 }}>To delete anything here for good, turn <strong>Deleting</strong> on above. <strong>Put back</strong> works either way.</p>}
         {note && <p role="status" style={{ margin: 0 }}>{note}</p>}
         <ErrorBox error={act.error ?? list.error} />
       </div>
@@ -80,7 +88,7 @@ export function RecycleBin() {
                 <td>{i.deletedBy ?? "—"}</td>
                 <td className="row" style={{ gap: 6, justifyContent: "flex-end", flexWrap: "nowrap" }}>
                   <button type="button" className="btn sm primary" disabled={act.busy} onClick={() => putBack(i)}>Put back</button>
-                  <button type="button" className="btn sm danger" disabled={act.busy} onClick={() => purge([i.id], `Delete "${i.label}" for good?`)}>Delete for good</button>
+                  {canDelete && <button type="button" className="btn sm danger" disabled={act.busy} onClick={() => purge([i.id], `Delete "${i.label}" for good?`)}>Delete for good</button>}
                 </td>
               </tr>
             ))}</tbody>

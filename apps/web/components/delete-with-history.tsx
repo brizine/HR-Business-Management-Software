@@ -1,4 +1,6 @@
 "use client";
+import { useEffect, useState } from "react";
+import { deletingIsOn } from "@crewdesk/shared";
 import { ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
@@ -6,8 +8,26 @@ import { useAuth } from "@/lib/auth";
 
 type Preview = { name: string; goes: { what: string; count: number }[]; stays: string[]; blockers: { what: string; count: number }[] };
 
-/** Whether the signed-in person is the owner: the only one who can delete a customer or property that has history. */
-export function useIsOwner() { return useAuth().me?.user.role === "owner"; }
+/**
+ * Whether the signed-in person can delete what is the owner's alone, right now: the owner, with deleting switched on
+ * (Settings → Recycle Bin). Off, as it usually is, none of those Delete buttons are shown, so nothing is deleted by a
+ * slip. It turns false by itself at the moment the switch turns itself off.
+ */
+export function useCanDelete() {
+  const { me } = useAuth();
+  const owner = me?.user.role === "owner";
+  const on = !!me?.company.deletingOn;
+  const offAt = me?.company.deletingOffAt ?? null;
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!owner || !on || !offAt) return;
+    const ms = new Date(offAt).getTime() - Date.now();
+    if (ms <= 0) return;
+    const t = setTimeout(() => tick((n) => n + 1), Math.min(ms + 500, 2_000_000_000));
+    return () => clearTimeout(t);
+  }, [owner, on, offAt]);
+  return owner && deletingIsOn(me?.company);
+}
 
 /** The kinds of record the owner can delete with what goes with them, and what each is called. */
 const KINDS: Record<string, { noun: string; own?: (id: string) => string }> = {

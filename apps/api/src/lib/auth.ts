@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { ROLES, effectiveAreaLevels, hasRole, isInactive, roleInArea, type AreaLevels, type PermissionArea, type Role } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, employeePermissions, employees, pushTokens } from "../db/schema";
+import { deletingOn, mustBeDeleting } from "./deleting";
 import { HttpError } from "./errors";
 import { pinCanReach } from "./appLock";
 
@@ -181,6 +182,18 @@ export function requireRole(min: Role, area?: PermissionArea) {
 export async function requireOwner(req: FastifyRequest) {
   if (req.user.role !== "owner") throw new HttpError(403, "Only the owner can do that");
 }
+
+/**
+ * preHandler for a delete that is the owner's alone: the owner, and only while they have deleting switched on
+ * (Settings → Recycle Bin). Off, as it usually is, nothing of the kind can be deleted by accident.
+ */
+export async function requireDeleting(req: FastifyRequest) {
+  await requireOwner(req);
+  await mustBeDeleting(req.user.companyId);
+}
+
+/** Whether this person could delete what is the owner's alone right now: for the screens, to show or hide the buttons. */
+export const mayDelete = async (req: FastifyRequest) => req.user.role === "owner" && (await deletingOn(req.user.companyId));
 
 export function isManager(req: FastifyRequest, area?: PermissionArea) {
   return hasRole(roleIn(req, area), "manager");

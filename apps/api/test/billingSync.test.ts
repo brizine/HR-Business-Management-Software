@@ -116,6 +116,8 @@ beforeAll(async () => {
   app = await buildApp({ logger: false });
   T.owner = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Sync Co", firstName: "Sy", lastName: "Owner", email: email("owner"), password: "password123" } })).json().token;
   await call("PUT", "/auth/policy", "owner", { twoFactorRequiredFor: "none" });
+  // The owner's deletes need deleting switched on (Settings → Recycle Bin); these tests are about the deletes themselves.
+  await call("PUT", "/recycle-bin/deleting", "owner", { on: true, autoOff: "never" });
   const saved = await call("PUT", "/accounting/settings", "owner", { ...DEFAULT_ACCOUNTING_SETTINGS, enabled: true, baseUrl, apiKey: "bc_test_key" });
   expect(saved.status).toBe(200);
   ID.round = (await call("POST", "/service-types", "owner", { name: "Fertilizer & weed control round", pricing: "per_thousand", priceCents: 425, minimumCents: 4000, incomeAccountCode: "4000" })).body.id;

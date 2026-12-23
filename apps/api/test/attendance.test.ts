@@ -37,6 +37,8 @@ beforeAll(async () => {
   app = await buildApp({ logger: false });
   const signup = await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Attend Co", firstName: "Ann", lastName: "Owner", email: email("owner"), password: "password123" } });
   T.owner = signup.json().token;
+  // The owner's deletes need deleting switched on (Settings → Recycle Bin); these tests are about the deletes themselves.
+  await call("PUT", "/recycle-bin/deleting", "owner", { on: true, autoOff: "never" });
   // lead: a manager (no Time clock access beyond their own); keeper: a manager given admin in Time clock.
   for (const [who, role] of [["lead", "manager"], ["keeper", "manager"], ["crew", "employee"], ["other", "employee"]]) {
     const e = await call("POST", "/employees", "owner", { firstName: who, lastName: "Person", email: email(who), password: "password123", role });

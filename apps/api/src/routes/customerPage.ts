@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { customerBillingRulesSchema, customerNoteSchema, formatMoney, hasRole, visitNumber } from "@crewdesk/shared";
+import { customerBillingRulesSchema, customerNoteSchema, formatMoney, hasRole, visitNumber, customerName } from "@crewdesk/shared";
 import { db } from "../db";
 import {
   cancellations, customerCredits, customerFiles, customers, customerMessageRecipients, customerMessages, customerNotes, customerPaymentMethods, employees, estimates,
@@ -10,6 +10,7 @@ import {
 import { authenticate, requireRole } from "../lib/auth";
 import { fileView, sendStored, storeUpload } from "../lib/attachments";
 import { customerInCompany } from "../lib/crm";
+import { binOne, fileWord } from "../lib/binItems";
 import { binCustomerNote } from "../lib/binMessages";
 import { billableValueSql } from "../lib/levelBilling";
 import { emailsForTimeline, invoicesWithKeptEmail } from "../lib/emailReplies";
@@ -123,7 +124,8 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete<{ Params: { id: string; fileId: string } }>("/:id/files/:fileId", async (req) => {
     const c = await customerInCompany(db, req.user.companyId, req.params.id);
     const f = await loadFile(c.id, req.params.fileId);
-    await db.delete(customerFiles).where(eq(customerFiles.id, f.id));
+    // Its stored file stays until the item is deleted from the recycle bin for good, so it can be put back.
+    await binOne({ companyId: req.user.companyId, byId: req.user.sub }, "file", "customer_files", f.id, `${fileWord(f.contentType)} on ${customerName(c)}: ${f.fileName}`, f.caption);
     return { ok: true };
   });
 

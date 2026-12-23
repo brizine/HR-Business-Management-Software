@@ -15,7 +15,7 @@ import {
 import { fileView, sendStored, storeUpload } from "../lib/attachments";
 import { jobSources, newRecordCustom, updatedCustom } from "../lib/customFields";
 import { authenticate, isManager } from "../lib/auth";
-import { binTodos } from "../lib/binItems";
+import { binOne, binTodos, fileWord } from "../lib/binItems";
 import { binTodoNote } from "../lib/binMessages";
 import { refreshRoutes, unrouteIn } from "../lib/dispatch";
 import { HttpError, notFound, parse } from "../lib/errors";
@@ -563,7 +563,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const t = await findTodo(req, req.params.id);
     const f = await loadFile(t.id, req.params.fileId);
     if (!isManager(req, AREA) && f.uploadedById !== req.user.sub) throw new HttpError(403, "Only whoever added it or a manager can remove it");
-    await db.delete(todoFiles).where(eq(todoFiles.id, f.id));
+    // Its stored file stays until the item is deleted from the recycle bin for good, so it can be put back.
+    await binOne({ companyId: req.user.companyId, byId: req.user.sub }, "file", "todo_files", f.id, `${fileWord(f.contentType)} on the to-do “${t.title}”: ${f.fileName}`, f.caption);
     return { ok: true };
   });
 };

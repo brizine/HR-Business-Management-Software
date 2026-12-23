@@ -1,4 +1,5 @@
 "use client";
+import { useCanDelete } from "@/components/delete-with-history";
 import Link from "next/link";
 import { useState } from "react";
 import { clockDuration, entryHours, formatDistance } from "@crewdesk/shared";
@@ -38,7 +39,7 @@ function Breaks({ e }: { e: { breaks?: { startedAt: string; endedAt: string | nu
 }
 
 function ManagerView() {
-  const isOwner = useAuth().me?.user.role === "owner";
+  const canDelete = useCanDelete();
   const [week, setWeek] = useState(0);
   const from = weekStart(week);
   const to = weekStart(week + 1);
@@ -143,7 +144,7 @@ function ManagerView() {
                 <td>{e.approvedAt ? <Badge value="approved" /> : <Badge value="pending" />}</td>
                 <td className="row" style={{ gap: 4 }}>
                   <button className="btn sm" onClick={() => setEditing(e.id)}>Edit</button>
-                  {isOwner && <button className="btn sm danger" onClick={() => {
+                  {canDelete && <button className="btn sm danger" onClick={() => {
                     if (!confirm(`Delete this time entry (in ${fmtDateTime(e.clockIn)}${e.clockOut ? `, out ${fmtDateTime(e.clockOut)}` : ", still clocked in"})? Its hours come off the timesheet. It goes to the Recycle Bin, where you can put it back.`)) return;
                     api(`/time/entries/${e.id}`, { method: "DELETE" }).then(() => { entries.reload(); sheets.reload(); }, (err) => alert(err.message));
                   }}>Delete</button>}

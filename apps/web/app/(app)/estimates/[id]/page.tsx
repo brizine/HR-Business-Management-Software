@@ -6,6 +6,7 @@ import { bundleDiscountLabel, estimateDiscountLabel, formatMoney, formatPhone, f
 import { API_URL, api, fmtDate } from "@/lib/api";
 import { useAction, useApi } from "@/lib/hooks";
 import { ErrorBox, PageHead } from "@/components/ui";
+import { useCanDelete } from "@/components/delete-with-history";
 import { EstimateForm, EstimateStatus } from "@/components/estimates";
 import { TextToOther, otherNumber, textWho, type TextPicks } from "@/components/invoices";
 import { useAgreementAsk } from "@/components/text-agreement";
@@ -22,6 +23,7 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
   const [notice, setNotice] = useState<string | null>(null);
   const [cardLink, setCardLink] = useState(false);
   const action = useAction();
+  const canDelete = useCanDelete();
   const e = est.data;
   if (est.error) return <><PageHead title="Estimate" /><ErrorBox error={est.error} /></>;
   if (!e) return <PageHead title="Estimate" sub="Loading…" />;
@@ -61,7 +63,10 @@ export default function EstimateDetail({ params }: { params: Promise<{ id: strin
         {(e.status === "accepted" || e.status === "declined") && !converted && (
           <button className="btn" disabled={action.busy} onClick={() => confirm("Undo the answer and put it back to pending?") && action.run(async () => { await api(`/estimates/${e.id}/reopen`, { method: "POST" }); done("Put back to pending."); })}>Undo answer</button>
         )}
-        {!converted && <button className="btn danger" disabled={action.busy} onClick={() => confirm(`Delete estimate ${e.number}?`) && action.run(async () => { await api(`/estimates/${e.id}`, { method: "DELETE" }); router.push("/estimates"); })}>Delete</button>}
+        {/* A draft is anyone's who manages estimates to delete; one that has gone to the customer is the owner's, with deleting switched on. */}
+        {!converted && (e.status === "draft" || canDelete) && <button className="btn danger" disabled={action.busy} data-delete-estimate
+          title={e.status === "draft" ? "Deletes this draft, to the Recycle Bin" : "For an estimate made by mistake (the owner only). It goes to the Recycle Bin."}
+          onClick={() => confirm(e.status === "draft" ? `Delete estimate ${e.number}? It goes to the Recycle Bin.` : `Delete estimate ${e.number}? It has gone to the customer: their link to it stops working. It goes to the Recycle Bin, where you can put it back.`) && action.run(async () => { await api(`/estimates/${e.id}`, { method: "DELETE" }); router.push("/estimates"); })}>Delete</button>}
       </PageHead>
       <ErrorBox error={action.error} />
       {notice && <div className="notice" role="status">{notice} <button type="button" className="linkbtn" onClick={() => setNotice(null)}>OK</button></div>}

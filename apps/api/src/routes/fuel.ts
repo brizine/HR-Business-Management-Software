@@ -1,10 +1,12 @@
 import type { FastifyPluginAsync } from "fastify";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, lt, lte, max, ne } from "drizzle-orm";
-import { fuelEconomy, fuelEntrySchema, fuelEntryUpdateSchema, fuelTotals, totalCostOfOwnership } from "@crewdesk/shared";
+import { formatMoney, fuelEconomy, fuelEntrySchema, fuelEntryUpdateSchema, fuelTotals, totalCostOfOwnership } from "@crewdesk/shared";
 import { db } from "../db";
 import { assets, employees, fuelEntries, meterReadings, workOrders } from "../db/schema";
 import { authenticate, isManager, requireRole } from "../lib/auth";
+import { binOne } from "../lib/binItems";
+import { binDay } from "../lib/recycleBin";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { recordMeter } from "../lib/fleet";
 import { storage } from "../lib/storage";
@@ -85,7 +87,8 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete<{ Params: { id: string } }>("/:id", async (req) => {
     const e = await loadEntry(req.user.companyId, req.params.id);
     if (!canChange(req, e)) throw new HttpError(403, "Only fleet managers can remove this fill-up now");
-    await db.delete(fuelEntries).where(eq(fuelEntries.id, e.id));
+    const [a] = await db.select({ name: assets.name }).from(assets).where(eq(assets.id, e.assetId));
+    await binOne({ companyId: req.user.companyId, byId: req.user.sub }, "fuel", "fuel_entries", e.id, `Fuel fill-up: ${a?.name ?? "a vehicle"}`, `${binDay(e.date)} · ${e.quantity} gal ${e.fuelType} · ${formatMoney(e.totalCostCents)}`);
     return { ok: true };
   });
 

@@ -37,6 +37,8 @@ beforeAll(async () => {
   ID.owner = me.user.id;
   ID.company = me.user.companyId;
   await call("PUT", "/auth/policy", "owner", { twoFactorRequiredFor: "none" });
+  // The owner's deletes need deleting switched on (Settings → Recycle Bin); these tests are about the deletes themselves.
+  await call("PUT", "/recycle-bin/deleting", "owner", { on: true, autoOff: "never" });
   for (const [who, role] of [["admin", "admin"], ["lead", "manager"], ["crew", "employee"]]) {
     const e = await call("POST", "/employees", "owner", { firstName: who, lastName: "Person", email: email(who), password: "password123", role, payType: "hourly", payRateCents: 2000 });
     ID[who] = e.body.id;
@@ -233,6 +235,8 @@ describe("the recycle bin", () => {
     const [entry] = (await bin()).items;
     const asOther = (method: string, url: string, payload?: unknown) => app.inject({ method: method as never, url, payload: payload as never, headers: { authorization: `Bearer ${other}` } });
     expect((await asOther("GET", "/recycle-bin")).json().total).toBe(0);
+    // Their own deleting switched on: what stops them is that the item isn't theirs.
+    await asOther("PUT", "/recycle-bin/deleting", { on: true, autoOff: "never" });
     expect((await asOther("POST", `/recycle-bin/${entry.id}/restore`, {})).statusCode).toBe(404);
     expect((await asOther("POST", "/recycle-bin/purge", { ids: [entry.id] })).json()).toEqual({ deleted: 0 });
     expect((await asOther("POST", "/recycle-bin/purge", { all: true })).json()).toEqual({ deleted: 0 });

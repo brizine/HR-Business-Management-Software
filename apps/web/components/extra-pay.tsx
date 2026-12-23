@@ -1,4 +1,5 @@
 "use client";
+import { useCanDelete } from "@/components/delete-with-history";
 import { useMemo, useState } from "react";
 import { EXTRA_PAY_KINDS, EXTRA_PAY_LABELS, isInactive, type ExtraPayKind } from "@crewdesk/shared";
 import { api, fmtDate, money } from "@/lib/api";
@@ -96,7 +97,7 @@ function ExtraPayForm({ employeeId, defaultDate, onAdded, onCancel }: { employee
 export function ExtraPayBox({ employeeId, from, to, title = "Extra Pay", onChange }: { employeeId?: string; from?: string; to?: string; title?: string; onChange?: () => void }) {
   const { can, me } = useAuth();
   const admin = can("admin", "payroll");
-  const isOwner = me?.user.role === "owner";
+  const canDelete = useCanDelete();
   const qs = new URLSearchParams({ ...(employeeId ? { employeeId } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString();
   const list = useApi<Item[]>(`/extra-pay?${qs}`);
   const [adding, setAdding] = useState(false);
@@ -128,7 +129,7 @@ export function ExtraPayBox({ employeeId, from, to, title = "Extra Pay", onChang
               <td><strong>{money(x.amountCents)}</strong></td>
               <td className="muted">{x.note ?? ""}</td>
               <td className="muted">{x.createdBy ?? "—"}</td>
-              <td>{isOwner && <button className="btn sm danger" disabled={remove.busy} onClick={() => confirm(`Delete this ${EXTRA_PAY_LABELS[x.kind].toLowerCase()} of ${money(x.amountCents)}? It goes to the Recycle Bin, where you can put it back.`) && remove.run(async () => changed((await api<{ warning: string | null }>(`/extra-pay/${x.id}`, { method: "DELETE" })).warning))}>Delete</button>}</td>
+              <td>{canDelete && <button className="btn sm danger" disabled={remove.busy} onClick={() => confirm(`Delete this ${EXTRA_PAY_LABELS[x.kind].toLowerCase()} of ${money(x.amountCents)}? It goes to the Recycle Bin, where you can put it back.`) && remove.run(async () => changed((await api<{ warning: string | null }>(`/extra-pay/${x.id}`, { method: "DELETE" })).warning))}>Delete</button>}</td>
             </tr>
           ))}</tbody>
         </table>

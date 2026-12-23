@@ -555,13 +555,27 @@ The parts:
 off every list, count and report straight away; the Recycle Bin keeps a copy of it, with everything that went with
 it, so you can put it back.
 
+- **The Deleting switch** is at the top of the page, and it starts **off**. While it is off, every **Delete** that
+  this guide says is the owner's only is hidden, Crewdesk refuses those deletes, and nothing in the bin can be
+  deleted for good. Crewdesk looks and works as usual, and nothing is deleted by a slip.
+  - **When something needs deleting,** turn it **on**, go to the record and delete it, then turn it off. While it
+    is on, a red **Deleting on** mark shows in the top bar (to you only); click it to come back here.
+  - **Turns itself off** sets how long it stays on: **After 1 hour** (as it comes), **At midnight**, or **Not by
+    itself**. The page says when it will go off and who turned it on.
+  - **What it doesn't touch:** the everyday removes your staff make (a to-do, a work order that isn't finished, a
+    draft invoice or estimate, a note, a photo). Those work as before and still come to this bin. **Put back**
+    works whether the switch is on or off.
+  - Turning it on doesn't open deleting to anyone else: those deletes stay the owner's alone.
 - **What goes there today:** clock punches, attendance days, extra pay and pay periods (deleting any of these is the
   owner's alone); work orders (a finished one is the owner's to delete), to-dos and packages, whoever deletes them;
   customers and properties (with their history: the owner only); draft invoices, and invoices, payments (cash,
   check, other, or made from a prepayment), credits and prepayments typed in by mistake (the owner only; see
   Invoices); employees, vehicles and equipment, repair orders, inspections and applicants entered by mistake (the
   owner only); text conversations and emails (the owner only; see below); notes on a customer, a to-do, an
-  employee, and notes for the tech, whoever deletes them. More kinds of record are being added.
+  employee, and notes for the tech, whoever deletes them; shifts; files and photos on a customer, a work order or
+  a to-do, and documents; estimates (a draft is staff's to delete, one that has gone to the customer is the
+  owner's); property contacts, fuel fill-ups and lawn measurements, whoever deletes them. Not yet: set-up items
+  such as templates, automations and services.
 - **Texts and emails:** deleting what was sent to or came from a customer is the owner's alone. Everyone else
   marks a text conversation **Done** and moves an email to the **Trash**.
   - **Delete Messages** on a text conversation sends its texts, the office's notes in it and its pictures to the
@@ -571,7 +585,7 @@ it, so you can put it back.
     customer's timeline too and sends it to the bin with its attachments. An answer to it stays where it is.
 - **An employee's note** is listed without its words ("Employee note on Sam Hill"): nobody reads the notes kept
   about themselves, the owner included. Put back, it is on the employee's profile again.
-- **People and fleet records entered by mistake:** the owner has **Delete…** at the top of an employee's page and a
+- **People and fleet records entered by mistake:** with Deleting on, the owner has **Delete…** at the top of an employee's page and a
   vehicle's or piece of equipment's page, and on an open repair order. The box lists what is deleted with it (a
   vehicle's inspections, repair orders, fuel entries, meter readings and documents, for example) and anything that
   stays without its link, and it all goes to the bin as one item. An employee who has clock punches, extra pay or
@@ -584,12 +598,14 @@ it, so you can put it back.
   punches and the status it had, a pay period with the hours and extra pay deleted with it, a work order with its
   lines, notes and photos (on its day, but off the truck's route it was on), a package with its rounds, a text
   conversation with its texts, notes and pictures (if a newer text has come in since, the old ones join it), an
-  email in the Trash again with its attachments and back on the timeline. Nothing is sent by putting something back. If it can't go back,
+  email in the Trash again with its attachments and back on the timeline, a photo or file where it was, a
+  measurement shown on its property again. Nothing is sent by putting something back. If it can't go back,
   Crewdesk says why and leaves it in the bin: something it belonged to has since been deleted for good, or something
   else now uses the same day, name or number.
 - **Delete for good** removes an item from the bin. Tick several and use **Delete ticked for good**, or
   **Empty the Recycle Bin** for everything (with a kind chosen under **Show**, only that kind). It asks first, and
-  it can't be undone. The attachments of emails and the pictures on texts are removed from storage then, not before.
+  it can't be undone. It needs the Deleting switch on. Attachments, pictures, photos, files and documents are
+  removed from storage then, not before (a document handed out from another keeps the file they share).
 - **Nothing leaves the bin by itself.** Items stay until you delete them for good.
 - Nobody else sees this page, whatever their permissions.
 
@@ -1315,7 +1331,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   their history; **Reactivate** brings them back (reactivate each property from its own page). **Delete instead…**
   in the same box (admins only) removes a lead, a sample customer or a customer with no properties, and
   likewise a sample property or one nobody is on; it asks to be sure first, and what is deleted goes to the
-  [Recycle Bin](#recycle-bin). **Delete…** at the top of a customer's or a property's page (the owner only) is for
+  [Recycle Bin](#recycle-bin). **Delete…** at the top of a customer's or a property's page (the owner only, with [Deleting](#recycle-bin) turned on) is for
   one entered by mistake, such as a duplicate, even when it has history: the box lists what is deleted with it (a
   customer's own properties, work orders, estimates, packages, notes and files; a property's work orders, packages
   and contacts), what stays (texts, emails and calls stay in the inboxes; chemical application records stay in the
@@ -1954,7 +1970,7 @@ billing; admins change prices).
 - **Editing and voiding:** a draft, or a sent invoice with no payments, can be edited (send it again afterwards).
   **Void** keeps a sent invoice on record with a reason and stops it counting as owed; void its payments first.
   **Delete…** on a sent or voided invoice, and **Delete** on a cash, check or other payment or one made from a
-  prepayment (both the owner only), are for one typed in by mistake, where you don't want it left in the history. Crewdesk voids it first and the books
+  prepayment (both the owner only, with [Deleting](#recycle-bin) turned on), are for one typed in by mistake, where you don't want it left in the history. Crewdesk voids it first and the books
   follow the same rule as **Void**: dated this month, it comes out of the books; dated in an earlier month, it stays in
   its month as reported and is reversed on the day you delete it (an invoice with a VOID credit note; a payment with
   dated entries worded "Entered by mistake", so no refund is shown). Then the record goes to the
@@ -2000,7 +2016,7 @@ billing; admins change prices).
   - **Void** a credit (**Payments & Credits** box on the customer's page) if it was a mistake: it comes off any invoices it was on
     and they owe it again. Voiding an invoice puts its credit back on the account. An invoice with credit on it can't
     be edited until the credit is taken off.
-  - **Delete** beside Void (the owner only) is for a credit typed in by mistake that you don't want left in the
+  - **Delete** beside Void (the owner only, with [Deleting](#recycle-bin) turned on) is for a credit typed in by mistake that you don't want left in the
     history: Crewdesk voids it by the same rule, then it goes to the [Recycle Bin](#recycle-bin). Put back, it
     returns as a voided credit and the books aren't changed again. The discount that came with a prepayment has no
     Delete of its own: it goes with its prepayment. If Bigcapital can't be reached, the credit isn't deleted; press
@@ -2040,7 +2056,7 @@ billing; admins change prices).
     invoice). In the books, a prepayment received this month comes out; one received in an earlier month stays on its
     day as recorded and is taken back out of 2400 on the day you void it, with an entry worded "entered by mistake"
     (nothing is shown as a refund).
-  - **Delete** (the owner only) is for a prepayment typed in by mistake that you don't want left in the history:
+  - **Delete** (the owner only, with [Deleting](#recycle-bin) turned on) is for a prepayment typed in by mistake that you don't want left in the history:
     Crewdesk voids it by the same rule, then it goes to the [Recycle Bin](#recycle-bin) with the discount credit that
     came with it. Put back, it returns as a voided prepayment and the books aren't changed again. If it paid an
     invoice, delete that payment on the invoice first. One paid by card or bank is refunded, never deleted. A
@@ -2469,6 +2485,10 @@ Billing → **Estimates** (or **New → Estimate**, or **New estimate** in the E
   card, or whose invoices go to its own bill to email, needs a card of its own, and the card saved from its
   estimate becomes that property's card.
 - **Record their answer** if they tell you by phone; **Undo answer** puts a mistake back to pending.
+- **Delete** on an estimate sends it to the [Recycle Bin](#recycle-bin). A draft is anyone's who manages estimates
+  to delete. One that has gone to the customer is the owner's alone, with the Deleting switch on (its link stops
+  working for the customer); for everyone else, change it, or record the customer's answer. One that has become a
+  work order or an invoice can't be deleted.
 - **A lead who accepts becomes a customer.** Whether they accept online or you record it, a lead's status changes
   to **Active** and they get the green **New customer** tag (made the first time it's needed; archive it under
   Settings → Lists & Fields → Tags if you don't want it used). The notification says so. Someone who was already a customer is
@@ -2908,7 +2928,7 @@ Homeworks' Text page.
     tag (filled in for that customer), **Insert Template** drops in a text template, and the line underneath counts
     words and characters and says when a long text will go as more than one.
   - **Mark unread** puts it back under Unread for later. **Open / Done** marks a conversation dealt with; a new
-    reply opens it again. **Delete Messages** (the owner only) takes the conversation off the list and sends its
+    reply opens it again. **Delete Messages** (the owner only, with [Deleting](#recycle-bin) turned on) takes the conversation off the list and sends its
     texts, notes and pictures to the [Recycle Bin](#recycle-bin), where the owner can put them back (they also
     stay in Talkroute). A text written to go later is dropped and not sent, and a number that replied STOP still
     can't be texted.
@@ -3342,7 +3362,7 @@ three are **off until you turn them on**; until then replies go to your office a
       Trash can't be answered until it's taken out.
     - When a customer whose conversation is in the Trash writes again, the conversation is back in the list
       with just the new email, and a line says how many more are in the Trash (**Show them**).
-    - **Delete** (in the Trash, the owner only) takes an email off the timeline too, with its files, and sends
+    - **Delete** (in the Trash, the owner only, with [Deleting](#recycle-bin) turned on) takes an email off the timeline too, with its files, and sends
       it to the [Recycle Bin](#recycle-bin), where the owner can put it back: it is then in the Trash again. It
       asks first. At the top of a conversation in the Trash it deletes all of that conversation's emails in the
       Trash, as one item. Nothing empties the Trash by itself.
@@ -4261,7 +4281,7 @@ are numbered **WO-1001**, **WO-1002** and so on. Open them from **Schedule → W
   that aren't done; moving the date moves them all by as many days, and work orders the series makes later copy
   the change too). Put it **On the waitlist** to take its date off. **Delete** (one, or this and later; deleting
   "this and later" ends the series); work orders on an invoice stay. A **finished** work order can only be deleted
-  by the owner. A deleted work order goes to the [Recycle Bin](#recycle-bin), where the owner can put it back: it
+  by the owner, with [Deleting](#recycle-bin) turned on. A deleted work order goes to the [Recycle Bin](#recycle-bin), where the owner can put it back: it
   returns on its day with its lines, notes and photos, off any truck's route, and "this and later" comes back
   together with its series going again. The same goes for events deleted on the Dispatch board (each is its own
   item in the bin; a finished one stays unless the owner is deleting).
@@ -5789,7 +5809,7 @@ The **Shifts** page (Team side of the menu) is the work schedule.
   the Clock Now**, and who's out at lunch under it.
 - Owners and admins see who's on the clock now and weekly timesheets with overtime, can fix or add
   punches, and approve time. Under **Timesheets**, **Entries** lists someone's punches for the week: **Edit**
-  changes the times (with a reason). **Delete** (the owner only) removes one made by mistake: its hours come off the
+  changes the times (with a reason). **Delete** (the owner only, with [Deleting](#recycle-bin) turned on) removes one made by mistake: its hours come off the
   timesheet and it goes to the [Recycle Bin](#recycle-bin). To add a missed punch, or (the owner) to delete a whole
   day such as a no-show, use the Attendance calendar.
 - **Who manages time:** everything beyond your own punches (everyone's timesheets and attendance, fixing,
@@ -5822,9 +5842,9 @@ The **Shifts** page (Team side of the menu) is the work schedule.
 - **Click a day** to see its punches. Owners and admins can **Fix times** or
   **+ Add a missed punch**; the day's colour and points update and the timesheet changes too.
   Owners and admins can **Change status or points** (for example mark called in sick) with a note.
-  Only the owner can **Delete** a punch (a duplicate, or one made by mistake); it goes to the
+  Only the owner can **Delete** a punch (a duplicate, or one made by mistake), with [Deleting](#recycle-bin) turned on; it goes to the
   [Recycle Bin](#recycle-bin).
-- **Delete day** (the owner only): takes a day off someone's attendance, such as a no-show for a shift
+- **Delete day** (the owner only, with [Deleting](#recycle-bin) turned on): takes a day off someone's attendance, such as a no-show for a shift
   that was cancelled, or a day entered by mistake. It shows no status and carries no points, and its
   punches go with it (their hours come off the timesheet). Add a reason if you like. The shift
   stays on the schedule. The day goes to the [Recycle Bin](#recycle-bin) as one item: **Put back** there
@@ -5995,12 +6015,12 @@ template, and one-click hire.
   period its date falls in. Bonuses, commissions and other pay are added to the estimated gross;
   reimbursements are listed but not counted as wages. The CSV has Bonus, Commission, Other Pay and
   Reimbursements columns. Extra pay dated in an approved pay period isn't included until that period
-  is reopened and approved again. **Delete** (the owner only) takes off an entry made by mistake; it goes to the
+  is reopened and approved again. **Delete** (the owner only, with [Deleting](#recycle-bin) turned on) takes off an entry made by mistake; it goes to the
   [Recycle Bin](#recycle-bin).
 - **Approved pay periods are locked:** their figures are saved when approved, so a later raise or
   correction doesn't change them (you'll see a 🔒 note). To recalculate one, an admin clicks
   **Reopen for approval**, then it's approved again.
-- **Deleting a pay period** (the owner only): a pending pay period entered by mistake, such as one left over from
+- **Deleting a pay period** (the owner only, with [Deleting](#recycle-bin) turned on): a pending pay period entered by mistake, such as one left over from
   testing, has a **Delete…** button on its row in **Pay Periods** and at the top of its own page. The box lists
   what is dated in that period, person by person: clock punches (how many, on how many days, and the hours) and
   extra pay. Then choose **Delete the pay period and these hours**, or **Delete the pay period only**.

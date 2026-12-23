@@ -2,10 +2,11 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, desc, eq, ilike, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { binPurgeSchema } from "@crewdesk/shared";
+import { binPurgeSchema, deletingSwitchSchema } from "@crewdesk/shared";
 import { db } from "../db";
 import { recycleBin } from "../db/schema";
-import { authenticate, requireOwner } from "../lib/auth";
+import { authenticate, requireDeleting, requireOwner } from "../lib/auth";
+import { deletingState, setDeleting } from "../lib/deleting";
 import { parse } from "../lib/errors";
 import { purgeBin, restoreFromBin } from "../lib/recycleBin";
 import { ownerDelete, ownerDeletePreview } from "../lib/ownerDelete";
@@ -28,6 +29,14 @@ const routes: FastifyPluginAsync = async (app) => {
     return { items: items.slice(0, q.limit), more: items.length > q.limit, kinds, total: kinds.reduce((n, k) => n + k.count, 0) };
   });
 
+  /** The owner's switch for deleting: whether it is on, and when it turns itself off. */
+  app.get("/deleting", async (req) => deletingState(req.user.companyId));
+  /** Turns it on (for an hour, until midnight, or until turned off) or off. */
+  app.put("/deleting", async (req) => {
+    const b = parse(deletingSwitchSchema, req.body);
+    return setDeleting(req.user.companyId, req.user.sub, b.on, b.autoOff);
+  });
+
   /** A people or fleet record entered by mistake: what would go with it, what stays and what stops it. */
   app.get("/deletion", async (req) => {
     const q = parse(z.object({ kind: z.string().max(40), id: z.string().max(40) }), req.query);
@@ -35,7 +44,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /** Deletes it and what goes with it, to the bin as one item. */
-  app.post("/delete", async (req) => {
+  app.post("/delete", { preHandler: requireDeleting }, async (req) => {
     const b = parse(z.object({ kind: z.string().max(40), id: z.string().max(40) }), req.body);
     return ownerDelete(req.user.companyId, b.kind, b.id, { id: req.user.sub });
   });
@@ -44,7 +53,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { id: string } }>("/:id/restore", async (req) => restoreFromBin(req.user.companyId, req.params.id));
 
   /** Deletes for good: the ticked ones, or everything (of one kind). There is no way back from this. */
-  app.post("/purge", async (req) => ({ deleted: await purgeBin(req.user.companyId, parse(binPurgeSchema, req.body)) }));
+  app.post("/purge", { preHandler: requireDeleting }, async (req) => ({ deleted: await purgeBin(req.user.companyId, parse(binPurgeSchema, req.body)) }));
 };
 
 export default routes;

@@ -5,6 +5,7 @@ import { OK_COUNTIES, customImagerySchema, hasRole, measureTotals, measurementSc
 import { db } from "../db";
 import { companies, employees, measurements } from "../db/schema";
 import { authenticate, roleIn } from "../lib/auth";
+import { binOne } from "../lib/binItems";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { geocode } from "../lib/geocode";
 import { imageryFor } from "../lib/imagery";
@@ -205,7 +206,8 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete<{ Params: { id: string } }>("/:id", async (req) => {
     const row = await load(req, req.params.id);
     requireEditor(req, row);
-    await db.delete(measurements).where(eq(measurements.id, row.id));
+    // A property that showed it loses it for now; put back, the property shows it again.
+    await binOne({ companyId: req.user.companyId, byId: req.user.sub }, "measurement", "measurements", row.id, `Measurement: ${row.name}`, [row.address, `${Math.round(row.netSqFt).toLocaleString("en-US")} sq ft`].filter(Boolean).join(" · "));
     return { ok: true };
   });
 };

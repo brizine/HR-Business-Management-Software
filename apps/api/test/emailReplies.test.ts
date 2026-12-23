@@ -65,6 +65,8 @@ beforeAll(async () => {
   app = await buildApp({ logger: false });
   T.owner = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Replies Co", firstName: "Ro", lastName: "Owner", email: email("owner"), password: "password123" } })).json().token;
   await call("PUT", "/auth/policy", "owner", { twoFactorRequiredFor: "none" });
+  // The owner's deletes need deleting switched on (Settings → Recycle Bin); these tests are about the deletes themselves.
+  await call("PUT", "/recycle-bin/deleting", "owner", { on: true, autoOff: "never" });
   for (const [who, role] of [["office", "manager"], ["tech", "employee"]] as const) {
     await call("POST", "/employees", "owner", { firstName: who, lastName: "Person", email: email(who), password: "password123", role });
     T[who] = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: email(who), password: "password123" } })).json().token;
@@ -81,6 +83,8 @@ beforeAll(async () => {
   // Somebody else's company, to be sure nothing crosses over.
   T.other = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Other Co", firstName: "Ot", lastName: "Her", email: email("other"), password: "password123" } })).json().token;
   await call("PUT", "/auth/policy", "other", { twoFactorRequiredFor: "none" });
+  // So that what stops the other company deleting this one's emails is that they aren't theirs, not their own switch.
+  await call("PUT", "/recycle-bin/deleting", "other", { on: true, autoOff: "never" });
 });
 
 afterAll(async () => {

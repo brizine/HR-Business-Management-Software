@@ -9,8 +9,9 @@ import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { newRecordCustom, updatedCustom } from "../lib/customFields";
 import { companies, creditApplications, customerContacts, customerCredits, customers, invoiceLateFees, invoiceLines, invoicePayments, invoices, paymentRefunds, prepayments, properties, serviceTypes, levelBillingAgreements, visits } from "../db/schema";
-import { authenticate, requireOwner, requireRole } from "../lib/auth";
+import { authenticate, requireRole, requireDeleting } from "../lib/auth";
 import { deleteDraftInvoice, deleteInvoiceToBin, deletePaymentToBin, voidPaymentIn } from "../lib/moneyDeletion";
+import { mustBeDeleting } from "../lib/deleting";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
 import { customerInCompany, type Tx } from "../lib/crm";
@@ -546,11 +547,12 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!inv) throw new HttpError(404, "Invoice not found");
     if (inv.status === "draft") return deleteDraftInvoice(req.user.companyId, inv, req.user.sub);
     if (req.user.role !== "owner") throw new HttpError(403, "Only drafts can be deleted; void a sent invoice instead. (The owner can delete one typed in by mistake.)");
+    await mustBeDeleting(req.user.companyId);
     return deleteInvoiceToBin(req.user.companyId, inv.id, req.user.sub);
   });
 
   /** The owner deletes a cash, check or other payment typed in by mistake. Card and bank payments are refunded. */
-  app.post<{ Params: { id: string; paymentId: string } }>("/:id/payments/:paymentId/delete", { preHandler: requireOwner }, async (req) =>
+  app.post<{ Params: { id: string; paymentId: string } }>("/:id/payments/:paymentId/delete", { preHandler: requireDeleting }, async (req) =>
     deletePaymentToBin(req.user.companyId, req.params.id, req.params.paymentId, req.user.sub));
 
   app.get<{ Params: { id: string } }>("/:id/pdf", async (req, reply) => {

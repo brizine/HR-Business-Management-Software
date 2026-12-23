@@ -5,7 +5,7 @@ import { z } from "zod";
 import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { companies, employees, jobSites, locationPings, ptoLedger, ptoPolicies, shifts, timeBreaks, timeEntries } from "../db/schema";
-import { authenticate, requireOwner, requireRole, roleIn } from "../lib/auth";
+import { authenticate, requireRole, roleIn, requireDeleting } from "../lib/auth";
 import { binDelete, binWhen } from "../lib/recycleBin";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { activeSites, checkPunch, locationPolicies, type PunchCheck } from "../lib/geofence";
@@ -393,7 +393,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /** The owner deletes a punch made by mistake (e.g. a duplicate). It goes to the recycle bin. */
-  app.delete<{ Params: { id: string } }>("/entries/:id", { preHandler: requireOwner }, async (req) => {
+  app.delete<{ Params: { id: string } }>("/entries/:id", { preHandler: requireDeleting }, async (req) => {
     const { companyId, sub } = req.user;
     const [row] = await db.select({ e: timeEntries, first: employees.firstName, last: employees.lastName, tz: companies.timezone }).from(timeEntries)
       .innerJoin(employees, eq(employees.id, timeEntries.employeeId)).innerJoin(companies, eq(companies.id, timeEntries.companyId))

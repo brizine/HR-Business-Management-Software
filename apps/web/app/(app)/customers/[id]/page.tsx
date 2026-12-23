@@ -1,5 +1,5 @@
 "use client";
-import { DeleteWithHistory, useIsOwner } from "@/components/delete-with-history";
+import { DeleteWithHistory, useCanDelete } from "@/components/delete-with-history";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useRef, useState } from "react";
@@ -57,7 +57,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
   const [editAsk, setEditAsk] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const isOwner = useIsOwner();
+  const canDelete = useCanDelete();
   // Reactivate found cancelled work to offer: the Bring back list shows before anything is changed.
   const [reactivating, setReactivating] = useState(false);
   // The power button on an inactive customer: Reactivate is asked first.
@@ -149,7 +149,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
         </Popover>
         <PowerButton active={c.status !== "cancelled"} what="customer" disabled={action.busy}
           onClick={() => { if (c.status !== "cancelled") { setCancelling(true); setAskReactivate(false); } else { setAskReactivate(true); setCancelling(false); } }} />
-        {isOwner && <button type="button" className="btn danger" title="Delete this customer and what goes with them, to the Recycle Bin (the owner only)" onClick={() => setDeleting(true)}>Delete…</button>}
+        {canDelete && <button type="button" className="btn danger" title="Delete this customer and what goes with them, to the Recycle Bin (the owner only)" onClick={() => setDeleting(true)}>Delete…</button>}
       </PageHead>
       {deleting && <DeleteWithHistory kind="customer" id={id} onClose={() => setDeleting(false)} onDone={() => router.push("/customers")} />}
       <ErrorBox error={action.error} />

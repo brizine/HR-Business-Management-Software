@@ -1,4 +1,5 @@
 "use client";
+import { useCanDelete } from "@/components/delete-with-history";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useState } from "react";
@@ -24,7 +25,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
   const [refunding, setRefunding] = useState<string | null>(null);
   const [addingCredit, setAddingCredit] = useState(false);
   const { can, me } = useAuth();
-  const isOwner = me?.user.role === "owner";
+  const canDelete = useCanDelete();
   const taxSettings = useBillingSettings();
   const action = useAction();
   // "Save and send" on the new-invoice page lands here with the send panel open.
@@ -52,7 +53,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
         {editable && <button className="btn" onClick={() => setPanel(panel === "edit" ? null : "edit")}>Edit</button>}
         {inv.status === "draft" && <button className="btn danger" disabled={action.busy} onClick={() => confirm("Delete this draft? It goes to the Recycle Bin, where the owner can put it back.") && action.run(async () => { await api(`/invoices/${id}`, { method: "DELETE" }); router.push("/invoices"); })}>Delete</button>}
         {/* The owner: an invoice typed in by mistake. Voided first (the books follow the void rule), then to the Recycle Bin. */}
-        {isOwner && inv.status !== "draft" && (inv.status === "void" || inv.paidCents === 0) && (
+        {canDelete && inv.status !== "draft" && (inv.status === "void" || inv.paidCents === 0) && (
           <button className="btn danger" disabled={action.busy} data-delete-invoice title="For an invoice typed in by mistake (the owner only)"
             onClick={() => confirm(inv.status === "void"
               ? "Delete this voided invoice? It comes off the customer's history and goes to the Recycle Bin. The books aren't changed again."
@@ -153,7 +154,7 @@ export default function InvoiceDetail({ params }: { params: Promise<{ id: string
                       <button className="btn" onClick={() => setRefunding(refunding === p.id ? null : p.id)}>Refund</button>
                     )}
                     {/* The owner: a payment typed in by mistake. Card and bank payments are refunded, never deleted. */}
-                    {isOwner && p.status !== "pending" && (p.method === "cash" || p.method === "check" || p.method === "other" || p.method === "prepaid") && (
+                    {canDelete && p.status !== "pending" && (p.method === "cash" || p.method === "check" || p.method === "other" || p.method === "prepaid") && (
                       <button className="btn danger" disabled={action.busy} data-delete-payment title="For a payment typed in by mistake (the owner only)"
                         onClick={() => confirm(p.status === "void" || p.refundedCents >= p.amountCents
                           ? "Delete this payment record? It comes off the invoice's history and goes to the Recycle Bin. The books aren't changed again."

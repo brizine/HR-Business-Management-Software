@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { authenticate, requireOwner, requireRole, roleIn } from "../lib/auth";
+import { authenticate, requireRole, roleIn, requireDeleting, mayDelete } from "../lib/auth";
 import { hasRole } from "@crewdesk/shared";
 import { assignConversation, assignEmail, deleteConversation, deleteEmail, emailFile, inboxCounts, inboxList, inboxThread, knownHook, markUnread, newEmailFor, officeLeftOut, readEmail, receiveEmail, replySettings, saveReplySettings, sendNewEmail, sendReply, setEmailStatus, trashConversation, trashEmail, untrashConversation, untrashEmail, type InboxFilter, type Incoming } from "../lib/emailReplies";
 import { parse } from "../lib/errors";
@@ -52,13 +52,13 @@ const routes: FastifyPluginAsync = async (app) => {
   // "discarded" was the Set aside list's name: those emails are in the Trash now.
   const filterOf = (f?: string): InboxFilter => (f === "discarded" ? "trash" : f === "unread" || f === "unmatched" || f === "auto" || f === "trash" || f === "sent" ? f : "all");
   /** Deleting for good (from the timeline too) is for the admins. */
-  /** Deleting an email is the owner's alone (their own role, whatever the Permissions page says): it goes to the recycle bin. */
-  const canDelete = (req: FastifyRequest) => req.user.role === "owner";
+  /** Deleting an email is the owner's alone (their own role, whatever the Permissions page says), with deleting switched on: it goes to the recycle bin. */
+  const canDelete = (req: FastifyRequest) => mayDelete(req);
   app.get<{ Querystring: { filter?: string; q?: string; page?: string } }>("/inbox", async (req) =>
     inboxList(req.user.companyId, { filter: filterOf(req.query.filter), q: req.query.q, page: Number(req.query.page) || 1 }));
   app.get<{ Querystring: { key?: string; filter?: string; before?: string; peek?: string } }>("/inbox/thread", async (req) => {
     const before = req.query.before && !Number.isNaN(Date.parse(req.query.before)) ? new Date(req.query.before) : null;
-    return { ...(await inboxThread(req.user.companyId, req.query.key ?? "", { filter: filterOf(req.query.filter), before, peek: req.query.peek === "1" })), canDelete: canDelete(req) };
+    return { ...(await inboxThread(req.user.companyId, req.query.key ?? "", { filter: filterOf(req.query.filter), before, peek: req.query.peek === "1" })), canDelete: await canDelete(req) };
   });
   app.post("/inbox/assign", async (req) => {
     const { key, customerId } = parse(z.object({ key: z.string().min(3).max(330), customerId: z.string().uuid() }), req.body);
@@ -74,7 +74,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return trashConversation(req.user.companyId, key, filterOf(filter), req.user.sub);
   });
   app.post("/inbox/untrash", async (req) => { const { key, ids } = parse(conversation, req.body); return untrashConversation(req.user.companyId, key, ids); });
-  app.post("/inbox/delete", { preHandler: requireOwner }, async (req) => deleteConversation(req.user.companyId, parse(conversation, req.body).key, req.user.sub));
+  app.post("/inbox/delete", { preHandler: requireDeleting }, async (req) => deleteConversation(req.user.companyId, parse(conversation, req.body).key, req.user.sub));
   /** For the envelope in the top bar: conversations with something unread, and emails waiting for a customer. */
   app.get("/count", async (req) => inboxCounts(req.user.companyId));
 
@@ -97,7 +97,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return sendNewEmail(req.user.companyId, req.user.sub, { customerId: body.customerId, to: body.to, subject: body.subject, body: body.body, files: filesOf(body.files) });
   });
 
-  app.get<{ Params: { id: string } }>("/:id", async (req) => ({ ...(await readEmail(req.user.companyId, req.params.id, req.user.sub)), canDelete: canDelete(req) }));
+  app.get<{ Params: { id: string } }>("/:id", async (req) => ({ ...(await readEmail(req.user.companyId, req.params.id, req.user.sub)), canDelete: await canDelete(req) }));
   /** The office's answer, sent from Crewdesk to whoever wrote. */
   app.post<{ Params: { id: string } }>("/:id/reply", sending, async (req) => {
     const body = parse(z.object({ body: z.string().max(40_000), files: sentFiles }), req.body);
@@ -124,7 +124,7 @@ const routes: FastifyPluginAsync = async (app) => {
   /** One email into the Trash (off the Emails page, still on the timeline), back out, or (the owner, from the Trash) deleted: to the recycle bin. */
   app.post<{ Params: { id: string } }>("/:id/trash", async (req) => trashEmail(req.user.companyId, req.params.id, req.user.sub));
   app.post<{ Params: { id: string } }>("/:id/untrash", async (req) => untrashEmail(req.user.companyId, req.params.id));
-  app.delete<{ Params: { id: string } }>("/:id", { preHandler: requireOwner }, async (req) => deleteEmail(req.user.companyId, req.params.id, req.user.sub));
+  app.delete<{ Params: { id: string } }>("/:id", { preHandler: requireDeleting }, async (req) => deleteEmail(req.user.companyId, req.params.id, req.user.sub));
 };
 
 export default routes;

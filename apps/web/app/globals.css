@@ -981,6 +981,11 @@ dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 /* Test company: a TEST badge by the company name and a yellow line under the top bar. */
 .test-badge { background: #fde047; color: #422006; border: 1px solid #f59e0b; border-radius: 6px; padding: 3px 8px; font: inherit; font-size: 12px; font-weight: 800; letter-spacing: 1px; cursor: pointer; white-space: nowrap; }
 .test-badge:hover, .test-badge[aria-expanded="true"] { background: #facc15; }
+/* The owner's reminder that deleting is switched on (Settings → Recycle Bin), and the switch's own card. */
+.deleting-badge { background: #b91c1c; color: #fff; border: 1px solid #7f1d1d; border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 800; letter-spacing: .3px; white-space: nowrap; text-decoration: none; }
+.deleting-badge:hover { background: #991b1b; color: #fff; }
+.deleting-switch.on { border-color: #b91c1c; box-shadow: inset 4px 0 0 #b91c1c; }
+.deleting-switch.on .switch input:checked { background: #b91c1c; }
 .topbar.is-test { box-shadow: inset 0 -3px 0 #f59e0b; }
 .test-pop { width: 280px; padding: 12px 14px; }
 

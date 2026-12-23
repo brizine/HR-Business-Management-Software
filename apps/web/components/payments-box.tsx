@@ -6,7 +6,7 @@ import { api, fmtDate, today as localToday } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { Empty, ErrorBox } from "@/components/ui";
-import { useIsOwner } from "@/components/delete-with-history";
+import { useCanDelete } from "@/components/delete-with-history";
 
 /**
  * The Payments box: every payment and prepayment for a customer or for one property, each with what can be done
@@ -184,7 +184,7 @@ function PrepaymentRefundForm({ p, onDone, onClose }: { p: PrepaymentPart; onDon
 export function PaymentParts({ k, onChanged, startRefund }: { k: string; onChanged: (message: string) => void; /** Counts the clicks on the row's Refund button (0: not clicked). */ startRefund?: number }) {
   const { can } = useAuth();
   const admin = can("admin", "customers");
-  const isOwner = useIsOwner();
+  const canDelete = useCanDelete();
   const d = useApi<Detail>(`/payments/detail/${encodeURIComponent(k)}`);
   const action = useAction();
   const [form, setForm] = useState<string | null>(null);
@@ -239,7 +239,7 @@ export function PaymentParts({ k, onChanged, startRefund }: { k: string; onChang
                   <button type="button" className="btn danger" disabled={action.busy} title="It was entered by mistake" onClick={() => { const r = prompt(`Void PP-${p.number}?\n\nIn the books, a prepayment received this month comes out; one received in an earlier month stays on its day and is reversed today.\n\nReason:`); if (r?.trim()) act(`/prepayments/${p.id}/void`, { reason: r.trim() }, "Voided."); }}>Void</button>
                 )}
                 {/* The owner: a prepayment typed in by mistake. One paid by card or bank is refunded, never deleted. */}
-                {isOwner && p.status !== "pending" && (p.status === "requested" || p.status === "void" || (p.method !== "card" && p.method !== "ach")) && (
+                {canDelete && p.status !== "pending" && (p.status === "requested" || p.status === "void" || (p.method !== "card" && p.method !== "ach")) && (
                   <button type="button" className="btn danger" disabled={action.busy} data-delete-prepayment title="For a prepayment typed in by mistake (the owner only)"
                     onClick={() => confirm(p.status === "void"
                       ? `Delete the record of PP-${p.number}? It goes to the Recycle Bin. The books aren't changed again.`
