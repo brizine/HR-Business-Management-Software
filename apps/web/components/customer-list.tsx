@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  CUSTOMER_COLUMNS, CUSTOMER_FILTER_FIELDS, CUSTOMER_KIND_LABELS, DEFAULT_CUSTOMER_COLUMNS, DELIVERY_LABELS, FILTER_OPS,
+  CUSTOMER_COLUMNS, CUSTOMER_FILTER_FIELDS, CUSTOMER_KIND_LABELS, DEFAULT_CUSTOMER_COLUMNS, DELIVERY_GAP_LABELS, DELIVERY_LABELS, FILTER_OPS, deliveryGaps,
   automationPick, contactText, describeFilter, fieldFor, filterReady, formatCustomValue, formatMoney, formatPhone, paymentMethodLabel, statusWord,
   type CustomFieldDef, type CustomerColumn, type CustomerFilter, type CustomerKind, type DeliveryMethod, type FilterField,
 } from "@crewdesk/shared";
@@ -263,6 +263,7 @@ export function cellText(col: Col, c: any, tags: Tag[]): string {
     case "altPhone": return c.altPhone ? formatPhone(c.altPhone) : "";
     case "email": return c.email ?? "";
     case "delivery": return (c.delivery ?? []).map((d: string) => DELIVERY_LABELS[d as DeliveryMethod] ?? d).join(", ");
+    case "deliveryGap": return deliveryGaps(c).map((m) => DELIVERY_GAP_LABELS[m]).join("; ");
     case "preferredContact": return contactText(c);
     case "address": return c.address ?? "";
     case "city": return c.city ?? c.billingCity ?? "";

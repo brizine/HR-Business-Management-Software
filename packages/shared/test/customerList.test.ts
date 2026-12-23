@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUSTOMER_COLUMNS, CUSTOMER_FILTER_FIELDS, DEFAULT_CUSTOMER_COLUMNS, automationPick, describeFilter, filterField, filterReady, parseCustomerFilters } from "../src";
+import { CUSTOMER_COLUMNS, CUSTOMER_FILTER_FIELDS, DEFAULT_CUSTOMER_COLUMNS, automationPick, deliveryGaps, deliveryNeeds, describeFilter, filterField, filterReady, parseCustomerFilters } from "../src";
 
 describe("customer list filters", () => {
   it("reads filters from the query string and ignores junk", () => {
@@ -60,6 +60,23 @@ describe("customer list filters", () => {
     // It comes through the address (a link from Resources → Automations).
     expect(parseCustomerFilters(JSON.stringify([{ f: "automationOff", op: "customer", v: A }]))).toEqual([{ f: "automationOff", op: "customer", v: A }]);
     expect(CUSTOMER_COLUMNS.find((c) => c.key === "automationsOff")).toMatchObject({ label: "Automations off", group: "Customer" });
+  });
+
+  it("invoice delivery with nothing on file: the choices read as whole phrases, and the column is there", () => {
+    const f = filterField("deliveryGap")!;
+    expect(f).toMatchObject({ label: "Invoice delivery with nothing on file", group: "Contact", kind: "enum" });
+    expect(f.options).toEqual([["text", "Text ticked, no cell phone"], ["email", "Email ticked, no email address"], ["paper", "Paper (mail) ticked, no billing address"]]);
+    expect(describeFilter({ f: "deliveryGap", op: "is", v: ["paper"] }, { field: f })).toBe("Paper (mail) ticked, no billing address");
+    expect(describeFilter({ f: "deliveryGap", op: "is", v: ["paper", "email"] }, { field: f })).toBe("Paper (mail) ticked, no billing address; or Email ticked, no email address");
+    expect(describeFilter({ f: "deliveryGap", op: "isnot", v: ["text"] }, { field: f })).toBe("Not: Text ticked, no cell phone");
+    expect(filterReady({ f: "deliveryGap", op: "is", v: [] }, f)).toBe(false);
+    expect(filterReady({ f: "deliveryGap", op: "is", v: ["paper"] }, f)).toBe(true);
+    expect(CUSTOMER_COLUMNS.find((c) => c.key === "deliveryGap")).toMatchObject({ label: "Delivery missing", group: "Contact" });
+    // The same rule as ticking the box on the customer's page.
+    expect(deliveryGaps({ delivery: ["paper", "email", "text"], email: null, billingEmail: "ap@x.test", phone: null, altPhone: "(405) 555-0101", billingStreet: "" })).toEqual(["text", "paper"]);
+    expect(deliveryGaps({ delivery: ["email"], email: "a@x.test" })).toEqual([]);
+    expect(deliveryGaps({ delivery: null })).toEqual([]);
+    expect(deliveryNeeds("paper", { billingStreet: null })).toMatch(/no billing address on file/);
   });
 
   it("has more columns than Homeworks, nine on by default, each key once", () => {

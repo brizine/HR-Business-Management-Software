@@ -2,7 +2,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app";
-import { pool } from "../src/db";
+import { eq } from "drizzle-orm";
+import { db, pool } from "../src/db";
+import { customers } from "../src/db/schema";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 
 let app: FastifyInstance;
@@ -189,5 +191,34 @@ describe("customer list", () => {
     const byNumber = (await list({ status: "all", sort: "number" })).rows.map((c: any) => c.number);
     expect(byNumber).toEqual([...byNumber].sort((a, b) => a - b));
     expect((await list({ status: "all", sort: "number", dir: "desc" })).rows.map((c: any) => c.number)).toEqual([...byNumber].reverse());
+  });
+  it("finds customers whose invoice delivery is ticked with nothing on file to send to that way", async () => {
+    const gap = (v: string[], op = "is") => list({ status: "all", sort: "name", filters: [{ f: "deliveryGap", op, v }] });
+    const set = (id: string, values: Partial<typeof customers.$inferInsert>) => db.update(customers).set(values).where(eq(customers.id, id));
+    // Ann is mailed, with no billing address (as an import brings them in); Bob gets texts and emails and has both;
+    // the HOA is emailed and has no email; Lia is texted and has no cell phone (an other phone doesn't count).
+    await set(ID.ann, { delivery: ["paper"], billingStreet: null });
+    await set(ID.bob, { delivery: ["text", "email"] });
+    await set(ID.hoa, { delivery: ["email"], email: null, billingEmail: "  " });
+    await set(ID.lead, { delivery: ["text"], phone: null, altPhone: "(405) 555-0303" });
+    expect(names(await gap(["paper"]))).toEqual(["Ann Apple"]);
+    expect(names(await gap(["email"]))).toEqual(["Cedar Park HOA"]);
+    expect(names(await gap(["text"]))).toEqual(["Lia Lead"]);
+    expect(names(await gap(["paper", "email", "text"]))).toEqual(["Ann Apple", "Cedar Park HOA", "Lia Lead"]);
+    expect(names(await gap(["paper", "email", "text"], "isnot"))).toEqual(["Zoe Adams", "Bob Berry"]);
+    // The rows carry what the "Delivery missing" column is worked out from.
+    expect((await gap(["email"])).rows[0]).toMatchObject({ delivery: ["email"], email: null, billingStreet: null });
+    expect((await gap(["email"])).rows[0]).toHaveProperty("billingEmail");
+    // A bill to email is somewhere to send to; so is a billing address, and a cell phone.
+    await set(ID.hoa, { billingEmail: "ap@cedar.example" });
+    await set(ID.ann, { billingStreet: "9 Mail Rd" });
+    await set(ID.lead, { phone: "(405) 555-0404" });
+    expect(names(await gap(["paper", "email", "text"]))).toEqual([]);
+    // Not ticked: nothing missing, whatever is on file.
+    await set(ID.ann, { delivery: ["text"], billingStreet: null });
+    expect(names(await gap(["paper"]))).toEqual([]);
+    // Nothing picked, or junk: the rule is skipped, not an error.
+    expect((await gap([])).rows.length).toBe(5);
+    expect((await gap(["fax"])).rows.length).toBe(5);
   });
 });

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PAYMENT_ON_FILE_OPTIONS } from "./paymentMethods";
 import { ESTIMATE_FILTER_OPTIONS } from "./estimates";
-import { CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES } from "./customers";
+import { CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_GAP_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES } from "./customers";
 
 /**
  * The Customers list (like Homeworks' Customers page): filters built from a field, a comparison and
@@ -48,6 +48,8 @@ export const CUSTOMER_FILTER_FIELDS: readonly FilterField[] = [
   { key: "cellPhone", label: "Cell phone", group: "Contact", kind: "has" },
   { key: "otherPhone", label: "Other phone", group: "Contact", kind: "has" },
   { key: "delivery", label: "Invoices sent by", group: "Contact", kind: "enum", options: DELIVERY_METHODS.map((d) => [d, DELIVERY_LABELS[d]] as const) },
+  // A way their invoices are ticked to go, with nothing on file to send to that way.
+  { key: "deliveryGap", label: "Invoice delivery with nothing on file", group: "Contact", kind: "enum", options: DELIVERY_METHODS.map((d) => [d, DELIVERY_GAP_LABELS[d]] as const) },
   { key: "preferredContact", label: "Preferred contact", group: "Contact", kind: "enum", options: [...CONTACT_METHODS.map((m) => [m, CONTACT_LABELS[m]] as const), ["none", "Not chosen (as invoices are sent)"] as const] },
   { key: "emailOptOut", label: "Unsubscribed from emails", group: "Contact", kind: "bool" },
   { key: "textOffers", label: "Agreed to offers by text", group: "Contact", kind: "bool" },
@@ -124,6 +126,11 @@ export function describeFilter(r: CustomerFilter, o: { field?: FilterField; tagN
   if (!f) return "Unknown filter";
   const op = opLabel(f.kind, r.op).toLowerCase();
   const list = (v: unknown, name?: (x: string) => string) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [String(v)]).map((x) => (name ? name(x) : f.options?.find(([k]) => k === x)?.[1] ?? x)).join(", ");
+  // Its choices are whole phrases ("Paper (mail) ticked, no billing address"): they read on their own.
+  if (f.key === "deliveryGap") {
+    const which = (Array.isArray(r.v) ? r.v : r.v == null || r.v === "" ? [] : [String(r.v)]).map((x) => f.options?.find(([k]) => k === x)?.[1] ?? String(x)).join("; or ");
+    return r.op === "isnot" ? `Not: ${which}` : which;
+  }
   switch (f.kind) {
     case "text": return r.op === "blank" || r.op === "notblank" ? `${f.label} ${op}` : `${f.label} ${op} "${r.v ?? ""}"`;
     case "enum": return `${f.label} ${op} ${list(r.v)}`;
@@ -188,6 +195,7 @@ export const CUSTOMER_COLUMNS: readonly CustomerColumn[] = [
   { key: "altPhone", label: "Other phone", group: "Contact" },
   { key: "email", label: "Email", group: "Contact", sort: true, default: true },
   { key: "delivery", label: "Invoices sent by", group: "Contact" },
+  { key: "deliveryGap", label: "Delivery missing", group: "Contact" },
   { key: "preferredContact", label: "Preferred contact", group: "Contact" },
   { key: "emailOptOut", label: "Unsubscribed", group: "Contact" },
   { key: "address", label: "Service address", group: "Address", sort: true, default: true },

@@ -284,6 +284,16 @@ export function deliveryNeeds(method: DeliveryMethod, c: HasWays): string | null
   if (method === "paper" && !c.billingStreet) return "They have no billing address on file. Add one with Edit details, then tick Paper (mail).";
   return null;
 }
+/**
+ * The invoice delivery boxes ticked for a customer with nothing on file to send to that way: the rule a tick is
+ * held to. (Crewdesk still gets such an invoice out another way: see the help guide.)
+ */
+export function deliveryGaps(c: HasWays & { delivery?: readonly string[] | null }): DeliveryMethod[] {
+  return DELIVERY_METHODS.filter((m) => (c.delivery ?? []).includes(m) && deliveryNeeds(m, c) !== null);
+}
+export const DELIVERY_GAP_LABELS: Record<DeliveryMethod, string> = {
+  paper: "Paper (mail) ticked, no billing address", email: "Email ticked, no email address", text: "Text ticked, no cell phone",
+};
 /** The same for a preferred contact box. */
 export function contactNeeds(method: ContactMethod, c: HasWays): string | null {
   if (method === "email" && !c.email && !c.billingEmail) return "They have no email on file. Add one with Edit details, then tick Email.";

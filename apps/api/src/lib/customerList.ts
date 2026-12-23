@@ -168,6 +168,20 @@ export function filterSql(r: CustomerFilter, cols: ListColumns, custom: { id: st
       const has = sql`"customers"."delivery" && array[${sql.join(vals.map((v) => sql`${v}`), sql`, `)}]::text[]`;
       return r.op === "isnot" ? sql`not (${has})` : has;
     }
+    case "deliveryGap": {
+      // A way their invoices are ticked to go with nothing on file to send to that way (the rule a tick is held to:
+      // deliveryNeeds in the shared rules).
+      const blank = (col: string) => sql.raw(`coalesce(btrim("customers"."${col}"), '') = ''`);
+      const gap: Record<string, SQL> = {
+        paper: sql`('paper' = any("customers"."delivery") and ${blank("billing_street")})`,
+        email: sql`('email' = any("customers"."delivery") and ${blank("email")} and ${blank("billing_email")})`,
+        text: sql`('text' = any("customers"."delivery") and ${blank("phone")})`,
+      };
+      const parts = vals.filter((v) => gap[v]).map((v) => gap[v]);
+      if (!parts.length) return null;
+      const has = sql`(${sql.join(parts, sql` or `)})`;
+      return r.op === "isnot" ? sql`not ${has}` : has;
+    }
     case "preferredContact": {
       // "none": nothing chosen (it follows invoice delivery).
       if (!vals.length) return null;

@@ -871,7 +871,7 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
   - **+ Filter** (Homeworks' filter box): pick a field, a comparison and a value, e.g. "Balance owed · more than
     · $50", "Tags · has any of · MAP 100", "Last service · on or before · Dec 31", or "A service · Core aeration ·
     completed · from Apr 1".
-    - Fields: name, customer #, status, type, tags, lead source, customer since, **automation turned off** (see below), email, **phone number** (digits to look for in either phone), **cell phone** and **other phone** (**With** or **Without** one on file), invoice delivery,
+    - Fields: name, customer #, status, type, tags, lead source, customer since, **automation turned off** (see below), email, **phone number** (digits to look for in either phone), **cell phone** and **other phone** (**With** or **Without** one on file), invoice delivery, **invoice delivery with nothing on file** (see below),
       preferred contact (text, email, phone call, or "not chosen"; it's a column too), service address, city, ZIP, number of properties, balance owed, overdue, account credit, prepaid balance,
       billed this year, tax exempt, PO required, last service, next service scheduled, any service (completed,
       scheduled, invoiced or never), and your customer custom fields.
@@ -883,6 +883,16 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
       **which automation**, or leave it at **Any automation**. The **Automations off** column (Columns → Customer)
       names them on each row, with the address for one turned off at a property. Every switch starts On, so with
       nothing turned off the first three find nobody.
+    - **Invoice delivery with nothing on file** finds customers whose invoices are ticked to go a way Crewdesk has
+      nothing on file for. Tick one or more: **Paper (mail) ticked, no billing address**, **Email ticked, no email
+      address** (neither their email nor a bill to email), **Text ticked, no cell phone**. The **Delivery missing**
+      column (Columns → Contact) says which on each row. It is the same rule the Invoice delivery boxes on a
+      customer's page are held to. Their invoices still go out, another way: a mailed invoice with no billing address
+      is addressed to the service address (wrong for a landlord or anyone billed somewhere else), one with no email is
+      texted if Text is ticked and can go, otherwise it joins the **To mail** list, and one with no cell phone is
+      texted to their other phone if there is one (a landline won't get it), otherwise emailed or mailed. To fix a
+      customer, open them and add what's missing with **Edit details**, or tick the way that fits and untick the other.
+      Customers brought in from Service Autopilot who weren't on email came in on Paper, so start with that one.
   - **Views ▾:** ready-made views (Owes money, Overdue, Nothing scheduled, Not serviced this year, Never
     serviced, New this month, Unused credit or prepaid). **Save this view…** keeps your status, search, filters,
     sort and columns under a name. Your views are kept in this browser.
