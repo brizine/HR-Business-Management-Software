@@ -3397,7 +3397,7 @@ Customers & billing set them up; managers can see them and work Review Sequence.
     category; invoice is paid or partly paid) and **OR Condition** (starts another group; either group is enough).
   - **Action** adds a step with its **Waiting Period** (Instantly, or After so many Days, Hrs and Min, counted from
     the trigger), the Action and its template, employee, tag or to-do title. A sequence can also **Create & assign
-    a to-do**, due 8 AM the day after its waiting period.
+    a to-do**, due 8 AM the day after it is made (once its waiting period is over).
   - **ELSE Trigger** adds another block for a different trigger; the first block whose trigger happened and whose
     conditions are true runs.
   - **Stop When** (and **OR Stop Condition**) ends it for that customer; **Stop Action** does something then, after

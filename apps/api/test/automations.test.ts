@@ -445,4 +445,20 @@ describe("automations v2", () => {
     expect(_test.textTime(at(0, "21:30"), TZ)!.getTime()).toBe(at(1, "09:00").getTime());
     expect(_test.textTime(at(0, "07:00"), TZ)!.getTime()).toBe(at(0, "09:00").getTime());
   });
+  // Last in the file: it runs the checks as of tomorrow night, which later tests mustn't follow.
+  it("a to-do made in the last minutes of the day is due 8 AM the next day, not the day after", async () => {
+    const seq = await call("POST", "/automations", "owner", {
+      kind: "sequence", name: "Late call about the estimate", enabled: true,
+      blocks: [{ trigger: cond("estimate_changes"), actions: [act("create_assign_todo", { todoTitle: "Late call to {{CUSTOMER_NAME}}", employeeIds: [ID.office] })] }],
+    });
+    expect(seq.status).toBe(200);
+    const est = await sentEstimate(ID.bob);
+    await db.update(estimates).set({ status: "changes", respondedAt: new Date() }).where(eq(estimates.id, est));
+    // 11:55 PM tomorrow, company time. (A due step is held for ten minutes while it is done: that hold, which
+    // runs past midnight here, must not be taken for the time the to-do was made.)
+    await runAutomations(at(1, "23:55"));
+    const made = (await db.select().from(todos).where(eq(todos.companyId, companyId))).filter((t) => t.title.startsWith("Late call to "));
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ date: plus(today(), 2), startTime: "08:00" });
+  });
 });

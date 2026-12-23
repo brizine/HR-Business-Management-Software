@@ -712,7 +712,7 @@ export async function doAction(a: Automation, run: Run, act: AutomationAction, c
         return retryPayment(a.companyId, invoiceId, at);
       }
       case "create_assign_todo": {
-        // Due 8 AM the day after its waiting period.
+        // Due 8 AM the day after it is made (its waiting period over).
         const date = addDays(localParts(at, co.tz).date, 1);
         const title = (fillTags(act.todoTitle ?? "", await templateVars(a.companyId, ctx)).trim() || a.name).slice(0, 200);
         const [t] = await db.insert(todos).values({ companyId: a.companyId, title, notes: `From the automation "${a.name}".`, customerId: cust?.id ?? null, date, startTime: TODO_DUE_TIME }).returning();
@@ -820,7 +820,9 @@ async function processStep(step: Step, run: Run, a: Automation, co: Co, now: Dat
     await db.update(automationSteps).set({ status: "review", dueAt: null }).where(eq(automationSteps.id, step.id));
     return;
   }
-  let result = await doAction(a, run, step.action, co, step.dueAt ?? now);
+  // When it is done: now. (Not step.dueAt: claiming a due step moves that ten minutes ahead, as a hold, and a
+  // to-do made between 11:50 PM and midnight was then due a day later than it should be.)
+  let result = await doAction(a, run, step.action, co, now);
   if (step.kind === "action") result = await alsoTellContacts(a, run, step.action, result);
   await mark(result);
   if (step.kind === "action" && result.status === "done" && a.def.kind === "simple") await subAction(a, run, now);
