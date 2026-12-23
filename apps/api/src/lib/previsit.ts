@@ -20,7 +20,7 @@
  * Each notice is a row in previsit_notices (what, for which day, when sent, by whom, what happened); the visit's
  * notified_for says which day its customer was told about.
  */
-import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { PREVISIT_DEFAULTS, customerName, inQuietHours, previsitSettingsSchema, type PrevisitChange, type PrevisitSettings } from "@crewdesk/shared";
 import { db } from "../db";
 import { companies, customers, employees, previsitDays, previsitNotices, properties, visits } from "../db/schema";
@@ -49,15 +49,24 @@ function clock(s: { tz: string }, now: Date) {
   return { today: p.date, tomorrow: addDaysYmd(p.date, 1), time: hhmm, minutes: p.minutes };
 }
 
-/** The work orders on a day whose customers should hear: open, dated, not pending dispatch, not yet told about that day. */
+/** Someone at the property asked to hear: the customer (the property's own setting first), or a contact ticked for service notifications (a tenant, say). */
+const someoneAsked = sql`(coalesce((select nullif(p.notify_before, '') from properties p where p.id = ${visits.propertyId}), (select c.notify_before from customers c where c.id = ${visits.customerId}), 'none') <> 'none'
+  or exists (select 1 from property_contacts pc where pc.property_id = ${visits.propertyId} and pc.notify and pc.end_date is null)
+  or exists (select 1 from customer_contacts cc where cc.customer_id = ${visits.customerId} and cc.notify))`;
+
+/**
+ * The work orders on a day to send the day's notice for: open, dated, not pending dispatch, someone asked, and the
+ * day's "scheduled" notice hasn't gone since it was put on the day (a "moved" notice earlier told them the date, but
+ * the evening before still reminds them; moved off and back on, they're told again).
+ */
 async function untold(tx: Tx, companyId: string, date: string) {
   return tx.select({ id: visits.id }).from(visits).where(and(
     eq(visits.companyId, companyId), eq(visits.date, date), eq(visits.status, "open"), eq(visits.pendingDispatch, false),
-    or(isNull(visits.notifiedFor), sql`${visits.notifiedFor} <> ${date}`),
-    // Not one with a notice already waiting to go.
+    // Nothing waiting to go for it.
     sql`not exists (select 1 from previsit_notices n where n.visit_id = ${visits.id} and n.sent_at is null)`,
-    // Only customers who asked to hear (the property's own setting first, else the customer's).
-    sql`coalesce((select nullif(p.notify_before, '') from properties p where p.id = ${visits.propertyId}), (select c.notify_before from customers c where c.id = ${visits.customerId}), 'none') <> 'none'`,
+    // Not told about this day with the last thing they heard for it being the day's notice (a move's wording, even "Reschedule", isn't it: the evening before still comes).
+    sql`not coalesce(${visits.notifiedFor} = ${date} and (select n.change = 'scheduled' and n.source <> 'move' from previsit_notices n where n.visit_id = ${visits.id} and n.for_date = ${date} and n.sent_at is not null and n.skipped is null order by n.sent_at desc limit 1), false)`,
+    someoneAsked,
   ));
 }
 
@@ -152,18 +161,15 @@ export async function flush(companyId: string, o: { by?: string | null; force?: 
     const pref = prop?.p ?? cust?.notifyBefore ?? "none";
     if (onlyEmail && pref !== "email") continue;
     const before = { ...teller.told, toCall: [...teller.told.toCall] };
-    if (cust && pref !== "none") {
-      const notice: VisitNotice = { change: n.change as PrevisitChange, visitId: v.id, vars: n.vars ?? undefined };
-      await teller.tell(pref, cust, notice);
-      await teller.tellContacts(v.propertyId, notice);
-    }
+    const notice: VisitNotice = { change: n.change as PrevisitChange, visitId: v.id, vars: n.vars ?? undefined };
+    if (cust && pref !== "none") await teller.tell(pref, cust, notice);
+    // The property's contacts ticked for service notifications hear too, each their own way, whatever the customer chose.
+    await teller.tellContacts(v.propertyId, notice);
     const t = teller.told;
     const result = { texted: t.texted - before.texted, emailed: t.emailed - before.emailed, notTexted: t.notTexted - before.notTexted, notEmailed: t.notEmailed - before.notEmailed, call: t.toCall.length > before.toCall.length, pref };
     await db.update(previsitNotices).set({ sentAt: now, sentBy: o.by ?? null, override: !!(quiet && o.force), result }).where(eq(previsitNotices.id, n.id));
-    // Told about the day. A "moved" notice to a day further off than tomorrow doesn't count: they still get the
-    // evening-before notice for it; a "scheduled" one (the daily send, or Send now) does.
-    const { tomorrow } = clock(s, now);
-    if (n.forDate && (n.change === "scheduled" || n.forDate <= tomorrow)) await db.update(visits).set({ notifiedFor: n.forDate }).where(eq(visits.id, v.id));
+    // They know the day now (so a later move or put-off is told); the evening-before "scheduled" notice still comes unless this was one.
+    if (n.forDate) await db.update(visits).set({ notifiedFor: n.forDate }).where(eq(visits.id, v.id));
     sent++;
   }
   return { ...teller.told, sent, skipped };
@@ -245,8 +251,10 @@ export async function previsitDay(companyId: string, date: string) {
   const props = propIds.length ? await db.select({ id: properties.id, pref: properties.notifyBefore, line: properties.street }).from(properties).where(inArray(properties.id, propIds)) : [];
   const custOf = new Map(custs.map((x) => [x.id, x])), propOf = new Map(props.map((x) => [x.id, x]));
   const prefOf = (v: typeof onDay[number]) => (v.propertyId && propOf.get(v.propertyId)?.pref) || custOf.get(v.customerId)?.pref || "none";
-  const wantTold = onDay.filter((v) => !v.pending && prefOf(v) !== "none");
+  const asked = new Set((ids.length ? await db.select({ id: visits.id }).from(visits).where(and(inArray(visits.id, ids), someoneAsked)) : []).map((x) => x.id));
+  const wantTold = onDay.filter((v) => !v.pending && asked.has(v.id));
   const told = wantTold.filter((v) => v.told === date);
+  const toSend = (await untold(db, companyId, date)).length;
   const sentFor = notices.filter((x) => x.n.sentAt && !x.n.skipped);
   const sum = (k: "texted" | "emailed" | "notTexted" | "notEmailed") => sentFor.reduce((a, x) => a + (x.n.result?.[k] ?? 0), 0);
   const toCall = wantTold.filter((v) => prefOf(v) === "call").map((v) => ({ visitId: v.id, name: custOf.get(v.customerId)?.name ?? "—", address: v.propertyId ? propOf.get(v.propertyId)?.line ?? null : null, told: v.told === date }));
@@ -254,8 +262,8 @@ export async function previsitDay(companyId: string, date: string) {
   const lastSent = sentFor.at(-1);
   return {
     date, settings: { enabled: s.enabled, sendAt: s.sendAt, sweepAt: s.sweepAt, quiet: s.quiet }, quietNow: quietNow(s, now), today: c.today, isTomorrow: date === c.tomorrow,
-    onDay: onDay.length, pending: onDay.filter((v) => v.pending).length, noNotice: onDay.filter((v) => !v.pending && prefOf(v) === "none").length,
-    wantTold: wantTold.length, told: told.length, untold: wantTold.length - told.length,
+    onDay: onDay.length, pending: onDay.filter((v) => v.pending).length, noNotice: onDay.filter((v) => !v.pending && !asked.has(v.id)).length,
+    wantTold: wantTold.length, told: told.length, untold: wantTold.length - told.length, toSend,
     texted: sum("texted"), emailed: sum("emailed"), notTexted: sum("notTexted"), notEmailed: sum("notEmailed"), waiting: notices.filter((x) => !x.n.sentAt).length,
     toCall,
     autoAt: day?.autoAt ?? null, sweepAt: day?.sweepAt ?? null, held: !!day?.heldUntil && day.heldUntil > now, heldUntil: day?.heldUntil ?? null,

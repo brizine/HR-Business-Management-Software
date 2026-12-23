@@ -12,6 +12,8 @@ export type PrevisitDay = {
   date: string; today: string; isTomorrow: boolean; quietNow: boolean;
   settings: { enabled: boolean; sendAt: string; sweepAt: string; quiet: { start: string; end: string } };
   onDay: number; pending: number; noNotice: number; wantTold: number; told: number; untold: number;
+  /** How many Send now would tell: no "scheduled" notice for the day yet (a move told some of them the date; the evening-before notice still comes). */
+  toSend: number;
   texted: number; emailed: number; notTexted: number; notEmailed: number; waiting: number;
   toCall: { visitId: string; name: string; address: string | null; told: boolean }[];
   autoAt: string | null; sweepAt: string | null; held: boolean; heldUntil: string | null;
@@ -78,10 +80,10 @@ export function PrevisitPanel({ date, isAdmin, onChanged }: { date: string; isAd
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
               {d.quietNow ? (
                 isAdmin
-                  ? <button type="button" className="btn primary" disabled={act.busy || !d.untold} title="It's quiet hours. Sending now is recorded as your override." onClick={() => confirm(`It's quiet hours (${fmtClock(d.settings.quiet.start)} – ${fmtClock(d.settings.quiet.end)}). Send ${d.untold} customer${d.untold === 1 ? "" : "s"} their notice now anyway? This is recorded as your override.`) && send(true)}>Send now anyway ({d.untold})</button>
+                  ? <button type="button" className="btn primary" disabled={act.busy || !d.toSend} title="It's quiet hours. Sending now is recorded as your override." onClick={() => confirm(`It's quiet hours (${fmtClock(d.settings.quiet.start)} – ${fmtClock(d.settings.quiet.end)}). Send ${d.toSend} customer${d.toSend === 1 ? "" : "s"} their notice now anyway? This is recorded as your override.`) && send(true)}>Send now anyway ({d.toSend})</button>
                   : <span className="muted" style={{ fontSize: 13 }}>Quiet hours until {fmtClock(d.settings.quiet.end)}: an admin can send now anyway.</span>
               ) : (
-                <button type="button" className="btn primary" disabled={act.busy || !d.untold} title="Tells everyone on the day who asked and hasn't heard yet, the way each asked. The automatic sends won't repeat it." onClick={() => confirm(`Tell ${d.untold} customer${d.untold === 1 ? "" : "s"} about ${dayLabel(date, { weekday: "long", month: "short", day: "numeric" })} now?`) && send(false)}>Send now ({d.untold})</button>
+                <button type="button" className="btn primary" disabled={act.busy || !d.toSend} title="Sends the day's notice to everyone on it who asked and hasn't had it yet, the way each asked. The automatic sends won't repeat it." onClick={() => confirm(`Send ${d.toSend} customer${d.toSend === 1 ? "" : "s"} the notice for ${dayLabel(date, { weekday: "long", month: "short", day: "numeric" })} now?`) && send(false)}>Send now ({d.toSend})</button>
               )}
               {d.isTomorrow && (d.held
                 ? <button type="button" className="btn" disabled={act.busy} onClick={() => hold(false)}>Release the hold</button>

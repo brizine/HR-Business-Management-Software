@@ -301,16 +301,19 @@ describe("waiting list", () => {
     expect(moved.body).toMatchObject({ to: "board", queued: 1, emailed: 1, notEmailed: 0, texted: 0 });
     expect(sent).toHaveLength(2);
     expect(sent[1].text).toMatch(/We're scheduled for fertilizer at 2 Elm St on/);
-    // Told about that day, so Send now for it says nothing more; sent back for the weather: told that.
+    // They know the new day, but the evening before (Send now here) still brings that day's notice, once.
+    expect((await call("POST", "/previsit/send", "owner", { date: plus(today, 6) })).body).toMatchObject({ sent: 1 });
     expect((await call("POST", "/previsit/send", "owner", { date: plus(today, 6) })).body).toMatchObject({ sent: 0 });
+    expect(sent).toHaveLength(3);
+    // Sent back for the weather: told that.
     const back = await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "waitlist", reason: "rain" });
     expect(back.body).toMatchObject({ to: "waitlist", queued: 1, emailed: 1 });
-    expect(sent).toHaveLength(3);
-    expect(sent[2].text).toMatch(/Because of rain, we couldn't get to your fertilizer on .+\. We'll be in touch with a new day\./);
+    expect(sent).toHaveLength(4);
+    expect(sent[3].text).toMatch(/Because of rain, we couldn't get to your fertilizer on .+\. We'll be in touch with a new day\./);
     // Back on a day: nobody's been told about it, so moving it again before the evening before says nothing.
     await call("POST", "/waitlist/schedule", "owner", { visitIds: [ID.bobNext], date: plus(today, 5), notify: true, earlyReason: "Customer asked" });
     await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.bobNext], to: "board", date: plus(today, 6), routeOrder: "keep" });
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(4);
     await call("POST", "/waitlist/back", "owner", { visitIds: [ID.bobNext], reason: "customer" });
     // No email address on file: counted as not emailed, so the office knows to call.
     const bob = (await call("GET", `/customers/${ID.bob}`, "owner")).body;

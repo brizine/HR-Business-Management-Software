@@ -171,21 +171,29 @@ describe("pre visit notifications", () => {
     expect(r.body).toMatchObject({ queued: 1, emailed: 1 });
     expect(sent).toHaveLength(1);
     expect(sent[0].text).toMatch(/weather/i);
-    // Further off than tomorrow: still to be told the evening before that day.
-    expect(await told(ID.r1)).toBeNull();
-    // Moved again before that evening: nothing (nobody was told about the new day yet).
+    // They know the new day now, so a further move tells them again; but the evening before still brings the day's notice.
+    expect(await told(ID.r1)).toBe(far);
+    expect((await call("GET", `/previsit/day?date=${far}`, "owner")).body).toMatchObject({ told: 1, toSend: 1 });
     await call("POST", "/dispatch/edit", "owner", { visitIds: [ID.r1], to: "board", date: plus(today, 6), routeOrder: "keep" });
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(2);
+    // Send now for that day: the day's notice, once; after it, nothing more to send.
+    expect((await call("POST", "/previsit/send", "owner", { date: plus(today, 6) })).body).toMatchObject({ sent: 1 });
+    expect((await call("GET", `/previsit/day?date=${plus(today, 6)}`, "owner")).body).toMatchObject({ told: 1, toSend: 0 });
+    sent.length = 0;
     // A customer told about a day, sent back to the waiting list for rain: told once.
     const id = await wo("Rained out");
     await call("POST", "/dispatch/edit", "owner", { visitIds: [id], to: "board", date: tomorrow, crewId: ID.crew, routeOrder: "keep" });
     await call("POST", "/previsit/send", "owner", { date: tomorrow });
-    expect(sent).toHaveLength(2);
+    expect(sent).toHaveLength(1);
     expect(await told(id)).toBe(tomorrow);
     const back = await call("POST", "/dispatch/edit", "owner", { visitIds: [id], to: "waitlist", reason: "rain" });
     expect(back.body).toMatchObject({ queued: 1, emailed: 1 });
+    expect(sent).toHaveLength(2);
+    expect(sent[1].text).toMatch(/Because of rain/);
+    // Back on the same day later: told again (the put-off cleared what they knew).
+    await call("POST", "/dispatch/edit", "owner", { visitIds: [id], to: "board", date: tomorrow, crewId: ID.crew, routeOrder: "keep" });
+    expect((await call("POST", "/previsit/send", "owner", { date: tomorrow })).body).toMatchObject({ sent: 1 });
     expect(sent).toHaveLength(3);
-    expect(sent[2].text).toMatch(/Because of rain/);
     // Put on today's board: no evening before is left, so they hear right away.
     const now = await wo("Same day");
     const sd = await call("POST", "/dispatch/edit", "owner", { visitIds: [now], to: "board", date: today, crewId: ID.crew, routeOrder: "keep" });

@@ -20,8 +20,11 @@ notifications holds the times; all of it is company time.
   (Reschedule, Moved for the weather, at your request, running behind, …) — or went back to the waiting list,
   right away outside quiet hours.
 - A customer **not yet told** hears nothing: the evening before the new day tells them.
-- A "moved" notice to a day further off than tomorrow doesn't count as told about it; the evening-before notice
-  for that day still goes. A "scheduled" notice (the daily send, Send now, or the Reschedule wording) does count.
+- A move's notice (whatever its wording) tells them the new date, so a further move or put-off is told too; but it
+  isn't the day's notice: the evening before that day still brings it (the daily send, the sweep, or Send now),
+  once. Moved off a day and back onto it, they're told again.
+- Contacts ticked for service notifications on the property (a tenant, say) or on the customer hear too, each
+  their own way, whatever the customer chose.
 - Work put on **today's** board is told right away (outside quiet hours): no evening before is left.
 - Pending dispatch work is never told until confirmed; confirming puts it in the normal flow.
 
