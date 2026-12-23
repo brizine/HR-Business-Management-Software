@@ -3,8 +3,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import {
   MAP_AREAS_MAX, capacitySchema, crewStartSchema, dispatchAssignSchema, dispatchKeysSchema, dispatchNoteSchema, dispatchRescheduleSchema, dispatchSettingsSchema, dispatchToWaitlistSchema,
-  TRAFFIC_PROVIDERS, dispatchEditPreviewSchema, dispatchEditSchema, dispatchLockSchema, hasRole, laneOrderSchema, mapAreaSchema, rainDaySchema, routePreviewSchema, routeSketchSchema, routeSaveSchema, type DispatchSettings,
-} from "@crewdesk/shared";
+  TRAFFIC_PROVIDERS, dispatchEditPreviewSchema, dispatchEditSchema, dispatchLockSchema, hasRole, laneOrderSchema, mapAreaSchema, rainDaySchema, routePreviewSchema, routeSketchSchema, routeSaveSchema, type DispatchSettings, dispatchConfirmSchema } from "@crewdesk/shared";
 import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { dispatchRoutes, dispatchStops, employees, mapAreas } from "../db/schema";
@@ -12,8 +11,7 @@ import { authenticate, requireRole, roleIn, mayDelete } from "../lib/auth";
 import { crewStartsBetween, setCrewStart } from "../lib/crewDays";
 import {
   addDispatchNote, assignEvents, deleteEvents, dispatchList, dispatchPeople, dispatchSettings, duplicateEvents, editPreview, editWorkOrders, employeePoint, eventsBetween, futureWeeks, holidaysOn, locateAddress,
-  learningInfo, lockStop, nextWorkingDay, previewRoute, rainDay, relearn, rescheduleEvents, retimeRoutes, routesBetween, saveDispatchSettings, saveRoute, setLane, toWaitlist, trucks, unroute, waitingCount,
-} from "../lib/dispatch";
+  learningInfo, lockStop, nextWorkingDay, previewRoute, rainDay, relearn, rescheduleEvents, retimeRoutes, routesBetween, saveDispatchSettings, saveRoute, setLane, toWaitlist, trucks, unroute, waitingCount, confirmPending } from "../lib/dispatch";
 import { hasTrafficKey, testTraffic, trafficUsed } from "../lib/traffic";
 import { HttpError, notFound, parse } from "../lib/errors";
 import { planVsActual } from "../lib/planActual";
@@ -104,6 +102,8 @@ const routes: FastifyPluginAsync = async (app) => {
   });
   /** Edit work orders: onto a day (crew, window, place in the route), or back to the waiting list. */
   app.post("/edit", async (req) => editWorkOrders(req.user.companyId, req.user.sub, parse(dispatchEditSchema, req.body)));
+  /** Confirm work orders held as pending dispatch (a day and truck, or named ones); tells the customers when asked. */
+  app.post("/confirm", async (req) => confirmPending(req.user.companyId, req.user.sub, parse(dispatchConfirmSchema, req.body)));
   app.post("/edit/preview", async (req) => editPreview(req.user.companyId, parse(dispatchEditPreviewSchema, req.body)));
   /** The prebuilt Previsit notification messages to pick from, with this company's wording of each text. */
   app.get("/edit/messages", async (req) => previsitMessages(req.user.companyId));

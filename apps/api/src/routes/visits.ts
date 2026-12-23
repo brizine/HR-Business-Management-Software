@@ -79,10 +79,11 @@ export function onMyTruck(companyId: string, employeeId: string): SQL {
 /** Work orders someone without Work orders access sees: the ones they're on, and every one on a truck they ride that day. */
 export function visitVisibility(req: FastifyRequest): SQL | undefined {
   if (canManageVisits(req)) return undefined;
-  return or(
+  // Not the ones held as pending dispatch: those are the office's until confirmed.
+  return and(eq(visits.pendingDispatch, false), or(
     exists(db.select({ x: sql`1` }).from(visitAssignees).where(and(eq(visitAssignees.visitId, visits.id), eq(visitAssignees.employeeId, req.user.sub)))),
     onMyTruck(req.user.companyId, req.user.sub),
-  );
+  ));
 }
 
 export async function nextVisitNumber(tx: Tx, companyId: string) {
@@ -480,7 +481,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const assigned = (id: string) => exists(db.select({ x: sql`1` }).from(visitAssignees).where(and(eq(visitAssignees.visitId, visits.id), eq(visitAssignees.employeeId, id))));
     if (who === "none") where.push(sql`not exists (select 1 from visit_assignees va where va.visit_id = ${visits.id})`);
     // Your own list also has every stop of a crew you're on (its leader runs the truck's tablet).
-    else if (q.mine === "true") where.push(or(assigned(me), onMyTruck(companyId, me)));
+    else if (q.mine === "true") where.push(eq(visits.pendingDispatch, false), or(assigned(me), onMyTruck(companyId, me)));
     else if (who) where.push(assigned(who));
     // Ready to invoice: completed, billed, not on a live invoice.
     if (q.invoiceable === "true") {

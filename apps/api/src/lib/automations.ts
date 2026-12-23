@@ -89,8 +89,9 @@ async function detect(cond: AutomationCond, a: Automation, co: Co, now: Date): P
     case "before_visit": {
       if (!nineAm) return [];
       const day = addDays(local.date, daysBefore);
+      // Not the ones held as pending dispatch: the customer hasn't been told yet.
       const rows = await db.select({ id: visits.id, customerId: visits.customerId, at: sql<Date | null>`null` }).from(visits)
-        .where(and(eq(visits.companyId, co.id), eq(visits.status, "open"), eq(visits.date, day)));
+        .where(and(eq(visits.companyId, co.id), eq(visits.status, "open"), eq(visits.date, day), eq(visits.pendingDispatch, false)));
       return out(rows, "visit", (r) => `visit:${r.id}:before:${day}`);
     }
     case "complete_visit": case "stop_timer": {
@@ -395,7 +396,7 @@ async function subjectProblem(run: Run): Promise<string | null> {
   if (!row) return `The ${what} was deleted`;
   if (sub.invoice?.status === "void" && run.triggerKey !== "invoice_write_off") return "The invoice was voided";
   switch (run.triggerKey) {
-    case "before_visit": return sub.visit?.status === "open" ? null : "The work order isn't coming up any more";
+    case "before_visit": return sub.visit?.status !== "open" ? "The work order isn't coming up any more" : sub.visit.pendingDispatch ? "The work order is pending dispatch" : null;
     case "before_todo": return sub.todo?.doneAt ? "The to-do is done" : null;
     case "before_maintenance": return sub.fix?.completedAt ? "The repair order is done" : null;
     case "before_invoice_past_due": case "invoice_past_due": return sub.invoice && ["sent", "partial"].includes(sub.invoice.status) ? null : `The invoice is ${sub.invoice?.status ?? "gone"}`;

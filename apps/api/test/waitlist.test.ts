@@ -392,6 +392,38 @@ describe("waiting list", () => {
     expect(a.waitingSince).not.toBeNull();
   });
 
+  it("pending dispatch: on the office's board, off the tech's list and silent, until confirmed", async () => {
+    const day = plus(today, 8);
+    await call("PUT", `/waitlist/property/${ID.bobProp}`, "owner", { notifyBefore: "email", preferredCrewId: ID.crew });
+    const made = (await call("POST", "/visits", "owner", { title: "Pending one", customerId: ID.bob, propertyId: ID.bobProp, scheduling: "waitlist", lines: [{ serviceTypeId: ID.fert, description: "Fertilizer", quantity: 1, unitPriceCents: 5000 }] })).body.id as string;
+    sent.length = 0;
+    // Put on the day as pending: nobody is told, even with notify ticked.
+    const put = await call("POST", "/dispatch/edit", "owner", { visitIds: [made], to: "board", date: day, crewId: ID.crew, routeOrder: "keep", notify: true, pending: true });
+    expect(put.status).toBe(200);
+    expect(sent).toHaveLength(0);
+    const board = (await call("GET", `/dispatch/list?from=${day}&to=${day}`, "owner")).body.rows.find((r: any) => r.id === made);
+    expect(board).toMatchObject({ pending: true, status: "open" });
+    // The tech on that crew doesn't see it; the office does.
+    const mine = (await call("GET", `/visits?mine=true&from=${day}&to=${day}`, "tech")).body;
+    expect(mine.items.some((r: any) => r.id === made)).toBe(false);
+    expect((await call("GET", `/visits/${made}`, "tech")).status).toBe(404);
+    expect((await call("GET", `/visits/${made}`, "owner")).status).toBe(200);
+    // Moving it to another day while pending tells nobody either.
+    await call("POST", "/dispatch/edit", "owner", { visitIds: [made], to: "board", date: plus(day, 1), routeOrder: "keep", notify: true });
+    expect(sent).toHaveLength(0);
+    // Confirming the day releases it and sends the scheduled notice.
+    const ok = await call("POST", "/dispatch/confirm", "owner", { date: plus(day, 1), notify: true });
+    expect(ok.body).toMatchObject({ confirmed: 1, emailed: 1 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).toMatch(/scheduled for fertilizer at 2 Elm St/);
+    expect((await call("GET", `/visits/${made}`, "tech")).status).toBe(200);
+    expect((await call("GET", `/dispatch/list?from=${plus(day, 1)}&to=${plus(day, 1)}`, "owner")).body.rows.find((r: any) => r.id === made)).toMatchObject({ pending: false });
+    // Nothing left to confirm.
+    expect((await call("POST", "/dispatch/confirm", "owner", { date: plus(day, 1) })).body).toMatchObject({ confirmed: 0 });
+    await call("DELETE", `/visits/${made}`, "owner");
+    await call("PUT", `/waitlist/property/${ID.bobProp}`, "owner", { notifyBefore: "text", preferredCrewId: null });
+  });
+
   it("two techs: stops count in one tech's minutes, and estimates are for the crew that does them", async () => {
     const eve = (await call("POST", "/customers", "owner", { firstName: "Eve", lastName: "Pair", email: email("eve"), property: { street: "20 Pair St", city: "Norman", zip: "73069", lawnSqFt: 8000 } })).body.id as string;
     const eveProp = (await call("GET", `/customers/${eve}`, "owner")).body.properties[0].id as string;

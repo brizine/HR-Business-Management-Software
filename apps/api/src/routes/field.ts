@@ -129,7 +129,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const me = req.user.sub;
       const stops = await db.select({ ...pick, visitId: visits.id, startTime: visits.startTime, number: visits.number }).from(visits)
         .innerJoin(properties, eq(properties.id, visits.propertyId))
-        .where(and(eq(visits.companyId, companyId), eq(visits.date, today), notInArray(visits.status, SET_ASIDE),
+        .where(and(eq(visits.companyId, companyId), eq(visits.date, today), notInArray(visits.status, SET_ASIDE), eq(visits.pendingDispatch, false),
           or(sql`exists (select 1 from visit_assignees va where va.visit_id = ${visits.id} and va.employee_id = ${me})`, onMyTruck(companyId, me))))
         .limit(80);
       // In the route's order (its stop numbers, as on Today), then the stops on no route by time; a property once, at its first stop.

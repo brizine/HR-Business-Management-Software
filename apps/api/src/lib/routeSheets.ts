@@ -52,8 +52,9 @@ function timeText(v: { startTime: string | null; endTime: string | null; windowS
  */
 export async function routeSheets(companyId: string, date: string, o: { employeeIds?: string[]; unassigned?: boolean } = {}): Promise<RouteSheet[]> {
   // The day's work orders, including ones that run over several days.
+  // Not the ones held as pending dispatch: they're not the crew's until confirmed.
   const vs = await db.select().from(visits).where(and(
-    eq(visits.companyId, companyId), ne(visits.status, "skipped"), lte(visits.date, date),
+    eq(visits.companyId, companyId), ne(visits.status, "skipped"), eq(visits.pendingDispatch, false), lte(visits.date, date),
     or(gte(visits.endDate, date), and(isNull(visits.endDate), eq(visits.date, date))),
   ));
   if (!vs.length) return [];

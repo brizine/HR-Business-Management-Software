@@ -12,8 +12,8 @@ import { Empty, ErrorBox, PageHead } from "@/components/ui";
 import { RouteSheetsButton } from "@/components/route-sheets";
 import {
   AddFilter, BOARD_FILTER_KINDS, BoardPicker, BulkMenu, Columns, EditWorkOrders, FILTER_KINDS, STATUS_LABELS, SaveView, WL_COLUMNS, WaitMap, WorkloadStrip, pinsChanged, useRouteStops, useViewFromLink,
-  applyFilters, badgeLegend, dayLabel, describeFilter, plusDays, totalsOf,
-  type Crew, type Filter, type MapLine, type SavedView, type WCol, type WaitData, type WaitRow, type WaitView,
+  applyFilters, badgeLegend, dayLabel, describeFilter, plusDays, toldParts, totalsOf,
+  type Crew, type Told, type Filter, type MapLine, type SavedView, type WCol, type WaitData, type WaitRow, type WaitView,
 } from "@/components/waitlist";
 import { crewStartOn, dispatchApi, driveNote, type DRoute, type DayStart, type Planned, type Preview, type TrafficInfo } from "./data";
 import { DayChangeDialog, TruckDayInfo, type TruckDay } from "@/components/truck-days";
@@ -31,7 +31,7 @@ import { TimeField } from "@/components/time-field";
  */
 
 type Note = { id: string; body: string; by: string | null; at: string };
-type BoardRow = WaitRow & { assigneeIds: string[]; route: { id: string; order: number; locked: boolean } | null; startTime: string | null; finishedAt: string | null; skipReason: string | null; notes: Note[]; /** When the crew tapped Arrived, and the plan kept then (minutes from midnight). */ arrived?: number | null; /** "On my way" was tapped that day (minutes from midnight). */ onTheWay?: number | null; planned?: Planned | null; waiting?: boolean; /** Started, then stopped for now (not finished). */ stopped?: boolean };
+type BoardRow = WaitRow & { assigneeIds: string[]; route: { id: string; order: number; locked: boolean } | null; startTime: string | null; finishedAt: string | null; skipReason: string | null; notes: Note[]; /** When the crew tapped Arrived, and the plan kept then (minutes from midnight). */ arrived?: number | null; /** "On my way" was tapped that day (minutes from midnight). */ onTheWay?: number | null; planned?: Planned | null; waiting?: boolean; /** Started, then stopped for now (not finished). */ stopped?: boolean; /** Held as pending dispatch: the office's only until confirmed. */ pending?: boolean };
 type BCrew = Crew & { memberIds: string[]; truck: string | null; /** The crew's usual start. */ startTime: string };
 type BoardData = {
   today: string; from: string; to: string; requireCard: boolean; rows: BoardRow[]; routes: DRoute[]; holidays: Record<string, string>; waiting: number;
@@ -57,12 +57,39 @@ const laneKey = (date: string, crewId: string | null) => `${date}|${crewId ?? ""
 /** A crew's day in the order it's driven: the route's stops, then the ones with no place yet (by time). */
 const inRouteOrder = (rows: BoardRow[]) => [...rows].sort((a, b) => (a.route && b.route ? a.route.order - b.route.order : a.route ? -1 : b.route ? 1 : (a.startTime ?? a.windowStart ?? "99").localeCompare(b.startTime ?? b.windowStart ?? "99") || a.number - b.number));
 
+/** "Confirm pending": releases work orders held as pending dispatch (the ones picked, or every one shown that day), telling customers the way they asked unless unticked. */
+function ConfirmPending({ count, picked, day, onDone }: { count: number; picked: string[]; day: string | null; onDone: (r: { confirmed: number } & Told) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [notify, setNotify] = useState(true);
+  const act = useAction();
+  const n = picked.length || count;
+  const go = () => act.run(async () => {
+    const body = picked.length ? { visitIds: picked, notify } : { date: day, notify };
+    const r = await api<{ confirmed: number } & Told>("/dispatch/confirm", { method: "POST", body });
+    setOpen(false);
+    await onDone(r);
+  });
+  return (
+    <Popover open={open} setOpen={setOpen} label={`Confirm pending (${count})`} align="right">
+      <div className="stack" style={{ minWidth: 280, gap: 8 }}>
+        <p style={{ margin: 0 }}>{picked.length ? `Confirm the ${n} picked work order${n === 1 ? "" : "s"}` : day ? `Confirm all ${n} pending work order${n === 1 ? "" : "s"} on ${dayLabel(day, { weekday: "long", month: "short", day: "numeric" })}` : "Pick the pending work orders to confirm, or show one day"}.</p>
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>They go on the techs' phones and route sheets, and “before a work order” automations see them.</p>
+        <label className="check"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Send the scheduled notice (email &amp; text, each the way they asked)</label>
+        <ErrorBox error={act.error} />
+        <div className="row"><button type="button" className="btn primary" disabled={act.busy || (!picked.length && !day)} onClick={go}>Confirm {n}</button></div>
+      </div>
+    </Popover>
+  );
+}
+
 /* ───────────── Columns: the waiting list's, plus the board's own ───────────── */
 
 function StatusPill({ r }: { r: BoardRow }) {
   if (r.waiting) return <span className="wl-badge">Waiting</span>;
   // Started, then stopped for now: "Not finished" until the crew starts it again.
   if (r.stopped) return <span className="wl-badge db-st-stopped" title="Started, then stopped for now: the crew comes back to finish it">Not finished</span>;
+  // Held as pending dispatch: the office's only, until the day is confirmed.
+  if (r.pending && r.status === "open") return <span className="wl-badge db-st-pending" title="Pending dispatch: not on the techs' phones or route sheets, and the customer hasn't been told. Confirm pending (above) releases it and can send the notices.">Pending</span>;
   const pill = <span className={`wl-badge db-st-${r.status}`} title={r.status === "skipped" && r.skipReason ? r.skipReason : undefined}>{STATUS_LABELS[r.status] ?? r.status}</span>;
   // The crew tapped On my way and hasn't arrived yet.
   return r.status === "open" && r.onTheWay != null ? <>{pill} <span className="wl-badge db-st-way" title="The crew tapped On my way">On the way {clock12(r.onTheWay)}</span></> : pill;
@@ -557,6 +584,7 @@ export function DispatchBoard() {
     );
   };
 
+  const pendingShown = shown.filter((r) => r.pending && r.status === "open").length;
   const title = d ? (span === "week" ? `${dayLabel(d.from)} to ${dayLabel(d.to)}` : dayLabel(d.from, { weekday: "short", month: "short", day: "numeric" })) : "";
   return (
     <>
@@ -574,6 +602,7 @@ export function DispatchBoard() {
           </span>
         </span>
       </>}>
+        {pendingShown > 0 && <ConfirmPending count={pendingShown} picked={picked.filter((r) => r.pending && r.status === "open").map((r) => r.id)} day={span === "day" ? day : null} onDone={async (r) => { await refresh(); say([`Confirmed ${r.confirmed}: on the techs' phones now.`, ...toldParts(r)].join(" ")); }} />}
         <Popover open={legendOpen} setOpen={setLegendOpen} label="Badges" align="right" className="cl-pop-wide">
           <div className="wl-legend-list">{badgeLegend()}</div>
         </Popover>

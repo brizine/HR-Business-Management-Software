@@ -63,7 +63,7 @@ const routes: FastifyPluginAsync = async (app) => {
       for (const r of rows) {
         const isEarly = early.some((e) => e.id === r.id);
         await tx.update(visits).set({
-          date: b.date, endDate: null, waitingSince: null, backReason: null,
+          date: b.date, endDate: null, waitingSince: null, backReason: null, pendingDispatch: b.pending,
           ...(b.crewId !== undefined ? { crewId: b.crewId ?? null } : {}),
           ...(b.windowStart !== undefined ? { windowStart: b.windowStart ?? null, windowEnd: b.windowStart ? b.windowEnd ?? null : null } : {}),
           ...(isEarly ? { earlyReason: b.earlyReason!, earlyById: sub, earlyAt: new Date() } : {}),
@@ -83,7 +83,8 @@ const routes: FastifyPluginAsync = async (app) => {
     });
     // Each customer hears the way they asked: a text or an email for each work order; the ones to call are listed.
     const teller = visitTeller(companyId, sub);
-    if (b.notify) {
+    // Pending dispatch: nobody hears yet; confirming the day sends the notices.
+    if (b.notify && !b.pending) {
       for (const r of rows) {
         const pref = (await db.select({ p: properties.notifyBefore }).from(properties).where(eq(properties.id, r.property.id)))[0]?.p ?? r.customer.notifyBefore;
         // The company's "Reschedule" templates; the work order's new day and arrival window fill them in.

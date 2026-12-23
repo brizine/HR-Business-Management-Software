@@ -423,6 +423,8 @@ export const dispatchEditSchema = z.object({
   makePreferred: z.boolean().default(false),
   /** Tell the customers who asked to hear ahead (a text when texting is connected; the ones to call are listed). */
   notify: z.boolean().default(false),
+  /** Put on a day as pending dispatch: off the techs' phones, no notices or automations, until confirmed. */
+  pending: z.boolean().default(false),
   /** Put on a day: which of the prebuilt Previsit notification messages goes out (their words are Resources → Templates). */
   message: z.enum(PREVISIT_MESSAGE_KEYS).default("scheduled"),
   /** Needed when any are before their eligible-from date: why it's OK. */
@@ -570,3 +572,13 @@ export const capacitySchema = z.object({
     excluded: z.boolean().default(false),
   })).max(500),
 });
+
+/** Confirm work orders held as pending dispatch: a day (and truck), or named work orders. */
+export const dispatchConfirmSchema = z.object({
+  visitIds: z.array(z.string().uuid()).max(500).optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  crewId: z.string().uuid().nullable().optional(),
+  /** Tell each customer the way they asked (text, email; the ones to call are listed), as scheduling does. */
+  notify: z.boolean().default(true),
+}).refine((v) => v.visitIds?.length || v.date, { message: "Say which work orders, or which day" });
+export type DispatchConfirmInput = z.infer<typeof dispatchConfirmSchema>;
