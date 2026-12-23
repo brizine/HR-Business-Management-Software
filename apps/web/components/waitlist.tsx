@@ -1025,6 +1025,8 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
   // "Also move their later services": what follows each one (its series' later work orders, its package's later rounds) moves by as many days.
   const [moveLater, setMoveLater] = useState(false);
   const [notify, setNotify] = useState(rows.some((r) => r.badges.includes("text_ahead") || r.badges.includes("email_ahead") || r.badges.includes("call_ahead")));
+  /** Pending dispatch: on the board for the office only; nothing goes to techs or customers until the day is confirmed. */
+  const [pending, setPending] = useState(false);
   const [earlyReason, setEarlyReason] = useState("");
   // Pre Visit Notification when it's put on a day: which prebuilt message goes (their words are Resources → Templates).
   const [message, setMessage] = useState<PrevisitMessage>("scheduled");
@@ -1080,7 +1082,7 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
     act.run(async () => {
       const body = to === "waitlist"
         ? { visitIds: scheduled.map((x) => x.id), to, reason, note, notify }
-        : { visitIds: rows.map((x) => x.id), to, date, ...(crewId === KEEP ? {} : { crewId: crewId || null }), ...(windowStart ? { windowStart, windowEnd: windowEnd || null } : {}), routeOrder, makePreferred: makePreferred && !!aCrew && notAssigned.length > 0, notify, message, earlyReason: early.length ? earlyReason : null, moveLater: moveLater && followed.length > 0 };
+        : { visitIds: rows.map((x) => x.id), to, date, ...(crewId === KEEP ? {} : { crewId: crewId || null }), ...(windowStart ? { windowStart, windowEnd: windowEnd || null } : {}), routeOrder, makePreferred: makePreferred && !!aCrew && notAssigned.length > 0, notify: notify && !pending, pending, message, earlyReason: early.length ? earlyReason : null, moveLater: moveLater && followed.length > 0 };
       const r = await api<{ to: "board" | "waitlist"; moved: number; scheduled: number; early: number; later?: number } & Told>("/dispatch/edit", { method: "POST", body });
       const where = dayLabel(date, { weekday: "long", month: "short", day: "numeric" });
       const parts = [r.to === "waitlist" ? `${r.moved} back on the waiting list (${BACK_REASON_LABELS[reason].toLowerCase()}).`
@@ -1183,12 +1185,13 @@ export function EditWorkOrders({ rows, crews, today, initial, onClose, onDone, b
             </label>
           )}
           {to === "board" ? (<>
-            <label className="check" data-previsit-box="" title={toText || toEmail || toCall || toContacts ? `Each the way they asked: ${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call: you'll get the list`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")}` : !moving.length ? "Nothing to send: their day isn't changing" : "None of them asked to be told"}><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> Reschedule Notification, Email &amp; Text</label>
-            <p className="muted" style={{ margin: "-4px 0 0 24px", fontSize: 12 }} data-wording="">The words are your “{PREVISIT_MESSAGES.find((m) => m.key === message)?.label ?? "Reschedule"}” email and text: <a href="/templates" target="_blank" rel="noopener">change them in Resources → Templates</a>.</p>
+            <label className="check" title="Puts them on the day for the office only: techs don't see them on their phones or route sheets, no notice goes to the customer, and no “before a work order” automation runs, until you confirm the day on the dispatch board (Confirm pending), which can send the notices then."><input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} /> Pending dispatch (hold notices and automations until confirmed)</label>
+            {!pending && <label className="check" data-previsit-box="" title={toText || toEmail || toCall || toContacts ? `Each the way they asked: ${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call: you'll get the list`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")}` : !moving.length ? "Nothing to send: their day isn't changing" : "None of them asked to be told"}><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> Reschedule Notification, Email &amp; Text</label>}
+            {!pending && <p className="muted" style={{ margin: "-4px 0 0 24px", fontSize: 12 }} data-wording="">The words are your “{PREVISIT_MESSAGES.find((m) => m.key === message)?.label ?? "Reschedule"}” email and text: <a href="/templates" target="_blank" rel="noopener">change them in Resources → Templates</a>.</p>}
           </>) : (
             <label className="check"><input type="checkbox" checked={notify && (toText + toEmail + toCall + toContacts > 0)} onChange={(e) => setNotify(e.target.checked)} disabled={!toText && !toEmail && !toCall && !toContacts} /> Tell customers it's put off, the way each asked{toText || toEmail || toCall || toContacts ? ` (${[toText && `${toText} by text`, toEmail && `${toEmail} by email`, toCall && `${toCall} to call: you'll get the list`, toContacts && `${toContacts} property contact${toContacts === 1 ? "" : "s"}`].filter(Boolean).join(", ")})` : " (none of them asked to be told)"}</label>
           )}
-          {to === "board" && notify && toText + toEmail + toContacts > 0 && <PrevisitPicker message={message} setMessage={setMessage} date={date} windowStart={windowStart} windowEnd={windowEnd} first={moving[0] ?? rows[0]} />}
+          {to === "board" && !pending && notify && toText + toEmail + toContacts > 0 && <PrevisitPicker message={message} setMessage={setMessage} date={date} windowStart={windowStart} windowEnd={windowEnd} first={moving[0] ?? rows[0]} />}
         </div>
         <ErrorBox error={act.error} />
         <div className="row">

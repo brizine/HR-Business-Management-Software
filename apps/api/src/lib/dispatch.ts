@@ -1,8 +1,7 @@
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
   BACK_REASON_LABELS, BACK_REASON_PHRASES, DEFAULT_START_TIME, PREVISIT_WEATHER_REASON, DEFAULT_TWO_TECH_PERCENT, DISPATCH_ROUTE_MAX, DISPATCH_ROUTING, END, NO_DAY_PLAN, START, TRAFFIC_DEFAULT_CAP, TRAFFIC_PROVIDERS, TRAFFIC_PROVIDER_NAMES, crewFactor, customerName, eventKey, visitStopped, visitWorkedMinutes, formatAddress, holidaysBetween, laneKeyOf, optimizeOrder, parseEventKey, personColor, routeTimeline,
-  type DayPlan, type DispatchEditInput, type DispatchRouting, type DispatchSettings, type DispatchSettingsInput, type DriveModel, type EventKind, type LearningInfo, type Leg, type Measured, type Pt, type RouteOrder, type RoutePointInput, type RouteSaveInput, type TrafficProvider,
-} from "@crewdesk/shared";
+  type DayPlan, type DispatchEditInput, type DispatchRouting, type DispatchSettings, type DispatchSettingsInput, type DriveModel, type EventKind, type LearningInfo, type Leg, type Measured, type Pt, type RouteOrder, type RoutePointInput, type RouteSaveInput, type TrafficProvider, type DispatchConfirmInput } from "@crewdesk/shared";
 import { binTodos, binVisits } from "./binItems";
 import { db } from "../db";
 import {
@@ -141,6 +140,8 @@ export type DispatchEvent = {
   fileCount: number; tagIds: string[]; /** The property's own tags. */ propertyTagIds: string[]; priority: string; windowStart: string | null; windowEnd: string | null;
   custom: Record<string, unknown>;
   route: { id: string; order: number; locked: boolean } | null;
+  /** On the board as pending dispatch: off the techs' phones and silent to the customer until confirmed. */
+  pending: boolean;
 };
 
 const within = (from: string, to: string, date: typeof visits.date | typeof todos.date, endDate: typeof visits.endDate | typeof todos.endDate) =>
@@ -249,6 +250,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         fileCount: files.get(v.id) ?? 0, tagIds: v.tagIds ?? [], propertyTagIds: p?.tagIds ?? [], priority: v.priority, windowStart: v.windowStart, windowEnd: v.windowEnd,
         custom: (v.custom ?? {}) as Record<string, unknown>,
         route: o.routeOf.get(key) ?? null,
+        pending: v.pendingDispatch,
       });
     }
   }
@@ -283,6 +285,7 @@ async function asEvents(o: { visitRows: Visit[]; todoRows: Todo[]; showPrices: b
         fileCount: files.get(t.id) ?? 0, tagIds: [], propertyTagIds: [], priority: "normal", windowStart: null, windowEnd: null,
         custom: (t.custom ?? {}) as Record<string, unknown>,
         route: o.routeOf.get(key) ?? null,
+        pending: false,
       });
     }
   }
@@ -1044,7 +1047,7 @@ export async function rainDay(companyId: string, by: string, b: { date: string; 
 
 /** A scheduled work order as the dispatch board lists it: the waiting list's row, plus who does it, its place in the route and how it's going. */
 export type BoardRow = Omit<WaitRow, "status"> & {
-  status: DispatchEvent["status"]; assigneeIds: string[]; route: RouteSpot | null; startTime: string | null;
+  status: DispatchEvent["status"]; assigneeIds: string[]; route: RouteSpot | null; startTime: string | null; pending: boolean;
   finishedAt: string | null; skipReason: string | null; notes: DispatchEvent["dispatchNotes"];
   arrived: number | null; planned: DispatchEvent["planned"]; onTheWay: number | null;
   /** Started, then stopped for now (not finished). */
@@ -1061,7 +1064,7 @@ export async function dispatchList(companyId: string, from: string, to: string):
     today: base.today, requireCard: base.requireCard,
     rows: base.rows.map((r) => {
       const e = events.get(r.id);
-      return { ...r, status: e?.status ?? (r.status as BoardRow["status"]), assigneeIds: e?.assigneeIds ?? [], route: e?.route ?? null, startTime: e?.startTime ?? null, finishedAt: e?.finishedAt ?? null, skipReason: e?.skipReason ?? null, notes: e?.dispatchNotes ?? [], arrived: e?.arrived ?? null, planned: e?.planned ?? null, onTheWay: e?.onTheWay ?? null, stopped: !!e?.stopped };
+      return { ...r, status: e?.status ?? (r.status as BoardRow["status"]), assigneeIds: e?.assigneeIds ?? [], route: e?.route ?? null, startTime: e?.startTime ?? null, pending: e?.pending ?? false, finishedAt: e?.finishedAt ?? null, skipReason: e?.skipReason ?? null, notes: e?.dispatchNotes ?? [], arrived: e?.arrived ?? null, planned: e?.planned ?? null, onTheWay: e?.onTheWay ?? null, stopped: !!e?.stopped };
     }),
   };
 }
@@ -1140,6 +1143,8 @@ export async function editPreview(companyId: string, b: { visitIds: string[]; da
  * ones that need a card on file, and ones before their eligible date unless a reason is given.
  */
 export async function editWorkOrders(companyId: string, by: string, b: DispatchEditInput) {
+  // Work orders already held as pending dispatch: the customer isn't told about moves until they're confirmed.
+  const pendingIds = new Set((await db.select({ id: visits.id }).from(visits).where(and(eq(visits.companyId, companyId), inArray(visits.id, b.visitIds), eq(visits.pendingDispatch, true)))).map((r) => r.id));
   const base = await waitingList(companyId, { ids: b.visitIds });
   if (base.rows.length !== new Set(b.visitIds).size) throw new HttpError(404, "Some of those work orders weren't found. Reload the page.");
   const rows = base.rows;
@@ -1189,6 +1194,8 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
       const full = fullRows.get(r.id);
       await tx.update(visits).set({
         date, ...(r.date !== date ? { endDate: null, ...(full ? newDayFields(full) : {}) } : {}), waitingSince: null, backReason: null,
+        // Held as pending dispatch when asked; a work order already confirmed stays confirmed on a plain move.
+        ...(b.pending ? { pendingDispatch: true } : {}),
         ...(b.crewId !== undefined ? { crewId: b.crewId ?? null } : {}),
         ...(b.windowStart !== undefined ? { windowStart: b.windowStart ?? null, windowEnd: b.windowStart ? b.windowEnd ?? null : null } : {}),
         ...(early.some((e) => e.id === r.id) ? { earlyReason: b.earlyReason!, earlyById: by, earlyAt: new Date() } : {}),
@@ -1227,7 +1234,7 @@ export async function editWorkOrders(companyId: string, by: string, b: DispatchE
   }
   // The Previsit notification picked ("Reschedule" unless another): the work order's new day and arrival window fill it in.
   const message = b.message ?? "scheduled";
-  const told = await tell(rows.filter((r) => r.date !== date), (r) => ({
+  const told = await tell(rows.filter((r) => r.date !== date && !b.pending && !pendingIds.has(r.id)), (r) => ({
     change: message, visitId: r.id,
     vars: { ...(r.date ? { EVENT_PREVIOUS_DATE: eventDayText(r.date) } : {}), ...(message === "moved" ? { EVENT_CHANGE_REASON: PREVISIT_WEATHER_REASON } : {}) },
   }));
@@ -1287,4 +1294,30 @@ export async function holidaysOn(companyId: string, from: string, to: string) {
 export async function waitingCount(companyId: string, today: string) {
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(visits).where(and(eq(visits.companyId, companyId), isNull(visits.date), eq(visits.status, "open"), sql`(${visits.releaseOn} is null or ${visits.releaseOn} <= ${today})`));
   return n;
+}
+
+/**
+ * Confirm work orders held as pending dispatch: a day (one truck or all), or named ones. They go on the techs'
+ * phones and route sheets, "before a work order" automations see them, and, when asked, each customer hears the
+ * way they asked (the scheduled notice), as if they'd been scheduled now.
+ */
+export async function confirmPending(companyId: string, by: string, b: DispatchConfirmInput) {
+  const where = [eq(visits.companyId, companyId), eq(visits.pendingDispatch, true), eq(visits.status, "open")];
+  if (b.visitIds?.length) where.push(inArray(visits.id, b.visitIds));
+  if (b.date) where.push(eq(visits.date, b.date));
+  if (b.crewId !== undefined) where.push(b.crewId === null ? isNull(visits.crewId) : eq(visits.crewId, b.crewId));
+  const ids = (await db.select({ id: visits.id }).from(visits).where(and(...where))).map((r) => r.id);
+  if (!ids.length) return { confirmed: 0, told: 0, toCall: [] as string[] };
+  await db.update(visits).set({ pendingDispatch: false, updatedAt: new Date() }).where(inArray(visits.id, ids));
+  const teller = visitTeller(companyId, by);
+  if (b.notify) {
+    const { rows } = await waitingList(companyId, { ids });
+    const prefs = new Map((await db.select({ id: properties.id, p: properties.notifyBefore }).from(properties).where(inArray(properties.id, rows.map((r) => r.property.id)))).map((p) => [p.id, p.p]));
+    for (const r of rows) {
+      const notice: VisitNotice = { change: "scheduled", visitId: r.id };
+      await teller.tell(prefs.get(r.property.id) ?? r.customer.notifyBefore, r.customer, notice);
+      await teller.tellContacts(r.property.id, notice);
+    }
+  }
+  return { confirmed: ids.length, ...teller.told };
 }

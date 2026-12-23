@@ -3244,6 +3244,12 @@ export const visits = pgTable(
     dueBy: date("due_by"),
     minDaysAfterLast: integer("min_days_after_last"),
     /** Scheduled before it was eligible: why, who and when (the recorded override). */
+    /**
+     * Put on a day as pending dispatch: it's on the board for the office, but off the techs' phones and route
+     * sheets, and nothing goes to the customer (no scheduled notice, no "before a work order" automation) until
+     * it's confirmed (POST /dispatch/confirm), which may send the notice then.
+     */
+    pendingDispatch: boolean("pending_dispatch").notNull().default(false),
     earlyReason: text("early_reason"),
     earlyById: uuid("early_by_id").references((): AnyPgColumn => employees.id, { onDelete: "set null" }),
     earlyAt: timestamp("early_at", { withTimezone: true }),

@@ -212,6 +212,8 @@ export const waitScheduleSchema = z.object({
   makePreferred: z.boolean().default(false),
   /** Text the customers who want a text ahead (when texting is connected). */
   notify: z.boolean().default(false),
+  /** Put on the day as pending dispatch: off the techs' phones, no notices or automations, until confirmed. */
+  pending: z.boolean().default(false),
   /** Needed when any are before their eligible-from date: why it's OK. */
   earlyReason: z.preprocess(blankToNull, z.string().trim().max(300).nullable()).optional(),
 });
