@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { CUSTOMER_PAGE_SIZES, DEFAULT_CUSTOMER_COLUMNS, cancelEffectsText, describeFilter, filterField, parseCustomerFilters, type CustomerFilter } from "@crewdesk/shared";
 import { api } from "@/lib/api";
+import { AlreadyHere, useAddAnyway, type PersonLookup } from "@/components/already-here";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Empty, ErrorBox, PageHead } from "@/components/ui";
@@ -17,7 +18,6 @@ import { CopyPhones, EmailComposer } from "@/components/customer-messages";
 import { BulkText } from "@/components/texting";
 import { DocumentSender } from "@/components/marketing-docs";
 import { CancelForm, CustomerFields, PropertyFields, customerBody, customerFormValue, propertyBody, propertyFormValue, useTags } from "@/components/customers";
-import { DuplicateAddressNotice, duplicateFrom, type ExistingProperty } from "@/components/property-move";
 
 const TABS = [["active", "Customers"], ["lead", "Leads"], ["cancelled", "Inactive"], ["all", "All"]] as const;
 const SIZES = CUSTOMER_PAGE_SIZES;
@@ -45,8 +45,8 @@ function Customers() {
   const sort = params.get("sort") ?? "name";
   const dir = (params.get("dir") === "desc" ? "desc" : "asc") as "asc" | "desc";
   // Rows per page: remembered on this browser (a size in the address, from an old link, still wins).
-  const [savedSize, setSavedSize] = useState(50);
-  useEffect(() => { const n = readLocal<number>(SIZE_KEY, 50); if (SIZES.includes(n as never)) setSavedSize(n); }, []);
+  // Read before the first fetch, so coming back to ?page=3 asks for the right 25 (not 50, then 25 a moment later).
+  const [savedSize, setSavedSize] = useState(() => { if (typeof window === "undefined") return 50; const n = readLocal<number>(SIZE_KEY, 50); return SIZES.includes(n as never) ? n : 50; });
   const size = SIZES.includes(Number(params.get("size")) as never) ? Number(params.get("size")) : savedSize;
   const page = Math.max(1, Number(params.get("page")) || 1);
   const [q, setQ] = useState(params.get("q") ?? "");
@@ -352,21 +352,25 @@ function AddCustomer({ tags, lead, onCancel, onSaved }: { tags: any[]; lead?: bo
   const [sameAsBilling, setSameAsBilling] = useState(true);
   const [property, setProperty] = useState(propertyFormValue());
   const { busy, error, run } = useAction();
-  const [dup, setDup] = useState<ExistingProperty | null>(null);
   const billingAddress = { street: value.billingStreet, city: value.billingCity, state: value.billingState, zip: value.billingZip };
-  const submit = (allowDuplicate = false) => {
-    const prop = sameAsBilling ? { ...property, ...billingAddress } : property;
-    const body = { ...customerBody(value), ...(withProperty ? { property: { ...propertyBody(prop), checkDuplicate: true, allowDuplicate } } : {}) };
-    setDup(null);
-    run(async () => {
-      try { const c = await api<{ id: string }>("/customers", { body }); onSaved(c.id); }
-      catch (e) { const d = duplicateFrom(e); if (d) { setDup(d); return; } throw e; }
-    });
+  const prop = sameAsBilling ? { ...property, ...billingAddress } : property;
+  // Whoever may already be this person: by phone, email, name, company name, or the service address being added.
+  const dup = useAddAnyway();
+  const look: PersonLookup = {
+    phone: value.phone, altPhone: value.altPhone, email: value.email, billingEmail: value.billingEmail, first: value.firstName, last: value.lastName, company: value.companyName,
+    ...(withProperty ? { street: prop.street, zip: prop.zip } : {}),
   };
   return (
-    <form className="card stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      {dup && <DuplicateAddressNotice existing={dup} onAddAnyway={() => submit(true)} />}
+    <form className="card stack" onSubmit={(e) => {
+      e.preventDefault();
+      const body = { ...customerBody(value), ...(withProperty ? { property: propertyBody(prop) } : {}) };
+      run(async () => {
+        if (!(await dup.ok({ people: look }, value.status === "lead" ? "this lead" : "this customer"))) return;
+        const c = await api<{ id: string }>("/customers", { body }); onSaved(c.id);
+      });
+    }}>
       <h2 style={{ fontSize: 16, margin: 0 }}>{lead ? "New Lead" : "New Customer"}</h2>
+      <AlreadyHere people={look} />
       <CustomerFields value={value} onChange={setValue} tags={tags} showStatus />
       <label className="check"><input type="checkbox" checked={withProperty} onChange={(e) => setWithProperty(e.target.checked)} /> Add their service address now (they&apos;ll be its bill-to)</label>
       {withProperty && (
@@ -393,6 +397,7 @@ function AddCustomer({ tags, lead, onCancel, onSaved }: { tags: any[]; lead?: bo
         <button className="btn primary" disabled={busy}>Save customer</button>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
       </div>
+      {dup.dialog}
     </form>
   );
 }

@@ -7,6 +7,7 @@ import {
   CUSTOMER_KIND_LABELS, customerName, statusWord, PROPERTY_ROLE_LABELS,
   cancelEffectsText, type CancelEffects, type CustomerKind, type PropertyRole } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
+import { AlreadyHere, useAddAnyway } from "@/components/already-here";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi } from "@/lib/hooks";
 import { LinkedTodos } from "@/components/todos";
@@ -30,7 +31,6 @@ import { BringBackPicker } from "@/components/bring-back";
 import { AccountPanel, CallNotes, PowerButton, ReachButtons, CustomerNotesBox, InvoiceDefaultsBox, PaymentsAndCredits, PortalBox, StatsBox, Timeline, WorkOrdersBox } from "@/components/customer-page";
 import { BoxTools, useBoxTab } from "@/components/box-tools";
 import { CustomerInfoBox } from "@/components/customer-info";
-import { DuplicateAddressNotice, duplicateFrom, type ExistingProperty } from "@/components/property-move";
 
 /**
  * A customer's page, laid out like Homeworks': Send, Create and More menus; tabs for details,
@@ -234,7 +234,7 @@ export default function CustomerDetail({ params }: { params: Promise<{ id: strin
                 {c.status !== "cancelled" && <button className="btn no-print" onClick={() => setAddingProperty(!addingProperty)}>Add a property</button>}
                 <BoxTools name="Properties" />
               </div>
-              {addingProperty && <AddProperty customerId={id} customerName={c.name} tags={tags} onDone={(made) => {
+              {addingProperty && <AddProperty customerId={id} tags={tags} onDone={(made) => {
                 setAddingProperty(false); reload();
                 // Added where no map code reaches (or where the map can't find it): say so now, not when it's being routed.
                 setPropNote(made && autoCodes && !made.mapCode
@@ -326,24 +326,25 @@ function PropertyTable({ rows, tags, past, autoCodes }: { rows: any[]; tags: any
   );
 }
 
-function AddProperty({ customerId, customerName, tags, onDone }: { customerId: string; customerName: string; tags: any[]; onDone: (made?: { street: string; lat: number | null; mapCode: string | null }) => void }) {
+function AddProperty({ customerId, tags, onDone }: { customerId: string; tags: any[]; onDone: (made?: { street: string; lat: number | null; mapCode: string | null }) => void }) {
   const [value, setValue] = useState(propertyFormValue());
   const [role, setRole] = useState<"bill_to" | "resident">("bill_to");
-  const [dup, setDup] = useState<ExistingProperty | null>(null);
   const { busy, error, run } = useAction();
-  const submit = (allowDuplicate = false) => {
-    const body = { ...propertyBody(value), ...(role === "bill_to" ? { billToCustomerId: customerId } : { residentIds: [customerId] }), checkDuplicate: true, allowDuplicate };
-    setDup(null);
-    run(async () => {
-      try { onDone(await api("/properties", { body })); }
-      catch (e) { const d = duplicateFrom(e); if (d) { setDup(d); return; } throw e; }
-    });
-  };
+  // What is already at this address (theirs, or someone else's): shown before a second one is made.
+  const dup = useAddAnyway();
+  const look = { street: value.street, zip: value.zip };
   return (
-    <form className="card inset stack" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <p className="muted" style={{ margin: 0 }}>A new service address. An address already in Crewdesk is refused here: open that property and move it to this customer instead.</p>
-      {dup && <DuplicateAddressNotice existing={dup} forCustomer={{ id: customerId, name: customerName }} onAddAnyway={() => submit(true)} />}
+    <form className="card inset stack" style={{ marginTop: 12 }} onSubmit={(e) => {
+      e.preventDefault();
+      const body = { ...propertyBody(value), ...(role === "bill_to" ? { billToCustomerId: customerId } : { residentIds: [customerId] }) };
+      run(async () => {
+        if (!(await dup.ok({ places: look }, "this property"))) return;
+        onDone(await api("/properties", { body }));
+      });
+    }}>
+      <p className="muted" style={{ margin: 0 }}>A new service address. To put this customer on an address that&apos;s already in Crewdesk, open that property and use &quot;Add a person&quot;.</p>
       <PropertyFields value={value} onChange={setValue} tags={tags} />
+      <AlreadyHere places={look} />
       <label>This customer is the
         <select value={role} onChange={(e) => setRole(e.target.value as "bill_to" | "resident")}>
           <option value="bill_to">Bill-to (gets the invoices)</option>
@@ -352,6 +353,7 @@ function AddProperty({ customerId, customerName, tags, onDone }: { customerId: s
       </label>
       <ErrorBox error={error} />
       <div className="row"><button className="btn primary" disabled={busy}>Add property</button><button type="button" className="btn" onClick={() => onDone()}>Cancel</button></div>
+      {dup.dialog}
     </form>
   );
 }

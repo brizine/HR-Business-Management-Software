@@ -4,13 +4,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { PROPERTY_PAGE_SIZES, PROPERTY_TREAT_LABELS, parsePropertyFilters, propertyFilterFields, statusWord, type PropertyFilter } from "@crewdesk/shared";
 import { api } from "@/lib/api";
+import { AlreadyHere, useAddAnyway } from "@/components/already-here";
 import { useAuth } from "@/lib/auth";
 import { useAction, useApi, useNewForm } from "@/lib/hooks";
 import { Badge, Empty, ErrorBox, PageHead } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { useCustomFields } from "@/components/custom-fields";
 import { CustomerPicker, PropertyFields, TagChips, propertyBody, propertyFormValue, useTags } from "@/components/customers";
-import { DuplicateAddressNotice, duplicateFrom, type ExistingProperty } from "@/components/property-move";
 import { CrmTabs, FilterChips, FilterEditor, Popover, readLocal, useAutomationNames, writeLocal } from "@/components/customer-list";
 import { AssignTruckDialog } from "@/components/assign-truck";
 import { Pager } from "@/components/pager";
@@ -46,8 +46,8 @@ function Properties() {
   const status = params.get("status") ?? "active";
   const filters = useMemo(() => parsePropertyFilters(params.get("f")), [params]);
   // Rows per page: remembered on this browser (a size in the address, from an old link, still wins).
-  const [savedSize, setSavedSize] = useState(50);
-  useEffect(() => { const n = readLocal<number>(SIZE_KEY, 50); if (SIZES.includes(n as never)) setSavedSize(n); }, []);
+  // Read before the first fetch, so coming back to ?page=3 asks for the right 25 (not 50, then 25 a moment later).
+  const [savedSize, setSavedSize] = useState(() => { if (typeof window === "undefined") return 50; const n = readLocal<number>(SIZE_KEY, 50); return SIZES.includes(n as never) ? n : 50; });
   const size = SIZES.includes(Number(params.get("size")) as never) ? Number(params.get("size")) : savedSize;
   const page = Math.max(1, Number(params.get("page")) || 1);
   const [q, setQ] = useState(params.get("q") ?? "");
@@ -279,25 +279,27 @@ function Properties() {
 function AddProperty({ tags, onCancel, onSaved }: { tags: any[]; onCancel: () => void; onSaved: (id: string) => void }) {
   const [value, setValue] = useState(propertyFormValue());
   const [billTo, setBillTo] = useState<{ id: string; name: string } | null>(null);
-  const [dup, setDup] = useState<ExistingProperty | null>(null);
   const { busy, error, run } = useAction();
-  const submit = (allowDuplicate = false) => {
-    setDup(null);
-    run(async () => {
-      try { const p = await api<{ id: string }>("/properties", { body: { ...propertyBody(value), ...(billTo ? { billToCustomerId: billTo.id } : {}), checkDuplicate: true, allowDuplicate } }); onSaved(p.id); }
-      catch (e) { const d = duplicateFrom(e); if (d) { setDup(d); return; } throw e; }
-    });
-  };
+  // What is already at this address: the same place entered twice is two places to schedule and bill.
+  const dup = useAddAnyway();
+  const look = { street: value.street, zip: value.zip };
   return (
-    <form className="card stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form className="card stack" onSubmit={(e) => {
+      e.preventDefault();
+      run(async () => {
+        if (!(await dup.ok({ places: look }, "this property"))) return;
+        const p = await api<{ id: string }>("/properties", { body: { ...propertyBody(value), ...(billTo ? { billToCustomerId: billTo.id } : {}) } }); onSaved(p.id);
+      });
+    }}>
       <h2 style={{ fontSize: 16, margin: 0 }}>New Property</h2>
-      {dup && <DuplicateAddressNotice existing={dup} forCustomer={billTo} onAddAnyway={() => submit(true)} />}
       <PropertyFields value={value} onChange={setValue} tags={tags} />
+      <AlreadyHere places={look} />
       {billTo ? (
         <div className="row">Bill-to: <strong>{billTo.name}</strong><button type="button" className="btn" onClick={() => setBillTo(null)}>Change</button></div>
       ) : <CustomerPicker label="Bill-to customer (who gets the invoices; can be added later)" onPick={setBillTo} />}
       <ErrorBox error={error} />
       <div className="row"><button className="btn primary" disabled={busy}>Save property</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
+      {dup.dialog}
     </form>
   );
 }

@@ -926,6 +926,22 @@ customers takes manager access in **Customers & billing** (Settings → Permissi
     the columns you show, in your order), **Print** and **+ New** (customer, lead or property). Custom fields are
     in Settings → Lists & Fields → Custom Fields, the test company is in the menu under your name, and sample customers are in
     Settings → Company Info → Tools.
+  - **Already in Crewdesk?** The forms that add a customer, a lead or a property check for one that's already
+    there, so the same person or address isn't entered twice.
+    - **As you type**, a yellow **Already in Crewdesk?** box lists who matches and why: the same phone number
+      (theirs, their other phone, or a contact's), the same email or bill-to email, the same name, the same company
+      name, or the same service address. A new property lists what's already at that address and who is on it. Each
+      match opens in a new tab, so you can look without losing what you've typed.
+    - **When you save** while a match stands, Crewdesk asks first and lists the matches again: **Add anyway** saves
+      it, **Go back** returns to the form with everything still typed. Nothing is ever refused: two people do share a
+      phone, and a duplex is two properties at one street number. A last name alone shows in the box but doesn't stop
+      the save.
+    - **Addresses** are matched by the street number and the street's name, so *123 Main St*, *123 Main Street* and
+      *123 MAIN ST APT 4* find each other; a different ZIP is treated as a different place. A match on the whole
+      street reads **Same street address**, a looser one **Similar street address**.
+    - It's on **+ New → Customer**, **Lead** and **Property**, **Add a property** on a customer's page, **+ New
+      lead** on an estimate (where **Use them for this estimate** carries on with the person already there), **New
+      lead or customer…** in Texts, and **+ New Lead** in the phone app.
   - **Status tabs with counts:** **Customers**, **Leads**, **Inactive**, **All**. They replace Homeworks' big
     boxes, and the counts follow your search and filters.
   - **Quick search:** name, phone, email, service address or customer number.

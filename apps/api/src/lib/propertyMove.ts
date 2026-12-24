@@ -132,36 +132,3 @@ export async function moveProperty(companyId: string, propertyId: string, toId: 
 }
 
 const dayBefore = (d: string) => new Date(Date.parse(`${d}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-
-/** Street + zip, loosely: "2000 Old Central Drive" and "2000 old central dr" are one address. */
-export const addressKey = (street: string | null | undefined, zip: string | null | undefined) =>
-  `${(street ?? "").toLowerCase().replace(/\b(drive|dr)\b/g, "dr").replace(/\b(street|st)\b/g, "st").replace(/\b(avenue|ave)\b/g, "ave").replace(/\b(court|ct)\b/g, "ct").replace(/\b(lane|ln)\b/g, "ln")
-    .replace(/\b(road|rd)\b/g, "rd").replace(/\b(circle|cir)\b/g, "cir").replace(/\b(place|pl)\b/g, "pl").replace(/\b(boulevard|blvd)\b/g, "blvd").replace(/\b(terrace|ter)\b/g, "ter").replace(/\b(north|n)\b/g, "n").replace(/\b(south|s)\b/g, "s")
-    .replace(/\b(east|e)\b/g, "e").replace(/\b(west|w)\b/g, "w").replace(/[.,#]/g, " ").replace(/\s+/g, " ").trim()}|${(zip ?? "").trim().slice(0, 5)}`;
-
-/** Properties already at an address (any status), with whose they are: so a second one isn't made by mistake. */
-export async function sameAddress(companyId: string, street: string | null | undefined, zip: string | null | undefined, exceptId?: string) {
-  if (!street?.trim()) return [];
-  const key = addressKey(street, zip);
-  const num = street.trim().split(/\s+/)[0];
-  const cands = await rows<{ id: string; street: string; city: string | null; zip: string | null; status: string; unit: string | null }>(
-    sql`select id, street, city, zip, status, null::text as unit from properties where company_id = ${companyId} and street ilike ${num + "%"} ${exceptId ? sql`and id <> ${exceptId}` : sql``} limit 50`);
-  const hits = cands.filter((c) => addressKey(c.street, c.zip) === key || (!zip && addressKey(c.street, null) === addressKey(street, null)));
-  if (!hits.length) return [];
-  const owners = await rows<{ property_id: string; customer_id: string; kind: string; first_name: string | null; last_name: string | null; company_name: string | null }>(
-    sql`select pa.property_id, c.id as customer_id, c.kind, c.first_name, c.last_name, c.company_name from property_assignments pa join customers c on c.id = pa.customer_id
-      where pa.property_id in ${sql`(${sql.join(hits.map((h) => sql`${h.id}`), sql`, `)})`} and pa.role = 'bill_to' and pa.end_date is null`);
-  return hits.map((h) => {
-    const o = owners.find((x) => x.property_id === h.id);
-    return { id: h.id, street: h.street, city: h.city, zip: h.zip, status: h.status, customerId: o?.customer_id ?? null, customerName: o ? customerName({ kind: o.kind, firstName: o.first_name, lastName: o.last_name, companyName: o.company_name }) : null };
-  });
-}
-
-/** Adding a property at an address that already exists is refused (409, naming the existing one) unless the office says it's really a second one. */
-export async function refuseDuplicate(companyId: string, street: string | null | undefined, zip: string | null | undefined, o: { check: boolean; allow: boolean }) {
-  if (!o.check || o.allow) return;
-  const hits = await sameAddress(companyId, street, zip);
-  if (!hits.length) return;
-  const h = hits[0];
-  throw new HttpError(409, `${h.street}${h.city ? `, ${h.city}` : ""} is already a property${h.customerName ? ` of ${h.customerName}` : ""}${h.status !== "active" ? ` (${h.status})` : ""}. Move it to this customer instead of adding a second one, or add it anyway if it's really a separate unit.`, "duplicate_address", { existing: h });
-}

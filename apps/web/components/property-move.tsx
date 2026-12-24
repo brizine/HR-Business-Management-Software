@@ -65,30 +65,3 @@ export function MoveProperty({ propertyId, fromName, preset, onDone }: { propert
     </form>
   );
 }
-
-export type ExistingProperty = { id: string; street: string; city: string | null; zip: string | null; status: string; customerId: string | null; customerName: string | null };
-
-/**
- * The address typed on an Add property / Add customer form is already a property: say whose, and offer to move
- * it to this customer (if the form has one) instead of making a second one, or to add it anyway as a separate unit.
- */
-export function DuplicateAddressNotice({ existing, forCustomer, onAddAnyway }: { existing: ExistingProperty; forCustomer?: { id: string; name: string } | null; onAddAnyway: () => void }) {
-  const addr = `${existing.street}${existing.city ? `, ${existing.city}` : ""}`;
-  const moveHref = forCustomer ? `/properties/${existing.id}?move=${forCustomer.id}&moveName=${encodeURIComponent(forCustomer.name)}` : `/properties/${existing.id}`;
-  return (
-    <div className="notice stack" role="alert" style={{ gap: 6 }}>
-      <div><strong>{addr}</strong> is already a property{existing.customerName ? <> of <strong>{existing.customerName}</strong></> : null}{existing.status !== "active" ? ` (${existing.status})` : ""}.</div>
-      <div className="muted" style={{ fontSize: 13 }}>Adding it again would make a second copy with its own history. If it's the same address, {forCustomer ? `move it to ${forCustomer.name}` : "open it and move it to the right customer"} instead.</div>
-      <div className="row">
-        <a className="btn primary" href={moveHref}>{forCustomer ? `Move it to ${forCustomer.name}` : "Open the existing property"}</a>
-        <button type="button" className="btn" onClick={onAddAnyway} title="A separate unit at the same street address (a duplex, an outbuilding)">It's a separate unit: add anyway</button>
-      </div>
-    </div>
-  );
-}
-
-/** Reads the refused duplicate from an API error, if that's what it was. */
-export function duplicateFrom(e: unknown): ExistingProperty | null {
-  const d = (e as { data?: { code?: string; existing?: ExistingProperty } })?.data;
-  return d?.code === "duplicate_address" && d.existing ? d.existing : null;
-}

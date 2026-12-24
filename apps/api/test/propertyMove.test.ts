@@ -54,19 +54,8 @@ afterAll(async () => {
 });
 
 describe("moving a property", () => {
-  it("refuses a second property at an address already on the books, naming whose it is, unless told it's really another", async () => {
-    const r = await call("POST", "/properties", "owner", { street: "2000 old central drive", city: "Norman", state: "OK", zip: "73069", billToCustomerId: ID.amy, checkDuplicate: true });
-    expect(r.status).toBe(409);
-    expect(r.body).toMatchObject({ code: "duplicate_address", existing: { id: ID.prop, customerName: "Wrong Lee" } });
-    expect(r.body.error).toMatch(/already a property of Wrong Lee/);
-    // The same through Add customer with a property.
-    expect((await call("POST", "/customers", "owner", { firstName: "Dup", lastName: "Lee", email: email("dup"), property: { street: "2000 Old Central Dr", city: "Norman", state: "OK", zip: "73069", checkDuplicate: true } })).status).toBe(409);
-    // The check the form uses as the address is typed.
-    expect((await call("GET", "/properties/address-check?street=2000%20Old%20Central%20Dr&zip=73069", "office")).body).toMatchObject([{ id: ID.prop, customerName: "Wrong Lee" }]);
-    expect((await call("GET", "/properties/address-check?street=2001%20Old%20Central%20Dr&zip=73069", "office")).body).toEqual([]);
-    // Without the forms' check (the API, imports): made as asked. Said to be a second unit: allowed too.
-    expect((await call("POST", "/customers", "owner", { firstName: "Api", lastName: "Lee", email: email("api"), property: { street: "2000 Old Central Dr", city: "Norman", state: "OK", zip: "73069" } })).status).toBe(200);
-    const ok = await call("POST", "/properties", "owner", { street: "2000 Old Central Dr", city: "Norman", state: "OK", zip: "73069", name: "Unit B", billToCustomerId: ID.amy, checkDuplicate: true, allowDuplicate: true });
+  it("a second property at the same address can still be made when it's really another unit (the forms ask first)", async () => {
+    const ok = await call("POST", "/properties", "owner", { street: "2000 Old Central Dr", city: "Norman", state: "OK", zip: "73069", name: "Unit B", billToCustomerId: ID.amy });
     expect(ok.status).toBe(200);
     ID.unitB = ok.body.id;
   });

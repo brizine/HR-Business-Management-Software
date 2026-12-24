@@ -18,10 +18,11 @@ import { bringBack, bringBackList } from "../lib/bringBack";
 import { binOne } from "../lib/binItems";
 import { HttpError, parse } from "../lib/errors";
 import { companyToday } from "../lib/payRates";
-import { movePreview, moveProperty, refuseDuplicate, sameAddress } from "../lib/propertyMove";
+import { movePreview, moveProperty } from "../lib/propertyMove";
 import { billingSettings } from "../lib/invoices";
 import { cardOnFileCheck } from "../lib/paymentMethods";
 import { assignCustomer, checkTags, customerInCompany, leadIfBillToIsLead, propertyInCompany, recordTagChanges, type Tx } from "../lib/crm";
+import { asId, propertyMatches } from "../lib/duplicates";
 import { idList } from "./customers";
 import { propertyFilterSql } from "../lib/propertyFilters";
 import { retreatUpcomingWork } from "../lib/whereToTreat";
@@ -158,13 +159,9 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  /** Properties already at an address (so a second one isn't made by mistake), with whose they are. */
-  app.get<{ Querystring: { street?: string; zip?: string; except?: string } }>("/address-check", async (req) => sameAddress(req.user.companyId, req.query.street, req.query.zip, req.query.except));
-
   app.post("/", async (req) => {
-    const { billToCustomerId, residentIds, tagIds: tags, checkDuplicate, allowDuplicate, ...body } = parse(propertyCreateSchema, req.body);
+    const { billToCustomerId, residentIds, tagIds: tags, ...body } = parse(propertyCreateSchema, req.body);
     const { companyId, sub } = req.user;
-    await refuseDuplicate(companyId, body.street, body.zip, { check: checkDuplicate, allow: allowDuplicate });
     const today = await companyToday(companyId);
     // The bill-to customer's same-named fields can transfer onto the property.
     const [payer] = billToCustomerId ? await db.select({ custom: customers.custom, kind: customers.kind }).from(customers).where(and(eq(customers.id, billToCustomerId), eq(customers.companyId, companyId))) : [];
@@ -195,6 +192,15 @@ const routes: FastifyPluginAsync = async (app) => {
     // Its pin (the address found on the map) and, from the pin, its map code.
     await placeProperty(companyId, made.id);
     return propertyInCompany(db, companyId, made.id);
+  });
+
+  /**
+   * Properties already at a street address, with who is on each: the forms that add a property show these first
+   * (the same address typed twice is two places to schedule and bill). Nothing is changed, and nothing is refused.
+   */
+  app.get<{ Querystring: { street?: string; zip?: string; except?: string } }>("/matches", async (req) => {
+    const { street, zip, except } = req.query;
+    return { rows: await propertyMatches(req.user.companyId, { street, zip, except: asId(except) }) };
   });
 
   app.get<{ Params: { id: string } }>("/:id", async (req) => {
