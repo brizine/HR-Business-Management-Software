@@ -24,6 +24,6 @@ export const usualTax = (b: UsualBilling) => (b.taxEnabled ? { value: formatTaxR
 export const usualTaxWords = (b: UsualBilling) => { const t = usualTax(b); return `${t.value} (${t.from})`; };
 
 /** A value in use that comes from somewhere else: the value, then where it comes from, in grey. */
-export function Inherited({ value, from }: { value: React.ReactNode; from: string }) {
-  return <span data-inherited>{value} <span className="muted">({from})</span></span>;
+export function Inherited({ value, from, below = false }: { value: React.ReactNode; from: string; /** The note on its own line under the value (an email, say, that shouldn't be pushed into wrapping). */ below?: boolean }) {
+  return <span data-inherited={below ? "below" : ""}>{value}{below ? "" : " "}<span className="muted">({from})</span></span>;
 }

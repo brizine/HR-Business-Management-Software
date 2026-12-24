@@ -212,7 +212,7 @@ export function CustomerInfoBox({ customer: c, tags, more, setMore, onSaved, asi
         {box("Other Phone", "altPhone", c.altPhone ? <a href={`tel:${c.altPhone}`}>{formatPhone(c.altPhone)}</a> : null, { phone: true })}
         {box("Email", "email", c.email ? <a href={`mailto:${c.email}`}>{wrapEmail(c.email)}</a> : null, { props: { type: "email" } })}
         {/* Invoices, receipts and billing notices go here; blank: their email. A property can have its own (Property Info). */}
-        {box("Bill to email", "billingEmail", c.billingEmail ? <a href={`mailto:${c.billingEmail}`}>{wrapEmail(c.billingEmail)}</a> : c.email ? <Inherited value={<a href={`mailto:${c.email}`}>{wrapEmail(c.email)}</a>} from="same as email" /> : null,
+        {box("Bill to email", "billingEmail", c.billingEmail ? <a href={`mailto:${c.billingEmail}`}>{wrapEmail(c.billingEmail)}</a> : c.email ? <Inherited value={<a href={`mailto:${c.email}`}>{wrapEmail(c.email)}</a>} from="same as email" below /> : null,
           { props: { type: "email", placeholder: c.email ? `${c.email} (same as email)` : "Same as email" } })}
         <InlineItem label="Billing address" name="billingAddress" canEdit={active} wide onSaved={onSaved} save={(d) => change(d)}
           value={{ billingStreet: (c.billingStreet ?? "") as string, billingCity: (c.billingCity ?? "") as string, billingState: (c.billingState ?? "") as string, billingZip: (c.billingZip ?? "") as string }}
