@@ -3422,7 +3422,8 @@ button.hp-card:hover { border-color: var(--primary); }
 .line-area .muted { font-size: 12px; flex-basis: 100%; }
 
 /* ───────────── The Property box: every detail is one item in one grid (the layout editor moves and hides them) ───────────── */
-.prop-items { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px 16px; align-items: start; }
+/* Columns wide enough for an ordinary email address on one line (longer ones break after the @). */
+.prop-items { grid-template-columns: repeat(auto-fill, minmax(205px, 1fr)); gap: 12px 16px; align-items: start; }
 .prop-item { min-width: 0; display: grid; gap: 3px; align-content: start; }
 .prop-item.wide { grid-column: 1 / -1; }
 /* Other contacts in Customer Info: one line each to read; a row of boxes each under Edit details. */
@@ -3443,6 +3444,8 @@ button.hp-card:hover { border-color: var(--primary); }
 .prop-items > .prop-item.wide > * { grid-column: 1 / -1; }
 .prop-items > .prop-item.wide > .prop-label { grid-column: 1; }
 .prop-value { font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* An inherited value's note ("same as email") on its own line, so the value itself isn't pushed into wrapping. */
+.prop-value [data-inherited="below"] > .muted { display: block; font-size: 13px; }
 /* Details changed where they sit (Customer Info, Property Info): the value itself is what you click. It looks like the
    rest of the page until the pointer is over it; then it reads as something to type in. */
 .inline-view { position: relative; cursor: text; border-radius: 4px; margin: 0 -4px; padding: 1px 24px 1px 4px; min-height: 1.5em; }
