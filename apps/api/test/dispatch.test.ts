@@ -13,6 +13,7 @@ import { locationPings, properties, timeEntries, visits } from "../src/db/schema
 import { setDispatchLocator } from "../src/lib/dispatch";
 import { setEmailTransport } from "../src/lib/channels";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
+import { quietFarFromNow } from "./quiet";
 
 const suffix = Date.now();
 let app: FastifyInstance;
@@ -64,6 +65,8 @@ beforeAll(async () => {
   T.owner = (await app.inject({ method: "POST", url: "/auth/signup", payload: { companyName: "Dispatch Co", firstName: "Dee", lastName: "Owner", email: email("owner"), password: "password123" } })).json().token;
   await call("PUT", "/auth/policy", "owner", { twoFactorRequiredFor: "none" });
   await call("PUT", "/company", "owner", { name: "Dispatch Co", addressLine1: "1601 Deskin Dr", city: "Norman", state: "OK", zip: "73069", email: "office@dispatch.test", timezone: "America/Chicago" });
+  // Customers' notices go out in these tests: quiet hours kept away from the clock, whenever they run.
+  expect((await call("PUT", "/previsit/settings", "owner", { quiet: quietFarFromNow() })).status).toBe(200);
   for (const [who, first, role] of [["mgr", "Mo", "manager"], ["ann", "Ann", "employee"], ["bob", "Bob", "employee"]] as const) {
     ID[who] = (await call("POST", "/employees", "owner", { firstName: first, lastName: who === "mgr" ? "Manager" : "Tech", email: email(who), password: "password123", role })).body.id;
     T[who] = (await app.inject({ method: "POST", url: "/auth/login", payload: { email: email(who), password: "password123" } })).json().token;

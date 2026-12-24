@@ -12,6 +12,7 @@ import { flushNotices } from "../src/lib/chemicalNotices";
 import { flushNotifications, setPushTransport } from "../src/lib/notify";
 import { receiveText, setTextingProvider } from "../src/lib/texting";
 import { flushWeather } from "../src/lib/weather";
+import { quietFarFromNow } from "./quiet";
 
 let app: FastifyInstance;
 const suffix = Date.now();
@@ -48,6 +49,8 @@ beforeAll(async () => {
   T.owner = s.token; companyId = s.company.id;
   await call("PUT", "/auth/policy", "owner", { twoFactorRequiredFor: "none" });
   await call("PUT", "/company", "owner", { name: "Rentals Co", addressLine1: "1 Main St", city: "Norman", state: "OK", zip: "73069", email: "office@contacts.test", phone: "(405) 555-0100", timezone: "America/Chicago" });
+  // Customers' notices go out in these tests: quiet hours kept away from the clock, whenever they run.
+  expect((await call("PUT", "/previsit/settings", "owner", { quiet: quietFarFromNow() })).status).toBe(200);
   await call("PUT", "/weather/settings", "owner", { mode: "off" });
   await call("PUT", "/texting/settings", "owner", { apiKey: "key-123456", fromNumber: "405-555-0188" });
   for (const [who, role] of [["office", "manager"], ["tech", "employee"]] as const) {
