@@ -11,30 +11,35 @@ on:
   # "Run workflow" in the Actions tab: runs the tests and sends the phone app
   # update even when the phone app's code hasn't changed since the last one.
   workflow_dispatch:
+    inputs:
+      database:
+        description: "Where the test database comes from. Leave on auto; the others try one source on purpose."
+        type: choice
+        default: auto
+        options: [auto, ecr, gcr, hub, runner]
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        # Amazon's public copy of the official image: Docker Hub refuses anonymous pulls from shared runners when busy (429).
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_USER: crewdesk
-          POSTGRES_PASSWORD: crewdesk
-          POSTGRES_DB: crewdesk
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgres://crewdesk:crewdesk@localhost:5432/crewdesk
     steps:
       - uses: actions/checkout@v4
+      # Not a service container: one registry refusing the download used to fail the run before a single test, and
+      # the change waited for someone to re-run it. The script asks three registries in turn, then falls back to the
+      # runner's own PostgreSQL. It starts while the packages install; "Wait for the database" holds until it answers.
+      - name: Start the database
+        run: bash scripts/ci-database.sh
+        env:
+          CI_DB_SOURCE: ${{ github.event.inputs.database || 'auto' }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Wait for the database
+        run: node scripts/wait-for-db.mjs
       - run: pnpm db:migrate
       - run: pnpm typecheck
       - run: pnpm test
