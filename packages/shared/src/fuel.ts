@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Fuel log: each fill-up for an asset (gas, diesel, CNG, propane, DEF…), with cost and the meter
@@ -23,7 +23,7 @@ export const countsForEconomy = (t: string) => t !== "def";
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 
 export const fuelEntrySchema = z.object({
-  assetId: z.string().uuid(),
+  assetId: z.string().guid(),
   date: isoDate,
   fuelType: z.enum(FUEL_TYPES),
   /** Gallons (GGE for CNG). */

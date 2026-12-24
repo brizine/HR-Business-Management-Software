@@ -140,7 +140,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** Their order on forms and pages. */
   app.put("/order", { preHandler: requireRole("admin") }, async (req) => {
-    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).max(CUSTOM_FIELDS_MAX * CUSTOM_FIELD_TARGETS.length) }), req.body);
+    const { ids } = parse(z.object({ ids: z.array(z.string().guid()).max(CUSTOM_FIELDS_MAX * CUSTOM_FIELD_TARGETS.length) }), req.body);
     await db.transaction(async (tx) => {
       for (const [i, id] of ids.entries()) await tx.update(customFields).set({ sortOrder: i }).where(and(eq(customFields.id, id), eq(customFields.companyId, req.user.companyId)));
     });
@@ -156,7 +156,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return { deleted: 1 };
   });
   app.post("/delete", { preHandler: requireRole("admin") }, async (req) => {
-    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).min(1, "Pick the fields to delete").max(300) }), req.body);
+    const { ids } = parse(z.object({ ids: z.array(z.string().guid()).min(1, "Pick the fields to delete").max(300) }), req.body);
     // Crewdesk's own property fields stay (they're skipped, and counted so the page can say so).
     const rows = await db.select({ id: customFields.id, name: customFields.name }).from(customFields).where(and(inArray(customFields.id, ids), eq(customFields.companyId, req.user.companyId), isNull(customFields.builtin)));
     // To the recycle bin, each its own item.

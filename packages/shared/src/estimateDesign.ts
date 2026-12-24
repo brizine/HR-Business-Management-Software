@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import {
   BLOCK_DEFAULTS, BLOCK_TYPES, COLUMN_DEFAULTS, DOC_BLOCK_TYPES, ROW_DEFAULTS, designId, isDocBlock, pdfSettingsSchema, phoneSettingsSchema,
   type Block, type BlockType, type DocBlockType, type EmailDesign, type Props, type Row,

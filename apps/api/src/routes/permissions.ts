@@ -14,7 +14,7 @@ function requireManagesPermissions(req: FastifyRequest) {
 }
 
 /** Area → level; null or left out means what their role gets. */
-const areaLevels = z.record(z.enum(PERMISSION_AREA_KEYS as [string, ...string[]]), z.enum(ROLES).nullable());
+const areaLevels = z.partialRecord(z.enum(PERMISSION_AREA_KEYS as [string, ...string[]]), z.enum(ROLES).nullable());
 
 const updateSchema = z.object({
   /** Area → level for this person; areas left out (or null) go back to what their role gives them. */

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { normalizePhone } from "./phone";
 import { DELIVERY_MODES, NOTIFICATION_CATEGORIES, NOTIFICATION_KIND_KEYS, type NotificationKind } from "./notifications";
 import { ONBOARDING_FORM_TYPES } from "./taxForms";
@@ -112,7 +112,7 @@ export const employeeSchema = z.object({
   title: z.string().trim().max(120).nullable().optional(),
   department: z.string().trim().max(120).nullable().optional(),
   role: z.enum(ROLES).default("employee"),
-  managerId: z.string().uuid().nullable().optional(),
+  managerId: z.string().guid().nullable().optional(),
   employmentType: z.enum(EMPLOYMENT_TYPES).default("full_time"),
   payType: z.enum(PAY_TYPES).default("hourly"),
   /** Hourly rate or annual salary, in cents. */
@@ -189,13 +189,13 @@ export const ptoPolicySchema = z
   .refine((p) => new Set(p.tiers.map((t) => t.afterYears)).size === p.tiers.length, { message: "Each step needs a different number of years", path: ["tiers"] });
 
 export const ptoRequestSchema = z.object({
-  policyId: z.string().uuid(),
+  policyId: z.string().guid(),
   startDate: isoDate,
   endDate: isoDate,
   hours: z.number().positive(),
   reason: z.string().optional(),
   /** Managers and up can enter a request for someone else (e.g. they called in sick). */
-  employeeId: z.string().uuid().optional(),
+  employeeId: z.string().guid().optional(),
 });
 
 export const ptoDecisionSchema = z.object({
@@ -240,7 +240,7 @@ export const onboardingTaskTemplateSchema = z
     dueInDays: z.number().int().nonnegative().default(0),
     action: z.enum(TASK_ACTIONS).default("none"),
     /** For "sign" tasks: the company-wide document each new hire signs. */
-    documentId: z.string().uuid().nullable().optional(),
+    documentId: z.string().guid().nullable().optional(),
     /** For "form" tasks: which form finishes it ("i9_section2" is the employer's part, for admins). */
     formType: z.enum(ONBOARDING_FORM_TYPES).nullable().optional(),
   })
@@ -264,11 +264,11 @@ export const hireSchema = z.object({
   title: z.string().optional(),
   department: z.string().optional(),
   role: z.enum(["employee", "manager", "admin"]).default("employee"),
-  managerId: z.string().uuid().nullable().optional(),
+  managerId: z.string().guid().nullable().optional(),
   payType: z.enum(PAY_TYPES).default("hourly"),
   payRateCents: z.number().int().nonnegative().default(0),
   employmentType: z.enum(EMPLOYMENT_TYPES).default("full_time"),
-  onboardingTemplateId: z.string().uuid().nullable().optional(),
+  onboardingTemplateId: z.string().guid().nullable().optional(),
   sendInvite: z.boolean().default(true),
 });
 
@@ -291,7 +291,7 @@ export const assetSchema = z.object({
   odometer: z.number().nonnegative().default(0),
   engineHours: z.number().nonnegative().default(0),
   status: z.enum(["active", "in_shop", "out_of_service", "retired"]).default("active"),
-  assignedEmployeeId: z.string().uuid().nullable().optional(),
+  assignedEmployeeId: z.string().guid().nullable().optional(),
   registrationExpires: isoDate.nullable().optional(),
   insuranceExpires: isoDate.nullable().optional(),
   /** For total cost of ownership: what it cost, when, and its meters then. */
@@ -315,7 +315,7 @@ export const reminderLeadFields = {
 
 export const maintenanceScheduleSchema = z
   .object({
-    assetId: z.string().uuid(),
+    assetId: z.string().guid(),
     name: z.string().min(1),
     intervalMiles: z.number().positive().nullable().optional(),
     intervalHours: z.number().positive().nullable().optional(),
@@ -324,7 +324,7 @@ export const maintenanceScheduleSchema = z
     lastServiceOdometer: z.number().nonnegative().nullable().optional(),
     lastServiceHours: z.number().nonnegative().nullable().optional(),
     /** Who looks after this service (gets its reminders; repair orders from it are assigned to them). */
-    assignedToId: z.string().uuid().nullable().optional(),
+    assignedToId: z.string().guid().nullable().optional(),
     /** Send the "due soon" reminder this far ahead (null = the company default). */
     ...reminderLeadFields,
     /** Notes for whoever does it: part numbers, oil type, where to take it… */
@@ -344,13 +344,13 @@ export const fleetSettingsSchema = z.object({
   /** Once expired, remind again every this many days (null = only once; missing = 7). */
   renewalRepeatDays: z.number().int().positive().max(90).nullable().optional(),
   /** Who gets renewal reminders (empty/missing: everyone who manages the fleet). */
-  renewalNotifyIds: z.array(z.string().uuid()).max(20).optional(),
+  renewalNotifyIds: z.array(z.string().guid()).max(20).optional(),
 });
 export type FleetSettings = z.infer<typeof fleetSettingsSchema>;
 
 /** Changing one schedule after it's made: who it's assigned to and its reminder timing. */
 export const maintenanceScheduleUpdateSchema = z.object({
-  assignedToId: z.string().uuid().nullable().optional(),
+  assignedToId: z.string().guid().nullable().optional(),
   notes: z.string().trim().max(2000).nullable().optional(),
   ...reminderLeadFields,
 });
@@ -358,12 +358,12 @@ export const maintenanceScheduleUpdateSchema = z.object({
 export const WORK_ORDER_STATUSES = ["open", "in_progress", "waiting_parts", "completed", "cancelled"] as const;
 
 export const workOrderSchema = z.object({
-  assetId: z.string().uuid(),
-  scheduleId: z.string().uuid().nullable().optional(),
+  assetId: z.string().guid(),
+  scheduleId: z.string().guid().nullable().optional(),
   title: z.string().min(1),
   description: z.string().optional(),
   priority: z.enum(["low", "medium", "high", "critical"]).default("medium"),
-  assignedToId: z.string().uuid().nullable().optional(),
+  assignedToId: z.string().guid().nullable().optional(),
   dueDate: isoDate.nullable().optional(),
   /** Due when the asset reaches this odometer reading / engine hours (whichever comes first, with the date). */
   dueOdometer: z.number().nonnegative().nullable().optional(),
@@ -376,7 +376,7 @@ export const workOrderUpdateSchema = z.object({
   dueOdometer: z.number().nonnegative().nullable().optional(),
   dueHours: z.number().nonnegative().nullable().optional(),
   status: z.enum(WORK_ORDER_STATUSES).optional(),
-  assignedToId: z.string().uuid().nullable().optional(),
+  assignedToId: z.string().guid().nullable().optional(),
   laborHours: z.number().nonnegative().optional(),
   partsCostCents: z.number().int().nonnegative().optional(),
   laborCostCents: z.number().int().nonnegative().optional(),
@@ -404,8 +404,8 @@ export const locationPingsSchema = z.object({
 });
 
 export const pastServiceSchema = z.object({
-  assetId: z.string().uuid(),
-  scheduleId: z.string().uuid().nullable().optional(),
+  assetId: z.string().guid(),
+  scheduleId: z.string().guid().nullable().optional(),
   title: z.string().trim().min(1, "What was done?").max(200),
   date: isoDate,
   odometer: z.number().nonnegative().nullable().optional(),
@@ -418,7 +418,7 @@ export const pastServiceSchema = z.object({
 });
 
 export const inspectionSchema = z.object({
-  assetId: z.string().uuid(),
+  assetId: z.string().guid(),
   odometer: z.number().nonnegative().optional(),
   engineHours: z.number().nonnegative().optional(),
   items: z
@@ -456,12 +456,12 @@ export const deviceSchema = z.object({
 const MAX_SHIFT_HOURS = 24;
 
 export const shiftBaseSchema = z.object({
-  employeeId: z.string().uuid().nullable().optional(),
+  employeeId: z.string().guid().nullable().optional(),
   startsAt: z.string().datetime({ offset: true }),
   endsAt: z.string().datetime({ offset: true }),
   position: z.string().optional(),
   location: z.string().optional(),
-  assetId: z.string().uuid().nullable().optional(),
+  assetId: z.string().guid().nullable().optional(),
   notes: z.string().optional(),
 });
 
@@ -545,6 +545,6 @@ export const shiftTemplateSchema = z.object({
   endTime: hhmm,
   position: z.string().optional(),
   location: z.string().optional(),
-  assetId: z.string().uuid().nullable().optional(),
+  assetId: z.string().guid().nullable().optional(),
   notes: z.string().optional(),
 });

@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, notInArray, type SQL } from "drizzle-orm";
-import { WEEKDAYS, availabilityConflicts, describeRule, isInactive, shiftBaseSchema, shiftRangeSchema, shiftSchema, shiftSegments, shiftTemplateSchema, type ShiftInput } from "@crewdesk/shared";
+import { WEEKDAYS, availabilityConflicts, describeRule, isInactive, shiftBaseSchema, shiftRangeSchema, shiftSchema, shiftSegments, shiftTemplateSchema, type ShiftInput, partialOf } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
 import { assets, availability, companies, employees, ptoRequests, shiftTemplates, shifts } from "../db/schema";
@@ -130,7 +130,7 @@ const routes: FastifyPluginAsync = async (app) => {
    * only managers see drafts.
    */
   app.get("/", async (req) => {
-    const q = parse(shiftRangeSchema.extend({ employeeId: z.string().uuid().optional() }), req.query);
+    const q = parse(shiftRangeSchema.extend({ employeeId: z.string().guid().optional() }), req.query);
     const filters: SQL[] = [
       eq(shifts.companyId, req.user.companyId),
       gte(shifts.startsAt, new Date(q.from)),
@@ -215,7 +215,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.patch<{ Params: { id: string } }>("/templates/:id", { preHandler: requireRole("manager", AREA) }, async (req) => {
-    const body = parse(shiftTemplateSchema.partial(), req.body);
+    const body = parse(partialOf(shiftTemplateSchema), req.body);
     await checkTemplateAsset(req.user.companyId, body.assetId);
     const [row] = await db
       .update(shiftTemplates)
@@ -302,19 +302,19 @@ const routes: FastifyPluginAsync = async (app) => {
       from: ymdField,
       to: ymdField,
       /** Whose shifts: everyone (default), "open" for open shifts, or one person's id. */
-      who: z.union([z.literal("all"), z.literal("open"), z.string().uuid()]).default("all"),
+      who: z.union([z.literal("all"), z.literal("open"), z.string().guid()]).default("all"),
       status: z.enum(["draft", "published"]).optional(),
       action: z.enum(["preview", "delete", "update"]),
       /** Only what's given changes. employeeId null makes them open shifts; assetId null removes the vehicle. */
       changes: z.object({
         startTime: hhmm.optional(),
         endTime: hhmm.optional(),
-        employeeId: z.string().uuid().nullable().optional(),
+        employeeId: z.string().guid().nullable().optional(),
         position: z.string().trim().max(120).optional(),
         location: z.string().trim().max(200).optional(),
-        assetId: z.string().uuid().nullable().optional(),
+        assetId: z.string().guid().nullable().optional(),
         notes: z.string().trim().max(500).optional(),
-      }).default({}),
+      }).prefault({}),
     }), req.body);
     if (body.to < body.from) throw new HttpError(400, "The end date is before the start date");
     const tz = await companyTz(req.user.companyId);
@@ -413,7 +413,7 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Edits a shift. Changes to a published shift are announced to whoever it affects. */
   app.patch<{ Params: { id: string } }>("/:id", { preHandler: requireRole("manager", AREA) }, async (req) => {
     const existing = await loadShift(req.user.companyId, req.params.id);
-    const merged = parse(shiftSchema, { ...toInput(existing), ...parse(shiftBaseSchema.partial(), req.body) });
+    const merged = parse(shiftSchema, { ...toInput(existing), ...parse(partialOf(shiftBaseSchema), req.body) });
     const warnings = await check(req.user.companyId, merged, existing.id);
     const reassigned = (merged.employeeId ?? null) !== existing.employeeId;
     const [shift] = await db

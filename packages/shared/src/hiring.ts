@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import {
   COLUMN_DEFAULTS, DESIGN_DEFAULTS, PAGE_HIDDEN_BLOCKS, blocksOnBothScreens, emailDesignSchema, newBlock, newRow, pageHref,
   type Block, type BlockType, type EmailDesign, type Props,

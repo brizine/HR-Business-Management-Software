@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { TEMPLATE_TAGS, usedTags, type TemplateTag } from "./templates";
 
 /**
@@ -186,11 +186,11 @@ const layoutSchema = z.object({
     accent: hex.catch(LAYOUT_INK).default(LAYOUT_INK),
     font: pick(LAYOUT_FONTS, "helvetica"),
     size: pick(LAYOUT_SIZES, "normal"),
-  }).default({}),
+  }).prefault({}),
   header: z.object({
-    logo: z.object({ show: flag(true), size: pick(LAYOUT_SIZES, "normal"), place: pick(LOGO_PLACES, "left") }).default({}),
+    logo: z.object({ show: flag(true), size: pick(LAYOUT_SIZES, "normal"), place: pick(LOGO_PLACES, "left") }).prefault({}),
     /** Which of the company's own lines show at the top left. */
-    company: z.object({ address: flag(true), phone: flag(true), email: flag(true), website: flag(false) }).default({}),
+    company: z.object({ address: flag(true), phone: flag(true), email: flag(true), website: flag(false) }).prefault({}),
     title: word(30, "INVOICE"),
     /** After the title on a copy: "INVOICE (COPY)". */
     copyWord: word(20, "COPY"),
@@ -200,9 +200,9 @@ const layoutSchema = z.object({
     termsReceipt: word(40, "Due on receipt"),
     termsNet: word(40, "Net {days}"),
     details: listOf(detailSchema),
-    amountDue: z.object({ show: flag(true), label: word(30, "Amount due") }).default({}),
-  }).default({}),
-  serviceAddress: z.object({ show: flag(true), label: word(40, "Service address"), align: pick(TEXT_ALIGNS, "left") }).default({}),
+    amountDue: z.object({ show: flag(true), label: word(30, "Amount due") }).prefault({}),
+  }).prefault({}),
+  serviceAddress: z.object({ show: flag(true), label: word(40, "Service address"), align: pick(TEXT_ALIGNS, "left") }).prefault({}),
   table: z.object({
     columns: listOf(columnSchema),
     head: pick(TABLE_HEADS, "line"),
@@ -210,7 +210,7 @@ const layoutSchema = z.object({
     stripes: flag(false),
     /** At the top of the lines on a later page: "Invoice 1001 continued". */
     continuedWord: word(30, "continued"),
-  }).default({}),
+  }).prefault({}),
   totals: z.object({
     rows: listOf(totalSchema),
     /**
@@ -225,10 +225,10 @@ const layoutSchema = z.object({
       totalLabel: word(40, "Total Amount Due"),
       /** The amount due at the top and on the stub is the two together (else this invoice alone). */
       payTotal: flag(true),
-    }).default({}),
-  }).default({}),
-  notes: z.object({ show: flag(true), label: word(40, ""), place: pick(NOTE_PLACES, "beside"), align: pick(TEXT_ALIGNS, "left") }).default({}),
-  footer: z.object({ show: flag(true), text: para(1000), align: pick(TEXT_ALIGNS, "left") }).default({}),
+    }).prefault({}),
+  }).prefault({}),
+  notes: z.object({ show: flag(true), label: word(40, ""), place: pick(NOTE_PLACES, "beside"), align: pick(TEXT_ALIGNS, "left") }).prefault({}),
+  footer: z.object({ show: flag(true), text: para(1000), align: pick(TEXT_ALIGNS, "left") }).prefault({}),
   blocks: listOf(textBlockSchema),
   /** The middle sections, top to bottom: "lines", "totals", "footer" and each text block as "text:<id>". */
   order: listOf(z.string().max(30)),
@@ -253,7 +253,7 @@ const layoutSchema = z.object({
     payOnlineLabel: word(60, "Or pay online (card or bank account)"),
     qr: flag(true),
     qrLabel: word(60, "Scan to pay this invoice"),
-  })).default({}),
+  })).prefault({}),
   stub: z.object({
     show: flag(true),
     /** How far up from the bottom of the page the tear-off line is, in inches (where the paper is perforated). */
@@ -276,7 +276,7 @@ const layoutSchema = z.object({
     invoiceNoLabel: word(30, "Invoice #"),
     dueLabel: word(30, "Due date"),
     amountLabel: word(30, "Amount due"),
-  }).default({}),
+  }).prefault({}),
   /** The invoice page customers open from a link or the portal: its buttons. Its labels follow the rest of the layout. */
   web: z.object({
     pdfButton: flag(true),
@@ -286,7 +286,7 @@ const layoutSchema = z.object({
     /** Under the amount once it's paid, or cancelled. */
     paidNote: word(80, "Paid in full. Thank you!"),
     voidNote: word(80, "This invoice was cancelled."),
-  }).default({}),
+  }).prefault({}),
   /** The online page's own words and switches on a phone (the editor's Mobile view), over the ones above. */
   m: z.unknown().optional().transform(cleanPhoneWords),
 });
@@ -339,8 +339,8 @@ export function cleanInvoiceLayout(raw: unknown): InvoiceLayout {
   const r = layoutSchema.safeParse(raw ?? {});
   return tidy(r.success ? r.data : layoutSchema.parse({}));
 }
-/** For what the editor sends: cleaned the same way. */
-export const invoiceLayoutSchema = z.unknown().transform((v) => cleanInvoiceLayout(v));
+/** For what the editor sends: cleaned the same way. Left out altogether, it is the layout as Crewdesk has always printed it. */
+export const invoiceLayoutSchema = z.unknown().optional().transform((v) => cleanInvoiceLayout(v));
 
 /** The invoice as Crewdesk has always printed it. */
 export const DEFAULT_INVOICE_LAYOUT: InvoiceLayout = cleanInvoiceLayout({});

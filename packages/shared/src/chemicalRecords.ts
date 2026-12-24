@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { TREATED_AREAS } from "./treatedArea";
 import { enteredRateSchema } from "./rateEntry";
 
@@ -60,7 +60,7 @@ export const recordCorrectionSchema = z.object({
   areaSqFt: z.number().positive().max(100_000_000).nullable().optional(),
   tankMixGal: z.number().nonnegative().max(1_000_000).nullable().optional(),
   products: z.array(z.object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     amount: z.number().nonnegative().max(1_000_000).optional(),
     targets: z.preprocess(blankToNull, z.string().trim().max(500).nullable()).optional(),
   })).max(30).optional(),
@@ -146,11 +146,11 @@ export const DEFAULT_APPLICATION_METHODS: { name: string; galPer1000: number | n
 /** A mix: products that go in one tank together, each at its rate, applied one way. */
 export const chemicalMixSchema = z.object({
   name: z.string().trim().min(1, "Name the mix").max(80),
-  applicationMethodId: z.string().uuid("Pick how the mix is applied"),
+  applicationMethodId: z.string().guid("Pick how the mix is applied"),
   notes: z.preprocess(blankToNull, z.string().trim().max(1000).nullable()).optional(),
   active: z.boolean().default(true),
   items: z.array(z.object({
-    productId: z.string().uuid("Pick a product"),
+    productId: z.string().guid("Pick a product"),
     /** Per 1,000 sq ft in the product's unit; worked out from `entered` (per acre or in another unit) when that's sent. */
     ratePer1000: z.number().positive("Enter the rate").max(1_000_000).optional(),
     entered: enteredRateSchema.nullable().optional(),
@@ -183,9 +183,9 @@ export const chemicalCompletionSchema = z.object({
     site: z.preprocess(blankToNull, z.string().trim().max(200).nullable()).optional(),
   })).max(TREATED_AREAS.length).optional(),
   items: z.array(z.object({
-    productId: z.string().uuid(),
+    productId: z.string().guid(),
     used: z.boolean().default(true),
-    methodId: z.string().uuid("Pick how it was applied"),
+    methodId: z.string().guid("Pick how it was applied"),
     ratePer1000: z.number().nonnegative().max(1_000_000),
     amount: z.number().nonnegative().max(1_000_000),
     /** Added as part of a mix (Chemical Tracking → Mixes): its name, kept on the record. */

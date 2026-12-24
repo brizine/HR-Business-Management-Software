@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Crewdesk's open API: what an API key can be allowed to do (its scopes) and the events webhooks

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { missingOr, z } from "./zodCompat";
 import { taxRateSchema } from "./tax";
 import { lineAmount } from "./billing";
 import { DEFAULT_TODO_COLOR, describeTodoRule, formatDay, normalizeRule, ruleDates, todoRuleSchema, type TodoRule } from "./todos";
@@ -77,7 +77,7 @@ const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
 const blankToNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? null : v);
 
 export const visitLineSchema = z.object({
-  serviceTypeId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  serviceTypeId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   description: z.string().trim().min(1, "Name the line item").max(500),
   quantity: z.coerce.number().positive("The quantity must be more than 0").max(100_000).multipleOf(0.01),
   budgetedHours: z.preprocess(blankToNull, z.coerce.number().min(0).max(999).nullable()).optional(),
@@ -95,13 +95,13 @@ export type VisitLineInput = z.infer<typeof visitLineSchema>;
 
 const visitFields = z.object({
   title: z.string().trim().min(1, "Give the work order a title or description").max(300),
-  customerId: z.string({ required_error: "Pick the customer" }).uuid({ message: "Pick the customer" }),
-  propertyId: z.string({ required_error: "Pick the property" }).uuid({ message: "Pick the property" }),
+  customerId: z.string(missingOr({ required: "Pick the customer" })).guid({ message: "Pick the customer" }),
+  propertyId: z.string(missingOr({ required: "Pick the property" })).guid({ message: "Pick the property" }),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a color").default(DEFAULT_TODO_COLOR),
   location: z.preprocess(blankToNull, z.string().trim().max(300).nullable()).optional(),
   billing: z.enum(VISIT_BILLING).default("invoice"),
   /** The level billing plan, when billing is "level". */
-  levelAgreementId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  levelAgreementId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   lines: z.array(visitLineSchema).max(50).default([]),
   scheduling: z.enum(VISIT_SCHEDULING).default("single"),
   date: z.preprocess(blankToNull, isoDate.nullable()).optional(),
@@ -110,18 +110,18 @@ const visitFields = z.object({
   endTime: z.preprocess(blankToNull, hhmm.nullable()).optional(),
   /** Left empty, it's the line items' budgeted hours added up. */
   budgetedHours: z.preprocess(blankToNull, z.coerce.number().min(0).max(999).nullable()).optional(),
-  assigneeIds: z.array(z.string().uuid()).max(50).default([]),
+  assigneeIds: z.array(z.string().guid()).max(50).default([]),
   /** From the company's tag list (the same tags as customers and properties). */
-  tagIds: z.array(z.string().uuid()).max(30).default([]),
+  tagIds: z.array(z.string().guid()).max(30).default([]),
   /** The crew it's for (its members are usually the people above). */
-  crewId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  crewId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   /** For the crew (gate, where to start, what to watch for). */
   notes: z.preprocess(blankToNull, z.string().trim().max(5000).nullable()).optional(),
   /**
    * The visit forms the crew fills in on it (Resources → Visit Forms). Left out of a new work
    * order, it gets the forms set to attach automatically; left out of a change, its forms stay.
    */
-  formIds: z.array(z.string().uuid()).max(VISIT_FORMS_MAX).optional(),
+  formIds: z.array(z.string().guid()).max(VISIT_FORMS_MAX).optional(),
   repeatEvery: z.coerce.number().int().min(1).max(52).default(1),
   repeatUnit: z.enum(REPEAT_UNITS).default("week"),
   repeatUntil: z.preprocess(blankToNull, isoDate.nullable()).optional(),
@@ -361,7 +361,7 @@ export const visitSeriesChangeSchema = z.object({
   /** When the new way of repeating starts (only used when how often changes). */
   from: isoDate,
   /** The work order whose details the new ones copy (else the series' own). */
-  templateVisitId: z.string().uuid().optional(),
+  templateVisitId: z.string().guid().optional(),
 });
 export type VisitSeriesChange = z.infer<typeof visitSeriesChangeSchema>;
 export const visitSeriesDateSchema = z.object({ from: isoDate });

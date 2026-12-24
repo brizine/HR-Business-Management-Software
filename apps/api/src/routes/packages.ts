@@ -857,7 +857,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.put("/order", admin, async (req) => {
-    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).max(500) }), req.body);
+    const { ids } = parse(z.object({ ids: z.array(z.string().guid()).max(500) }), req.body);
     await db.transaction(async (tx) => {
       for (const [i, id] of ids.entries()) await tx.update(packages).set({ sortOrder: i }).where(and(eq(packages.id, id), eq(packages.companyId, req.user.companyId)));
     });

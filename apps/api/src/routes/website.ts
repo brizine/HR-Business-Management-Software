@@ -562,7 +562,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
   app.put("/portal-requests", async (req) => trackDefaults(req.user, "Website page", ["portalRequests"], async () => {
     const { companyId } = req.user;
-    const body = parse(portalRequestOptionsSchema.extend({ serviceTypeIds: z.array(z.string().uuid()).max(200) }), req.body);
+    const body = parse(portalRequestOptionsSchema.extend({ serviceTypeIds: z.array(z.string().guid()).max(200) }), req.body);
     const { serviceTypeIds, ...options } = body;
     await db.transaction(async (tx) => {
       await tx.update(companies).set({ portalRequestOptions: options }).where(eq(companies.id, companyId));
@@ -608,7 +608,7 @@ const routes: FastifyPluginAsync = async (app) => {
    */
   app.post<{ Params: { id: string } }>("/requests/:id/move", async (req) => {
     const r = await mine(req.user.companyId, req.params.id);
-    const { customerId } = parse(z.object({ customerId: z.string().uuid() }), req.body ?? {});
+    const { customerId } = parse(z.object({ customerId: z.string().guid() }), req.body ?? {});
     return moveToCustomer(req.user.companyId, r.id, customerId);
   });
 

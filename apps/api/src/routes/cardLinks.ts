@@ -41,7 +41,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Params: { id: string } }>("/:id/card-link", async (req) => {
     const body = parse(z.object({
-      purpose: z.enum(["autopay", "card"]).default("autopay"), propertyId: z.string().uuid().nullable().optional(),
+      purpose: z.enum(["autopay", "card"]).default("autopay"), propertyId: z.string().guid().nullable().optional(),
       via: z.array(z.enum(["email", "text"])).max(2).default([]),
       emailTo: z.string().trim().email("That isn't an email address").max(200).nullable().optional(), textTo: z.string().trim().max(30).nullable().optional(),
       message: z.string().trim().max(2000).nullable().optional(),

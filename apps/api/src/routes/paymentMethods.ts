@@ -51,7 +51,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.put<{ Params: { id: string; pm: string } }>("/:id/payment-methods/:pm/properties", async (req) => {
     const { companyId } = req.user;
     const c = await customerInCompany(db, companyId, req.params.id);
-    const { propertyIds } = parse(z.object({ propertyIds: z.array(z.string().uuid()).max(200) }), req.body);
+    const { propertyIds } = parse(z.object({ propertyIds: z.array(z.string().guid()).max(200) }), req.body);
     const m = (await methodsFor(c.id)).find((x) => x.id === req.params.pm);
     if (!m) return { error: "Card not found" };
     // Properties that used this card and aren't picked any more go back to the customer's default.

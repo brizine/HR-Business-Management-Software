@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { missingOr, z } from "./zodCompat";
 import { lineAmount, priceFor, type PricedService } from "./billing";
 import { PACKAGE_YARDS, YARDS, lineSqFt, serviceLawnArea, type LawnSizes, type ServiceLawnArea, resolveLawnArea } from "./lawnArea";
 import { TREATED_AREAS, asTreatedArea } from "./treatedArea";
@@ -17,10 +17,10 @@ export const PACKAGE_ROUNDS_MAX = 30;
 
 export const packageRoundSchema = z.object({
   /** An existing round keeps its id, so the work orders made from it stay linked. */
-  id: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
   /** What the round is called on the work order ("Early Spring"). */
   name: z.string().trim().min(1, "Name the round").max(120),
-  serviceTypeId: z.string({ required_error: "Pick the round's service", invalid_type_error: "Pick the round's service" }).uuid({ message: "Pick the round's service" }),
+  serviceTypeId: z.string(missingOr({ required: "Pick the round's service", invalid: "Pick the round's service" })).guid({ message: "Pick the round's service" }),
   /** The window: on the waiting list from the start, due by the end. */
   startDate: z.preprocess(blankToNull, isoDate.nullable().refine((d) => d != null, "Give the round a start date")),
   endDate: z.preprocess(blankToNull, isoDate.nullable().refine((d) => d != null, "Give the round an end date")),
@@ -92,9 +92,9 @@ export const renewalDue = (renewalDate: string | null | undefined, today: string
 export const packageRenewSchema = z.object({
   renewalDate: z.preprocess(blankToNull, isoDate.nullable()).optional(),
   rounds: z.array(z.object({
-    id: z.string().uuid(),
-    startDate: z.string({ required_error: "Give every round a start date" }).regex(/^\d{4}-\d{2}-\d{2}$/, "Give every round a start date"),
-    endDate: z.string({ required_error: "Give every round an end date" }).regex(/^\d{4}-\d{2}-\d{2}$/, "Give every round an end date"),
+    id: z.string().guid(),
+    startDate: z.string(missingOr({ required: "Give every round a start date" })).regex(/^\d{4}-\d{2}-\d{2}$/, "Give every round a start date"),
+    endDate: z.string(missingOr({ required: "Give every round an end date" })).regex(/^\d{4}-\d{2}-\d{2}$/, "Give every round an end date"),
   })).min(1).max(PACKAGE_ROUNDS_MAX),
 }).superRefine((p, ctx) => {
   p.rounds.forEach((r, i) => {
@@ -104,7 +104,7 @@ export const packageRenewSchema = z.object({
 export type PackageRenewInput = z.infer<typeof packageRenewSchema>;
 
 export const propertyPackageRoundSchema = z.object({
-  roundId: z.string().uuid(),
+  roundId: z.string().guid(),
   /** Unticked: this property doesn't get the round. */
   include: z.boolean().default(true),
   quantity: z.coerce.number().positive("The quantity must be more than 0").max(100_000).multipleOf(0.01).default(1),
@@ -120,10 +120,10 @@ export const propertyPackageRoundSchema = z.object({
 
 /** Putting a package on a property. */
 export const propertyPackageSchema = z.object({
-  propertyId: z.string({ required_error: "Pick the property" }).uuid({ message: "Pick the property" }),
-  packageId: z.string({ required_error: "Pick the package" }).uuid({ message: "Pick the package" }),
+  propertyId: z.string(missingOr({ required: "Pick the property" })).guid({ message: "Pick the property" }),
+  packageId: z.string(missingOr({ required: "Pick the package" })).guid({ message: "Pick the package" }),
   renewal: z.enum(PACKAGE_RENEWALS).default("auto"),
-  crewId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  crewId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   notes: z.preprocess(blankToNull, z.string().trim().max(2000).nullable()).optional(),
   rounds: z.array(propertyPackageRoundSchema).min(1).max(PACKAGE_ROUNDS_MAX),
 }).superRefine((p, ctx) => {
@@ -137,7 +137,7 @@ export type PropertyPackageInput = z.infer<typeof propertyPackageSchema>;
 /** Changing a property's package afterwards: how it renews, who does it, its notes. */
 export const propertyPackageUpdateSchema = z.object({
   renewal: z.enum(PACKAGE_RENEWALS),
-  crewId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  crewId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   notes: z.preprocess(blankToNull, z.string().trim().max(2000).nullable()).optional(),
 });
 
@@ -154,7 +154,7 @@ export type PackageSkipScope = (typeof PACKAGE_SKIP_SCOPES)[number];
 export const packageRoundsChoiceSchema = z.object({
   scope: z.enum(PACKAGE_SKIP_SCOPES).default("renewals"),
   rounds: z.array(z.object({
-    roundId: z.string().uuid(),
+    roundId: z.string().guid(),
     included: z.boolean(),
     dated: z.enum(["remove", "keep"]).optional(),
   })).min(1).max(PACKAGE_ROUNDS_MAX),
@@ -169,7 +169,7 @@ export type PackageRoundsChoice = z.infer<typeof packageRoundsChoiceSchema>;
 export const PACKAGE_PRICE_CHANGES = ["permanent", "renewal", "temporary"] as const;
 export type PackagePriceChange = (typeof PACKAGE_PRICE_CHANGES)[number];
 export const PACKAGE_PRICE_CHANGE_LABELS: Record<PackagePriceChange, string> = { permanent: "From now on", renewal: "From next season", temporary: "This season only" };
-const priceKind = z.enum(PACKAGE_PRICE_CHANGES, { errorMap: () => ({ message: "Say when the change starts: from now on, from next season, or this season only" }) });
+const priceKind = z.enum(PACKAGE_PRICE_CHANGES, { error: "Say when the change starts: from now on, from next season, or this season only" });
 
 /** What a price is rounded to after a change, in cents. */
 export const PRICE_ROUNDINGS = [1, 25, 50, 100] as const;
@@ -216,12 +216,12 @@ export const defaultPriceNotice = (kind: PackagePriceChange): PriceNotice => ({
  */
 export const packageBulkPricesSchema = z.object({
   kind: priceKind,
-  by: z.enum(["percent", "amount"], { errorMap: () => ({ message: "Change by a percentage or by an amount" }) }),
-  value: z.coerce.number({ invalid_type_error: "Say how much to change the prices by" }).finite("Say how much to change the prices by"),
+  by: z.enum(["percent", "amount"], { error: "Change by a percentage or by an amount" }),
+  value: z.coerce.number(missingOr({ invalid: "Say how much to change the prices by" })).finite("Say how much to change the prices by"),
   roundTo: z.coerce.number().refine((n) => PRICE_ROUNDINGS.includes(n as never), "Pick what to round to").default(1),
   /** The rounds to change (none given: every round). */
-  roundIds: z.array(z.string().uuid()).max(PACKAGE_ROUNDS_MAX).optional(),
-  enrollmentIds: z.array(z.string().uuid()).max(5000).optional(),
+  roundIds: z.array(z.string().guid()).max(PACKAGE_ROUNDS_MAX).optional(),
+  enrollmentIds: z.array(z.string().guid()).max(5000).optional(),
   notify: priceNoticeSchema.nullish(),
 }).superRefine((v, ctx) => {
   const bad = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["value"], message });
@@ -235,14 +235,14 @@ export type PackageBulkPricesInput = z.infer<typeof packageBulkPricesSchema>;
 export const packagePricesSchema = z.object({
   kind: priceKind,
   rounds: z.array(z.object({
-    roundId: z.string().uuid(),
-    unitPriceCents: z.coerce.number({ invalid_type_error: "Check the prices" }).int("Check the prices").min(0, "Prices can't be negative").max(100_000_000),
+    roundId: z.string().guid(),
+    unitPriceCents: z.coerce.number(missingOr({ invalid: "Check the prices" })).int("Check the prices").min(0, "Prices can't be negative").max(100_000_000),
   })).min(1, "Change at least one round's price").max(PACKAGE_ROUNDS_MAX),
 });
 export type PackagePricesInput = z.infer<typeof packagePricesSchema>;
 
 /** A property's package changed to the front yard only, the back yard only, or the entire lawn (from its rounds still to come). */
-export const packageYardSchema = z.object({ yard: z.enum(PACKAGE_YARDS, { errorMap: () => ({ message: "Pick what the property follows, the entire lawn, the front yard only, the back yard only or part of the lawn" }) }) });
+export const packageYardSchema = z.object({ yard: z.enum(PACKAGE_YARDS, { error: "Pick what the property follows, the entire lawn, the front yard only, the back yard only or part of the lawn" }) });
 
 /** A round is missed once its window has ended: it isn't made unless somebody asks for it. */
 export const roundMissed = (round: { endDate: string | null }, today: string) => !!round.endDate && round.endDate < today;

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { formatMoney } from "./money";
 
 /**
@@ -12,7 +12,7 @@ import { formatMoney } from "./money";
 export const BRING_BACK_PRICES = ["old", "current"] as const;
 export type BringBackPrices = (typeof BRING_BACK_PRICES)[number];
 
-const pick = z.object({ id: z.string().uuid(), prices: z.enum(BRING_BACK_PRICES).default("old") });
+const pick = z.object({ id: z.string().guid(), prices: z.enum(BRING_BACK_PRICES).default("old") });
 
 export const bringBackSchema = z.object({
   packages: z.array(pick).max(200).default([]),

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { missingOr, z } from "./zodCompat";
 import { formatMoney } from "./money";
 import { ESTIMATE_DEPOSIT_MODES, checkEstimateDeposit } from "./deposits";
 import { taxFor, taxRateSchema } from "./tax";
@@ -28,10 +28,10 @@ const optText = (max: number) => z.preprocess(blankToNull, z.string().trim().max
 
 export const estimateLineSchema = z.object({
   /** Kept when the estimate is saved again, so a customer's choices stay with the right line. */
-  id: z.string().uuid().optional(),
-  serviceTypeId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  id: z.string().guid().optional(),
+  serviceTypeId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   /** The service address this line is for (blank: the estimate's). */
-  propertyId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  propertyId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   description: z.string().trim().min(1, "Describe the line").max(500),
   quantity: z.coerce.number().positive("The quantity must be more than 0").max(100_000).multipleOf(0.01),
   unitPriceCents: z.coerce.number().int().min(0, "Prices can't be negative").max(100_000_000),
@@ -54,15 +54,15 @@ export const estimateLineSchema = z.object({
   /** Marked "Recommended" for the customer. */
   recommended: z.boolean().default(false),
   /** A package's round (from "Add package" or a template): always included; the customer can't untick it. */
-  packageId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
-  packageRoundId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  packageId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
+  packageRoundId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
 });
 export type EstimateLineInput = z.infer<typeof estimateLineSchema>;
 
 export const estimateSchema = z.object({
   title: optText(300),
-  customerId: z.string({ required_error: "Pick the customer" }).uuid({ message: "Pick the customer" }),
-  propertyId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  customerId: z.string(missingOr({ required: "Pick the customer" })).guid({ message: "Pick the customer" }),
+  propertyId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   issueDate: isoDate.optional(),
   /** After this the customer can't accept it online (blank: no end). */
   validUntil: z.preprocess(blankToNull, isoDate.nullable()).optional(),
@@ -85,8 +85,8 @@ export const estimateSchema = z.object({
   depositKind: z.enum(["amount", "percent"]).nullable().optional(),
   depositValue: z.coerce.number().min(0).max(100_000_000).nullable().optional(),
   /** Its look (Resources → Templates → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
-  layoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
-  textLayoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  layoutId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
+  textLayoutId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
 }).superRefine((v, ctx) => {
   if (v.issueDate && v.validUntil && v.validUntil < v.issueDate) ctx.addIssue({ code: "custom", path: ["validUntil"], message: "It can't end before its date" });
   if (v.discountPercent > 0 && v.discountAmountCents > 0) ctx.addIssue({ code: "custom", path: ["discountAmountCents"], message: "Give the discount as a percent or as an amount, not both" });
@@ -160,14 +160,14 @@ export function estimateReminderDue(s: EstimateReminderSettings, o: { sentOn: st
  * customer ticks them) and can be marked Recommended.
  */
 export const estimateTemplateLineSchema = z.object({
-  serviceTypeId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  serviceTypeId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   description: z.string().trim().min(1, "Describe the line").max(500),
   quantity: z.coerce.number().positive().max(100_000).multipleOf(0.01).default(1),
   /** Blank: priced from the property's lawn size when the template is used. */
   unitPriceCents: z.preprocess(blankToNull, z.coerce.number().int().min(0).max(100_000_000).nullable()).optional(),
   visits: z.coerce.number().int().min(1).max(365).default(1),
   /** An add-on package: its rounds go on the estimate, ticked as a whole (the description is the package's name). */
-  packageId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  packageId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   optional: z.boolean().default(true),
   selected: z.boolean().default(false),
   recommended: z.boolean().default(false),
@@ -177,7 +177,7 @@ export const estimateTemplateSchema = z.object({
   /** The estimate's title (what the customer sees). */
   title: optText(300),
   /** Its rounds go on the estimate, always included. */
-  packageId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  packageId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   lines: z.array(estimateTemplateLineSchema).max(40).default([]),
   customerNotes: optText(5000),
   terms: optText(5000),
@@ -187,8 +187,8 @@ export const estimateTemplateSchema = z.object({
   depositKind: z.enum(["amount", "percent"]).nullable().optional(),
   depositValue: z.coerce.number().min(0).max(100_000_000).nullable().optional(),
   /** Its look (Resources → Templates → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
-  layoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
-  textLayoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  layoutId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
+  textLayoutId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   active: z.boolean().default(true),
 }).superRefine((v, ctx) => {
   if (!v.packageId && !v.lines.length) ctx.addIssue({ code: "custom", path: ["lines"], message: "Add a package or at least one service" });
@@ -200,7 +200,7 @@ export type EstimateTemplateInput = z.infer<typeof estimateTemplateSchema>;
 export const estimateResponseSchema = z.object({
   action: z.enum(["accept", "decline", "changes"]),
   /** The optional lines they ticked (lines that aren't optional are always in). */
-  selectedLineIds: z.array(z.string().uuid()).max(60).default([]),
+  selectedLineIds: z.array(z.string().guid()).max(60).default([]),
   /** Typed as their signature when accepting online. */
   name: optText(120),
   comment: optText(2000),
@@ -321,7 +321,7 @@ export const prepayOfferSchema = z.object({
   name: z.string().trim().min(1, "Name the offer").max(120),
   /** The season it's for (the tag and the wording use it). */
   seasonYear: z.coerce.number().int().min(2000).max(2100),
-  templateId: z.string({ required_error: "Pick the estimate template" }).uuid({ message: "Pick the estimate template" }),
+  templateId: z.string(missingOr({ required: "Pick the estimate template" })).guid({ message: "Pick the estimate template" }),
   discountKind: z.enum(PREPAY_DISCOUNT_KINDS).default("percent"),
   /** Percent, or cents off each estimate. */
   discountValue: z.coerce.number().positive("Enter the prepay discount").max(100_000_000),
@@ -331,15 +331,15 @@ export const prepayOfferSchema = z.object({
   /** Added to customers who prepay. */
   tagName: z.string().trim().min(1, "Name the tag").max(60),
   /** The email and the text it's sent with (Resources → Templates); blank: Crewdesk's own prepay offer ones. */
-  emailTemplateId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
-  textTemplateId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  emailTemplateId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
+  textTemplateId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   /** Offers made before templates: their own words (used when no template is picked). */
   emailSubject: z.string().trim().max(250).optional(),
   emailBody: z.string().trim().max(5000).optional(),
   textBody: z.string().trim().max(640).optional(),
   /** Its look (Resources → Templates → Estimate Layouts) from an email (and the PDF), and from a text. Blank: the company default. */
-  layoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
-  textLayoutId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  layoutId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
+  textLayoutId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
 }).superRefine((v, ctx) => {
   if (v.discountKind === "percent" && v.discountValue > 100) ctx.addIssue({ code: "custom", path: ["discountValue"], message: "A percent can't be over 100" });
 });
@@ -347,11 +347,11 @@ export type PrepayOfferInput = z.infer<typeof prepayOfferSchema>;
 
 /** Who gets it: customers with any of these tags, and/or properties on this package. */
 export const prepayRecipientsSchema = z.object({
-  tagIds: z.array(z.string().uuid()).max(20).default([]),
-  packageId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  tagIds: z.array(z.string().guid()).max(20).default([]),
+  packageId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
 }).refine((v) => v.tagIds.length > 0 || !!v.packageId, "Pick a tag or a package");
 export const prepaySendSchema = z.object({
-  recipients: z.array(z.object({ customerId: z.string().uuid(), propertyId: z.string().uuid() })).min(1, "Pick who gets it").max(2000),
+  recipients: z.array(z.object({ customerId: z.string().guid(), propertyId: z.string().guid() })).min(1, "Pick who gets it").max(2000),
 });
 
 /** The prepay discount on what they chose (before tax), never more than it. */

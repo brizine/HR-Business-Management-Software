@@ -19,7 +19,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.addHook("preHandler", authenticate);
 
   app.get<{ Querystring: { employeeId?: string; from?: string; to?: string } }>("/", { preHandler: requireRole("manager", "people") }, async (req) => {
-    const q = parse(z.object({ employeeId: z.string().uuid().optional(), from: isoDate.optional(), to: isoDate.optional() }), req.query);
+    const q = parse(z.object({ employeeId: z.string().guid().optional(), from: isoDate.optional(), to: isoDate.optional() }), req.query);
     const filters = [eq(extraPay.companyId, req.user.companyId)];
     if (q.employeeId) filters.push(eq(extraPay.employeeId, q.employeeId));
     if (q.from) filters.push(gte(extraPay.date, q.from));

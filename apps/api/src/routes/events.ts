@@ -15,7 +15,7 @@ import { canManageVisits, presentVisits, visitVisibility } from "./visits";
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const rangeSchema = z.object({ from: isoDate, to: isoDate }).refine((r) => r.from <= r.to, "The range ends before it starts")
   .refine((r) => (Date.parse(r.to) - Date.parse(r.from)) / 86_400_000 <= 120, "Show up to four months at a time");
-const moveSchema = z.object({ type: z.enum(["todo", "repair", "visit"]), id: z.string().uuid(), date: isoDate });
+const moveSchema = z.object({ type: z.enum(["todo", "repair", "visit"]), id: z.string().guid(), date: isoDate });
 
 const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;

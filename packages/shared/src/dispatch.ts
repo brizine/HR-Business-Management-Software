@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { distanceMeters } from "./location";
 import { PREVISIT_MESSAGE_KEYS } from "./templates";
 import { BACK_REASONS } from "./waitlist";
@@ -304,7 +304,7 @@ export const EVENT_TYPE_LABELS: Record<EventKind, string> = { visit: "Work order
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-04-15");
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 08:00");
-const uuid = z.string().uuid();
+const uuid = z.string().guid();
 const blankToNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? null : v);
 const key = z.string().regex(/^[vt]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "Not an event");
 const keys = z.array(key).min(1, "Select at least one").max(500);
@@ -575,9 +575,9 @@ export const capacitySchema = z.object({
 
 /** Confirm work orders held as pending dispatch: a day (and truck), or named work orders. */
 export const dispatchConfirmSchema = z.object({
-  visitIds: z.array(z.string().uuid()).max(500).optional(),
+  visitIds: z.array(z.string().guid()).max(500).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  crewId: z.string().uuid().nullable().optional(),
+  crewId: z.string().guid().nullable().optional(),
   /** Tell each customer the way they asked (text, email; the ones to call are listed), as scheduling does. */
   notify: z.boolean().default(true),
 }).refine((v) => v.visitIds?.length || v.date, { message: "Say which work orders, or which day" });

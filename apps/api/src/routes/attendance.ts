@@ -28,7 +28,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** Day-by-day attendance and a summary for each person. Time clock admins: everyone (or one person); others: themselves. */
   app.get<{ Querystring: { from?: string; to?: string; employeeId?: string } }>("/", async (req) => {
-    const q = parse(z.object({ from: isoDate, to: isoDate, employeeId: z.string().uuid().optional() }), req.query);
+    const q = parse(z.object({ from: isoDate, to: isoDate, employeeId: z.string().guid().optional() }), req.query);
     if (q.to < q.from) throw new HttpError(400, "The end date is before the start date");
     if (Date.parse(q.to) - Date.parse(q.from) > 400 * 86_400_000) throw new HttpError(400, "Pick a range of up to about a year");
     let ids: string[] | null;

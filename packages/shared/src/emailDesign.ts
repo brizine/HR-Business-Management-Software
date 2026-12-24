@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Email designs: what the email template builder (Resources → Templates) makes. A design is rows,

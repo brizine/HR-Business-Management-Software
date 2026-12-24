@@ -43,7 +43,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** Merges one tag into another: everything tagged with it gets the other tag, then it's removed. */
   app.post<{ Params: { id: string } }>("/tags/:id/merge", admin, async (req) => {
-    const { intoId } = parse(z.object({ intoId: z.string().uuid() }), req.body);
+    const { intoId } = parse(z.object({ intoId: z.string().guid() }), req.body);
     const { companyId } = req.user;
     if (intoId === req.params.id) throw new HttpError(400, "Choose a different tag to merge into");
     await db.transaction(async (tx) => {
@@ -118,7 +118,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.put("/cancel-reasons-order", admin, async (req) => {
-    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).max(200) }), req.body);
+    const { ids } = parse(z.object({ ids: z.array(z.string().guid()).max(200) }), req.body);
     await db.transaction(async (tx) => {
       for (const [i, id] of ids.entries()) {
         await tx.update(cancellationReasons).set({ sortOrder: i }).where(and(eq(cancellationReasons.id, id), eq(cancellationReasons.companyId, req.user.companyId)));

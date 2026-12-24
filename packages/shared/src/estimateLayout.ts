@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Estimate layouts (Resources → Templates → Estimate Layouts): how an estimate looks, on the page the customer opens and on its
@@ -70,7 +70,7 @@ export const estimateLayoutSchema = z.object({
     show: z.boolean().default(true),
     place: z.enum(LOGO_ALIGNS).default("left"),
     size: z.enum(ESTIMATE_LOGO_SIZES).default("normal"),
-  }).default({}),
+  }).prefault({}),
   /** Buttons, checkboxes, headings and the offer box. */
   accent: hex.default("#1f7a3a"),
   font: z.enum(ESTIMATE_FONTS).default("sans"),
@@ -81,7 +81,7 @@ export const estimateLayoutSchema = z.object({
     dates: z.boolean().default(true),
     address: z.boolean().default(true),
     amount: z.enum(TOP_AMOUNTS).default("total"),
-  }).default({}),
+  }).prefault({}),
   program: z.object({
     /** Each round's price ("$52.00 per application"); off, only the package's season total. */
     roundPrices: z.boolean().default(true),
@@ -89,8 +89,8 @@ export const estimateLayoutSchema = z.object({
     seasonTotal: z.boolean().default(true),
     /** The small line under a service (quantity × price, visits, tax). */
     lineDetails: z.boolean().default(true),
-  }).default({}),
-  totals: z.object({ subtotal: z.boolean().default(true) }).default({}),
+  }).prefault({}),
+  totals: z.object({ subtotal: z.boolean().default(true) }).prefault({}),
   sections: z.array(estimateLayoutSectionSchema).max(ESTIMATE_LAYOUT_SECTIONS.length - 1 + MAX_LAYOUT_TEXT_BLOCKS).default([]),
 });
 export type EstimateLayout = z.infer<typeof estimateLayoutSchema>;

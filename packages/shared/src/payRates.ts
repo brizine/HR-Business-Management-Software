@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { entryHours, weekKey, type EntryLike } from "./time";
 
 /**

@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { applicantSchema, applicantStageSchema, applicationSchema, emailDesignSchema, hireSchema, jobTemplateSchema } from "@crewdesk/shared";
+import { applicantSchema, applicantStageSchema, applicationSchema, emailDesignSchema, hireSchema, jobTemplateSchema, partialOf } from "@crewdesk/shared";
 import { db } from "../db";
 import { applicants, companies, documents, employees, jobs } from "../db/schema";
 import { authenticate, canManageAccount, requireRole, roleIn } from "../lib/auth";
@@ -84,7 +84,7 @@ const routes: FastifyPluginAsync = async (app) => {
     });
 
     priv.patch<{ Params: { id: string } }>("/jobs/:id", async (req) => {
-      const body = parse(jobTemplateSchema.partial(), req.body);
+      const body = parse(partialOf(jobTemplateSchema), req.body);
       const [have] = await db.select().from(jobs).where(and(eq(jobs.id, req.params.id), eq(jobs.companyId, req.user.companyId)));
       if (!have) notFound("Job");
       // The "next available position" line keeps its name; its questions, wording and switch are the office's.
@@ -146,7 +146,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
     /** Moves an applicant to another template: someone in line for the next opening, once there is one. */
     priv.patch<{ Params: { id: string } }>("/applicants/:id/job", async (req) => {
-      const { jobId } = parse(z.object({ jobId: z.string().uuid() }), req.body);
+      const { jobId } = parse(z.object({ jobId: z.string().guid() }), req.body);
       const [job] = await db.select().from(jobs).where(and(eq(jobs.id, jobId), eq(jobs.companyId, req.user.companyId)));
       if (!job) notFound("Job");
       const [row] = await db.update(applicants).set({ jobId: job.id }).where(and(eq(applicants.id, req.params.id), eq(applicants.companyId, req.user.companyId))).returning();

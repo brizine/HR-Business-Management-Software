@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { missingOr, z } from "./zodCompat";
 import * as clipModule from "polygon-clipping";
 /** The package's ES build exports only a default object, although its types declare named functions. */
 const clip = ((clipModule as unknown as { default?: typeof clipModule }).default ?? clipModule) as typeof clipModule;
@@ -48,7 +48,7 @@ export const mapCodeSchema = z.object({
   name: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(80).nullable()).optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a colour").default(MAP_CODE_COLORS[0]),
   /** Added to every work order made for a property in this map code (0: none). */
-  tripChargeCents: z.number({ invalid_type_error: "Type the trip charge as an amount" }).int().min(0, "A trip charge can't be negative").max(100_000_00, "That trip charge is too large").default(0),
+  tripChargeCents: z.number(missingOr({ invalid: "Type the trip charge as an amount" })).int().min(0, "A trip charge can't be negative").max(100_000_00, "That trip charge is too large").default(0),
   outline: mapOutlineSchema,
 });
 export type MapCodeInput = z.infer<typeof mapCodeSchema>;

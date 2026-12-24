@@ -53,8 +53,8 @@ const routes: FastifyPluginAsync = async (app) => {
   /** What saving this outline (or deleting one) would do: the outline as trimmed, and the properties whose code would change. Changes nothing. */
   app.post("/check", admin, async (req) => {
     const body = req.body as { removeId?: unknown };
-    if (body && typeof body.removeId === "string") return checkMapCode(req.user.companyId, { removeId: parse(z.object({ removeId: z.string().uuid() }), body).removeId });
-    return checkMapCode(req.user.companyId, parse(mapCodeSchema.extend({ id: z.string().uuid().optional() }), req.body));
+    if (body && typeof body.removeId === "string") return checkMapCode(req.user.companyId, { removeId: parse(z.object({ removeId: z.string().guid() }), body).removeId });
+    return checkMapCode(req.user.companyId, parse(mapCodeSchema.extend({ id: z.string().guid().optional() }), req.body));
   });
 
   app.post("/", admin, async (req) => saveMapCode(req.user.companyId, req.user.sub, parse(mapCodeSchema, req.body)));

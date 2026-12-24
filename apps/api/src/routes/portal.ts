@@ -359,7 +359,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
 
   /** Staff: opens the portal as one customer (read-only), for an hour. */
   app.post("/view-as", { preHandler: [authenticate, requireRole("manager", "customers")] }, async (req, reply) => {
-    const { customerId } = parse(z.object({ customerId: z.string().uuid() }), req.body);
+    const { customerId } = parse(z.object({ customerId: z.string().guid() }), req.body);
     const [c] = await db.select({ id: customers.id, email: customers.email }).from(customers).where(and(eq(customers.id, customerId), eq(customers.companyId, req.user.companyId)));
     if (!c) throw new HttpError(404, "Customer not found");
     const token = app.jwt.sign({ sub: c.email ?? "", companyId: req.user.companyId, role: "employee", purpose: "portal", staff: req.user.sub, cust: c.id }, { expiresIn: `${STAFF_VIEW_MINUTES}m` });
@@ -558,7 +558,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
     const v = await viewer(app, req);
     noStaff(v, "add an offer");
     if (!uuidRe.test(req.params.offerId)) throw new HttpError(404, "That offer isn't available any more");
-    const body = parse(z.object({ propertyId: z.string().uuid(), totalCents: z.number().int().min(0).nullable() }), req.body);
+    const body = parse(z.object({ propertyId: z.string().guid(), totalCents: z.number().int().min(0).nullable() }), req.body);
     return acceptOffer(v.companyId, v.customerIds, req.params.offerId, body);
   });
 
@@ -717,7 +717,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   app.post("/pay", async (req) => {
     const v = await viewer(app, req);
     noStaff(v, "pay");
-    const { invoiceIds } = parse(z.object({ invoiceIds: z.array(z.string().uuid()).min(1, "Pick at least one invoice to pay").max(MAX_INVOICES_PER_PAYMENT, `Up to ${MAX_INVOICES_PER_PAYMENT} invoices can be paid at once`), save: z.boolean().optional(), autopay: z.boolean().optional(), methodId: z.string().uuid().optional() }), req.body);
+    const { invoiceIds } = parse(z.object({ invoiceIds: z.array(z.string().guid()).min(1, "Pick at least one invoice to pay").max(MAX_INVOICES_PER_PAYMENT, `Up to ${MAX_INVOICES_PER_PAYMENT} invoices can be paid at once`), save: z.boolean().optional(), autopay: z.boolean().optional(), methodId: z.string().guid().optional() }), req.body);
     for (const id of invoiceIds) await viewerInvoice(v, id);
     return startAccountPayment(v.companyId, invoiceIds, saveChoice(req, "portal"));
   });
@@ -748,7 +748,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   app.post("/prepay", async (req) => {
     const v = await viewer(app, req);
     noStaff(v, "pay");
-    const body = parse(z.object({ customerId: z.string().uuid(), amountCents: z.number().int().min(500, "The smallest prepayment is $5.00").max(5_000_000) }), req.body);
+    const body = parse(z.object({ customerId: z.string().guid(), amountCents: z.number().int().min(500, "The smallest prepayment is $5.00").max(5_000_000) }), req.body);
     if (!v.customerIds.includes(body.customerId)) throw new HttpError(404, "Not found");
     await payer(v, body.customerId);
     if (!(await stripeConfig(v.companyId))) throw new HttpError(400, "Online payments aren't set up yet. Please call the office");
@@ -853,7 +853,7 @@ const portalRoutes: FastifyPluginAsync = async (app) => {
   /** Which saved card or bank account pays for one of the properties they pay for (null: their default one). */
   app.put<{ Params: { customerId: string; propertyId: string } }>("/customers/:customerId/properties/:propertyId/payment-method", async (req) => {
     const v = await ownCustomer(req, req.params.customerId, "change which card pays for a property");
-    const { methodId } = parse(z.object({ methodId: z.string().uuid().nullable() }), req.body);
+    const { methodId } = parse(z.object({ methodId: z.string().guid().nullable() }), req.body);
     if (!uuidRe.test(req.params.propertyId) || (await billToOf(v.companyId, req.params.propertyId)) !== req.params.customerId) throw new HttpError(404, "Property not found");
     if (methodId) {
       const [m] = await db.select({ id: customerPaymentMethods.id }).from(customerPaymentMethods)
@@ -1003,7 +1003,7 @@ const payLinkRoutes: FastifyPluginAsync = async (app) => {
   /** One payment for the invoices the customer ticked (any of theirs with a balance). */
   app.post<{ Params: { token: string } }>("/:token/account/pay", limited, async (req) => {
     const linked = await byToken(req.params.token);
-    const { invoiceIds } = parse(z.object({ invoiceIds: z.array(z.string().uuid()).min(1, "Pick at least one invoice to pay").max(MAX_INVOICES_PER_PAYMENT, `Up to ${MAX_INVOICES_PER_PAYMENT} invoices can be paid at once`), save: z.boolean().optional(), autopay: z.boolean().optional(), methodId: z.string().uuid().optional() }), req.body);
+    const { invoiceIds } = parse(z.object({ invoiceIds: z.array(z.string().guid()).min(1, "Pick at least one invoice to pay").max(MAX_INVOICES_PER_PAYMENT, `Up to ${MAX_INVOICES_PER_PAYMENT} invoices can be paid at once`), save: z.boolean().optional(), autopay: z.boolean().optional(), methodId: z.string().guid().optional() }), req.body);
     const open = new Set((await accountOf(linked)).invoices.filter((i) => i.payableCents > 0).map((i) => i.id));
     if (invoiceIds.some((id) => !open.has(id))) throw new HttpError(400, "One of those invoices can't be paid from this link any more. Reload the page and try again");
     return startAccountPayment(linked.companyId, invoiceIds, saveChoice(req, "pay_link"));

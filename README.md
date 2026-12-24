@@ -107,6 +107,25 @@ pnpm typecheck
 
 Edit `apps/api/src/db/schema.ts`, then `pnpm --filter @crewdesk/api db:generate` and `pnpm db:migrate`.
 
+### Writing a validation schema (zod 4)
+
+The checks are zod 4, set up in `packages/shared/src/zodCompat.ts` so they behave as Crewdesk was built on
+zod 3. A few everyday spellings changed meaning in zod 4; `packages/shared/test/zodCompat.test.ts` fails the
+build if one comes back:
+
+| Don't write | Write | Why |
+| --- | --- | --- |
+| `schema.partial()` | `partialOf(schema)` | zod 4's fills in every default, so a partial update would overwrite what is saved |
+| `.default({})` on an object | `.prefault({})` | zod 4 hands back `{}` as written instead of filling the object in |
+| `.uuid()` | `.guid()` | zod 4's refuses ids that aren't RFC 4122 |
+| `{ required_error, invalid_type_error }` | `missingOr({ required, invalid })` | zod 4 ignores the old options |
+| `{ errorMap: () => ({ message }) }` | `{ error: "…" }` | the same |
+| `import { z } from "zod"` in `packages/shared/src` | `import { z } from "./zodCompat"` | the wording is set there |
+
+Also: a field that accepts anything (`z.unknown()`) must say `.optional()` to be left out, and
+`z.record(z.enum([…]), …)` now wants every key (use `z.partialRecord`). Messages a schema doesn't give
+itself are worded by `zodMessage` ("Required", "String must contain at most 80 character(s)").
+
 ## Location rules & job sites
 
 **Time clock → Job sites & location rules** (managers; rules are set by admins). Clocking in and

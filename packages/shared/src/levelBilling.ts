@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { missingOr, z } from "./zodCompat";
 
 /**
  * Level billing: a plan that bills a customer the same amount every month, however many visits happen
@@ -36,7 +36,7 @@ const optText = (max: number) => z.preprocess(blankToNull, z.string().trim().max
 
 /** A service the plan covers: how many visits it plans, and the price for the whole term. */
 export const levelServiceSchema = z.object({
-  serviceTypeId: z.string({ required_error: "Pick the service" }).uuid({ message: "Pick the service" }),
+  serviceTypeId: z.string(missingOr({ required: "Pick the service" })).guid({ message: "Pick the service" }),
   description: z.string().trim().min(1, "Name the service").max(200),
   visits: z.coerce.number().int().min(1, "Plan at least 1 visit").max(400, "That's too many visits"),
   totalCents: z.coerce.number().int().min(0, "Prices can't be negative").max(100_000_000),
@@ -44,7 +44,7 @@ export const levelServiceSchema = z.object({
 export type LevelService = z.infer<typeof levelServiceSchema>;
 
 const termFields = {
-  propertyId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  propertyId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   /** Your own reference code (Homeworks' "Agreement Number"); Crewdesk numbers them LB-1, LB-2… too. */
   reference: optText(60),
   /** What the customer sees on each invoice ("2027 Lawn Program"). */
@@ -72,10 +72,10 @@ function checkTerms(v: { services?: LevelService[]; discountCents?: number }, ct
 
 /** A new plan. From a package or a recurring work order, it's linked to it (and its open work orders) when saved. */
 export const levelAgreementSchema = z.object({
-  customerId: z.string({ required_error: "Pick the customer" }).uuid({ message: "Pick the customer" }),
+  customerId: z.string(missingOr({ required: "Pick the customer" })).guid({ message: "Pick the customer" }),
   ...termFields,
-  propertyPackageId: z.string().uuid().optional(),
-  seriesId: z.string().uuid().optional(),
+  propertyPackageId: z.string().guid().optional(),
+  seriesId: z.string().guid().optional(),
 }).superRefine(checkTerms);
 export type LevelAgreementInput = z.infer<typeof levelAgreementSchema>;
 
@@ -101,8 +101,8 @@ export type LevelSettleInput = z.infer<typeof levelSettleSchema>;
 
 /** Linking a package on a property, or a recurring work order, to a plan. */
 export const levelLinkSchema = z.object({
-  propertyPackageId: z.string().uuid().optional(),
-  seriesId: z.string().uuid().optional(),
+  propertyPackageId: z.string().guid().optional(),
+  seriesId: z.string().guid().optional(),
 }).refine((v) => !!v.propertyPackageId !== !!v.seriesId, "Pick a package or a recurring work order");
 
 /* ───────────── Dates ───────────── */

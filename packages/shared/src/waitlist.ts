@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * The waiting list (from the Crewdesk plan): every service that needs doing but has no date yet.
@@ -199,13 +199,13 @@ export function stopShares(stops: { id: string; start: number; end: number; weig
   return out;
 }
 
-const ids = z.array(z.string().uuid()).min(1, "Select at least one").max(500);
+const ids = z.array(z.string().guid()).min(1, "Select at least one").max(500);
 
 /** "Edit work orders": schedule the selection. */
 export const waitScheduleSchema = z.object({
   visitIds: ids,
   date: isoDate,
-  crewId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  crewId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   windowStart: z.preprocess(blankToNull, hhmm.nullable()).optional(),
   windowEnd: z.preprocess(blankToNull, hhmm.nullable()).optional(),
   /** Make the crew the property's preferred crew. */

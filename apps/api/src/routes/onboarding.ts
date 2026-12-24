@@ -216,7 +216,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.post("/assign", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const body = parse(z.object({ employeeId: z.string().uuid(), templateId: z.string().uuid() }), req.body);
+    const body = parse(z.object({ employeeId: z.string().guid(), templateId: z.string().guid() }), req.body);
     const [emp] = await db
       .select()
       .from(employees)

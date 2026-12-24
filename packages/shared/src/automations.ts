@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { templateImportSchema } from "./templates";
 
 /**
@@ -316,7 +316,7 @@ export const splitWait = (minutes: number) => ({ days: Math.floor(minutes / 1440
 
 /* ───────────── Schemas ───────────── */
 
-const uuid = z.string().uuid();
+const uuid = z.string().guid();
 const ids = z.array(uuid).max(50).default([]);
 
 /** A trigger or condition, with what it needs picked (tags, categories, services). */

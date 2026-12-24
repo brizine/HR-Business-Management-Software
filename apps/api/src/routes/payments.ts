@@ -13,7 +13,7 @@ import { retryAutomation } from "../lib/systemAutomations";
 import { failedPayments, methodsToWatch } from "../lib/paymentRetry";
 
 const AREA = "customers" as const;
-const id = z.string().uuid();
+const id = z.string().guid();
 
 /** Inactive customers with money still on their account, by name, for the "needs attention" list. */
 async function cancelledMoney(companyId: string) {
@@ -74,14 +74,14 @@ const routes: FastifyPluginAsync = async (app) => {
    */
   app.post<{ Params: { id: string } }>("/attention/cancelled/:id/handled", async (req) => {
     const { handled } = parse(z.object({ handled: z.boolean().default(true) }), req.body ?? {});
-    if (!z.string().uuid().safeParse(req.params.id).success || !(await setCancelMoneyHandled(db, req.user.companyId, req.params.id, req.user.sub, handled))) throw new HttpError(404, "Customer not found");
+    if (!z.string().guid().safeParse(req.params.id).success || !(await setCancelMoneyHandled(db, req.user.companyId, req.params.id, req.user.sub, handled))) throw new HttpError(404, "Customer not found");
     return { ok: true };
   });
 
   /** Dealt with (called the customer, say): off the list until another payment on that invoice fails. `handled: false` puts it back. */
   app.post<{ Params: { id: string } }>("/attention/:id/handled", async (req) => {
     const { handled } = parse(z.object({ handled: z.boolean().default(true) }), req.body ?? {});
-    if (!z.string().uuid().safeParse(req.params.id).success || !(await setFailureHandled(req.user.companyId, req.params.id, req.user.sub, handled))) throw new HttpError(404, "Invoice not found");
+    if (!z.string().guid().safeParse(req.params.id).success || !(await setFailureHandled(req.user.companyId, req.params.id, req.user.sub, handled))) throw new HttpError(404, "Invoice not found");
     return { ok: true };
   });
 
@@ -90,7 +90,7 @@ const routes: FastifyPluginAsync = async (app) => {
    * off the "last charge failed" list, and it counts as a card on file again.
    */
   app.post<{ Params: { id: string } }>("/attention/methods/:id/works", async (req) => {
-    if (!z.string().uuid().safeParse(req.params.id).success || !(await methodWorksAgain(req.user.companyId, req.params.id))) throw new HttpError(404, "Payment method not found");
+    if (!z.string().guid().safeParse(req.params.id).success || !(await methodWorksAgain(req.user.companyId, req.params.id))) throw new HttpError(404, "Payment method not found");
     return { ok: true };
   });
 

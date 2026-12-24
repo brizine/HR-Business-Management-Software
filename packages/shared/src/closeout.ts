@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Close Out Day (Schedule → Close Out Day): the office goes through a day once it's over. Everything that was on

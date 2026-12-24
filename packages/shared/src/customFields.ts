@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { partialOf, z } from "./zodCompat";
 
 /**
  * Custom fields, like Homeworks': the company adds its own fields (a name, a type, a default value)
@@ -156,12 +156,12 @@ function checkField(v: { type?: CustomFieldType; options?: string[]; defaultValu
 
 /** Homeworks' "Add New Field": applies to, name / label, type, transferable, default value. */
 export const customFieldSchema = fieldBase.extend({
-  appliesTo: z.enum(CUSTOM_FIELD_TARGETS, { errorMap: () => ({ message: "Pick what the field applies to" }) }),
-  type: z.enum(CUSTOM_FIELD_TYPES, { errorMap: () => ({ message: "Pick the field type" }) }),
+  appliesTo: z.enum(CUSTOM_FIELD_TARGETS, { error: "Pick what the field applies to" }),
+  type: z.enum(CUSTOM_FIELD_TYPES, { error: "Pick the field type" }),
 }).superRefine(checkField);
 export type CustomFieldInput = z.infer<typeof customFieldSchema>;
 /** Changing a field: its name, choices, default and transferable (what it applies to and its type stay). */
-export const customFieldUpdateSchema = fieldBase.partial().superRefine((v, ctx) => {
+export const customFieldUpdateSchema = partialOf(fieldBase).superRefine((v, ctx) => {
   if (v.name !== undefined && !v.name) ctx.addIssue({ code: "custom", path: ["name"], message: "Name the field" });
 });
 export type CustomFieldUpdate = z.infer<typeof customFieldUpdateSchema>;

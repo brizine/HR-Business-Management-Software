@@ -30,7 +30,7 @@ const routes: FastifyPluginAsync = async (app) => {
   /** The email template picked instead of writing a message (one for customers, from Resources → Templates). */
   const pickedTemplate = async (companyId: string, raw: Record<string, unknown>) => {
     if (!raw.templateId) return null;
-    const id = parse(z.string().uuid(), raw.templateId);
+    const id = parse(z.string().guid(), raw.templateId);
     const [t] = await db.select().from(templates).where(and(eq(templates.id, id), eq(templates.companyId, companyId)));
     if (!t || t.channel !== "email" || t.audience !== "customer") throw new HttpError(400, "Pick an email template for customers");
     return t;
@@ -161,7 +161,7 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Tags everyone who clicked a link in it (to follow up with them, or to send the next one only to them). */
   app.post<{ Params: { id: string } }>("/:id/tag-clicked", async (req) => {
     const { companyId, sub } = req.user;
-    const { tagId } = parse(z.object({ tagId: z.string().uuid() }), req.body);
+    const { tagId } = parse(z.object({ tagId: z.string().guid() }), req.body);
     const [m] = await db.select({ id: customerMessages.id, subject: customerMessages.subject }).from(customerMessages).where(and(eq(customerMessages.id, req.params.id), eq(customerMessages.companyId, companyId)));
     if (!m) throw new HttpError(404, "Message not found");
     const who = await db.selectDistinct({ id: customerMessageRecipients.customerId }).from(customerMessageRecipients)

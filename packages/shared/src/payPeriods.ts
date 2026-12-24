@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Pay schedules. Dates are calendar days ("YYYY-MM-DD") in the company's time zone.
@@ -25,7 +25,7 @@ export const payScheduleSchema = z
     anchorDate: isoDate.nullable().optional(),
     paydayOffsetDays: z.number().int().min(0).max(31),
     /** Who gets asked to approve each period once it ends. */
-    approverIds: z.array(z.string().uuid()).max(50),
+    approverIds: z.array(z.string().guid()).max(50),
   })
   .refine((s) => !(s.frequency === "weekly" || s.frequency === "biweekly") || !!s.anchorDate, {
     message: "Pick the first day of a pay period",

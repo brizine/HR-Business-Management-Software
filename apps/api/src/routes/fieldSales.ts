@@ -73,9 +73,9 @@ const sizesSchema = z.object({
 });
 
 const estimateBody = z.object({
-  templateId: z.string().uuid().nullable().optional(),
-  packageIds: z.array(z.string().uuid()).max(10).default([]),
-  serviceIds: z.array(z.string().uuid()).max(30).default([]),
+  templateId: z.string().guid().nullable().optional(),
+  packageIds: z.array(z.string().guid()).max(10).default([]),
+  serviceIds: z.array(z.string().guid()).max(30).default([]),
   yard: z.enum(YARDS).default("whole"),
   /** The lawn's size, typed when the property has none yet (saved on it with the estimate). */
   sizes: sizesSchema.nullable().optional(),

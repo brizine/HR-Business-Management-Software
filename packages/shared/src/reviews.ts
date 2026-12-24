@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Employee reviews and disciplinary actions ("Reviews & discipline").
@@ -65,7 +65,7 @@ const optionalDate = isoDate.nullable().optional().or(z.literal("")).transform((
 export const reviewInputSchema = z
   .object({
     kind: z.literal("review"),
-    employeeId: z.string().uuid(),
+    employeeId: z.string().guid(),
     type: z.enum(REVIEW_TYPES),
     date: isoDate,
     periodStart: optionalDate,
@@ -81,7 +81,7 @@ export const reviewInputSchema = z
 
 export const disciplineInputSchema = z.object({
   kind: z.literal("discipline"),
-  employeeId: z.string().uuid(),
+  employeeId: z.string().guid(),
   type: z.enum(DISCIPLINE_TYPES),
   date: isoDate,
   reason: z.enum(DISCIPLINE_REASONS),

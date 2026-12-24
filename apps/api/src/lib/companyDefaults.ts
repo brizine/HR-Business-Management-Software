@@ -126,7 +126,7 @@ const SCHEMAS: Partial<Record<DefaultKey, z.ZodTypeAny>> = {
   stopReply: textingOptionsSchema.shape.stopReply.unwrap(),
   afterHoursReply: textingOptionsSchema.shape.autoReply,
   missedCallText: textingOptionsSchema.shape.missedCall,
-  textsNotify: z.object({ employeeIds: z.array(z.string().uuid()).max(200) }).passthrough(),
+  textsNotify: z.object({ employeeIds: z.array(z.string().guid()).max(200) }).passthrough(),
   portalCodes: z.boolean(),
   portalRequests: portalRequestOptionsSchema.passthrough(),
   clockLocation: locationPolicySchema,

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * The kinds of thing the recycle bin holds, with the words the Recycle Bin page shows. A kind the page doesn't know
@@ -47,7 +47,7 @@ export const binKindLabel = (kind: string) => (BIN_KINDS as Record<string, strin
 
 /** Deleting for good: the ticked entries, or everything (optionally everything of one kind). */
 export const binPurgeSchema = z.union([
-  z.object({ ids: z.array(z.string().uuid()).min(1).max(1000) }),
+  z.object({ ids: z.array(z.string().guid()).min(1).max(1000) }),
   z.object({ all: z.literal(true), kind: z.string().trim().min(1).max(60).optional() }),
 ]);
 

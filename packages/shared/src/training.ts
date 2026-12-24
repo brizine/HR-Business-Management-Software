@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Training (like Frappe Learning): courses made of lessons, grouped into chapters. A lesson has
@@ -61,7 +61,7 @@ export type LessonInput = z.infer<typeof lessonSchema>;
 
 export const quizSubmitSchema = z.object({ answers: z.array(z.array(z.number().int().min(0))).max(50) });
 export const assignSchema = z.object({
-  employeeIds: z.array(z.string().uuid()).min(1).max(500),
+  employeeIds: z.array(z.string().guid()).min(1).max(500),
   /** Overrides the course's usual due date. */
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });

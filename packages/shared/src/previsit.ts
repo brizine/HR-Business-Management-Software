@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a time");
 const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));

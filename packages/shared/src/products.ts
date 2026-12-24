@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { MIX_UNITS } from "./sprayMix";
 import { describeEntered, enteredAmountSchema, enteredProblem, enteredRateSchema, overLabelMax, per1000From, round3, toUseUnit, type EnteredRate } from "./rateEntry";
 
@@ -66,7 +66,7 @@ const amount = z.number().nonnegative().max(1_000_000);
 
 export const productRateSchema = z.object({
   /** Kept when editing so links to this rate (services, records) survive. */
-  id: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
   name: text(60).min(1, "Name the rate (e.g. High, Round 1)"),
   /** Product per 1,000 sq ft, in the product's use unit. Worked out from `entered` when that's sent. */
   amountPer1000: amount.optional(),
@@ -76,7 +76,7 @@ export const productRateSchema = z.object({
   /** Spray volume (water + product) per 1,000 sq ft, in gallons; null for dry products. */
   carrierGalPer1000: amount.nullable().default(null),
   /** The method it's usually applied with (its spray volume becomes the carrier); none: any method, same rate. */
-  applicationMethodId: z.string().uuid().nullable().default(null),
+  applicationMethodId: z.string().guid().nullable().default(null),
 }).refine((r) => !!r.entered || (r.amountPer1000 ?? 0) > 0, { message: "Enter the rate per 1,000 sq ft or per acre", path: ["amountPer1000"] });
 export type ProductRateInput = z.infer<typeof productRateSchema>;
 
@@ -187,8 +187,8 @@ export function formatRateAmount(n: number, unit: string) {
 /** A product a service applies, at one of its rates, optionally only between two dates (a seasonal swap). */
 export const serviceProductSchema = z
   .object({
-    productId: z.string().uuid(),
-    productRateId: z.string().uuid(),
+    productId: z.string().guid(),
+    productRateId: z.string().guid(),
     startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
   })

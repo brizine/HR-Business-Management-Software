@@ -144,7 +144,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.put<{ Params: { id: string } }>("/courses/:id/lesson-order", async (req) => {
     if (!canEdit(req)) throw new HttpError(403, "You don't have access to edit courses");
     const c = await loadCourse(req, req.params.id);
-    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()) }), req.body);
+    const { ids } = parse(z.object({ ids: z.array(z.string().guid()) }), req.body);
     const lessons = await lessonsOf(c.id);
     if (ids.length !== lessons.length || !lessons.every((l) => ids.includes(l.id))) throw new HttpError(400, "Send every lesson in the course once");
     await db.transaction(async (tx) => {

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { missingOr, z } from "./zodCompat";
 
 /**
  * Weather on chemical applications (from the Crewdesk plan): the office handles it, techs never
@@ -92,7 +92,7 @@ const num = (min: number, max: number, msg: string) => z.preprocess(blankToNull,
 
 /** A reading the office types in (for one work order, or for the whole day). */
 export const weatherReadingSchema = z.object({
-  windMph: z.preprocess((v) => (v == null || (typeof v === "string" && v.trim() === "") ? undefined : v), z.coerce.number({ invalid_type_error: "Enter the wind speed" }).min(0, "Wind can't be negative").max(100, "Check the wind speed")),
+  windMph: z.preprocess((v) => (v == null || (typeof v === "string" && v.trim() === "") ? undefined : v), z.coerce.number(missingOr({ invalid: "Enter the wind speed" })).min(0, "Wind can't be negative").max(100, "Check the wind speed")),
   /** Where the wind comes from, in degrees (0 = from the north). */
   windDeg: z.preprocess(blankToNull, z.coerce.number().int().min(0).max(359).nullable()).optional(),
   gustMph: num(0, 150, "Check the gusts"),

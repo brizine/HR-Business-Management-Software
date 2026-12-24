@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Attendance: each person's scheduled days compared with their punches and time off.
@@ -115,7 +115,7 @@ export const DEFAULT_ATTENDANCE_RULES: AttendanceRules = {
 };
 
 export const attendanceOverrideSchema = z.object({
-  employeeId: z.string().uuid(),
+  employeeId: z.string().guid(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   /** null puts the day back to what the punches show. */
   status: z.enum(OVERRIDE_STATUSES).nullable(),
@@ -130,7 +130,7 @@ export const attendanceOverrideSchema = z.object({
  */
 export const DELETED_DAY = "deleted";
 export const attendanceDeleteDaySchema = z.object({
-  employeeId: z.string().uuid(),
+  employeeId: z.string().guid(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   note: z.string().trim().max(500).optional(),
 });

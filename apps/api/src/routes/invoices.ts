@@ -453,7 +453,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** After printing: these went in the mail today (or on the given date). */
   app.post("/mark-mailed", async (req) => {
-    const { ids, mailedOn } = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(500), mailedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), req.body);
+    const { ids, mailedOn } = parse(z.object({ ids: z.array(z.string().guid()).min(1).max(500), mailedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), req.body);
     const at = mailedOn ? new Date(`${mailedOn}T12:00:00Z`) : new Date();
     const done = await db.update(invoices).set({ needsMailing: false, mailedAt: at, updatedAt: new Date() })
       .where(and(eq(invoices.companyId, req.user.companyId), inArray(invoices.id, ids), isNotNull(invoices.number), ne(invoices.status, "void"))).returning({ id: invoices.id });
@@ -578,7 +578,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** Charges what's owed to a card or bank account on file (the default one unless another is picked). */
   app.post<{ Params: { id: string } }>("/:id/charge", async (req) => {
-    const body = parse(z.object({ methodId: z.string().uuid().optional() }), req.body ?? {});
+    const body = parse(z.object({ methodId: z.string().guid().optional() }), req.body ?? {});
     const result = await chargeInvoice(req.user.companyId, req.params.id, { methodId: body.methodId });
     const [inv] = await db.select().from(invoices).where(eq(invoices.id, req.params.id));
     return { ...result, invoice: inv };

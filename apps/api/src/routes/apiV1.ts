@@ -8,7 +8,7 @@ import { apiActivity, crmTags, serviceTypes, webhookSubscriptions } from "../db/
 import { keyUser, type KeyUser } from "../lib/apiKeys";
 import { WRITE_TOOLS } from "../lib/claudeChanges";
 import { SEND_TOOLS } from "../lib/claudeSends";
-import { jsonSchema } from "../lib/jsonSchema";
+import { describedAs, jsonSchema } from "../lib/jsonSchema";
 import { ToolError, filters, resolve, type Ctx as ToolCtx } from "../lib/mcp";
 import type { Connected } from "../lib/oauth";
 import { siteUrl } from "../lib/oauth";
@@ -38,9 +38,9 @@ interface Endpoint {
   summary: string;
   description?: string;
   scope: ApiScope | null;
-  params?: z.AnyZodObject;
-  query?: z.AnyZodObject;
-  body?: z.AnyZodObject;
+  params?: z.ZodObject;
+  query?: z.ZodObject;
+  body?: z.ZodObject;
   status?: number;
   example: unknown;
   run: (ctx: Ctx, input: { params: Json; query: Json; body: Json }) => Promise<unknown>;
@@ -48,7 +48,7 @@ interface Endpoint {
 
 class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 
-const idParam = z.object({ id: z.string().uuid().describe("The record's id.") });
+const idParam = z.object({ id: z.string().guid().describe("The record's id.") });
 const page = { limit: z.coerce.number().int().min(1).max(200).default(50).describe("How many to return (at most 200)."), offset: z.coerce.number().int().min(0).default(0).describe("How many to skip, for paging.") };
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const address = (p: { street?: string | null; city?: string | null; state?: string | null; zip?: string | null } | null | undefined) =>
@@ -213,7 +213,7 @@ const ENDPOINTS: Endpoint[] = [
   },
   {
     method: "DELETE", path: "/customers/{id}/tags/{tag}", group: "Customers", summary: "Untag a customer", scope: "customers:write",
-    params: z.object({ id: z.string().uuid().describe("The customer's id."), tag: z.string().min(1).max(100).describe("The tag's name.") }),
+    params: z.object({ id: z.string().guid().describe("The customer's id."), tag: z.string().min(1).max(100).describe("The tag's name.") }),
     example: { id: "3f0c…", tags: ["Prepay"] },
     run: async (ctx, { params }) => {
       const tagId = await named(ctx.who.company.id, "tag", params.tag);
@@ -250,7 +250,7 @@ const ENDPOINTS: Endpoint[] = [
     method: "POST", path: "/properties", group: "Properties", summary: "Add a property", scope: "customers:write", status: 201,
     description: "A service address for a customer, who's its bill-to.",
     body: z.object({
-      customerId: z.string().uuid(), street: z.string().trim().min(1).max(200), city: z.string().max(100).optional(), state: z.string().max(2).optional(), zip: z.string().max(10).optional(),
+      customerId: z.string().guid(), street: z.string().trim().min(1).max(200), city: z.string().max(100).optional(), state: z.string().max(2).optional(), zip: z.string().max(10).optional(),
       name: z.string().max(120).optional().describe("A label, like \"Rental on Elm\"."), lawnSqFt: z.number().int().min(0).max(10_000_000).optional().describe("Services priced by lawn size use it."),
       gateCode: z.string().max(60).optional(), pets: z.string().max(200).optional(), accessNotes: z.string().max(2000).optional(), notes: z.string().max(5000).optional(),
     }),
@@ -275,7 +275,7 @@ const ENDPOINTS: Endpoint[] = [
     query: z.object({
       from: date.optional().describe("Dated on or after."), to: date.optional().describe("Dated on or before."),
       status: z.enum(["open", "on_site", "completed", "skipped", "active"]).optional().describe("active = open or on site."),
-      customerId: z.string().uuid().optional(), propertyId: z.string().uuid().optional(),
+      customerId: z.string().guid().optional(), propertyId: z.string().guid().optional(),
       limit: z.coerce.number().int().min(1).max(500).default(100).describe("How many to return (at most 500)."),
     }),
     example: { data: [EXAMPLES.workOrder], hasMore: false },
@@ -293,7 +293,7 @@ const ENDPOINTS: Endpoint[] = [
     method: "POST", path: "/work-orders", group: "Work orders", summary: "Add a work order", scope: "work_orders:write", status: 201,
     description: "A work order at a customer's property for services on the price list, priced as the work order form prices them: for the property's lawn size, with sales tax and any trip charge. With a date it's scheduled; without one it goes on the waiting list.",
     body: z.object({
-      customerId: z.string().uuid(), propertyId: z.string().uuid().optional().describe("Needed when the customer has more than one property."),
+      customerId: z.string().guid(), propertyId: z.string().guid().optional().describe("Needed when the customer has more than one property."),
       services: z.array(service).min(1).max(20), title: z.string().max(300).optional().describe("Defaults to the services' names."),
       date: date.optional().describe("Leave out to put it on the waiting list."), startTime: z.string().regex(/^\d{2}:\d{2}$/).optional().describe("HH:MM, 24-hour."),
       techs: z.array(z.string().max(100)).max(10).optional().describe("Names of the people doing it."), notes: z.string().max(5000).optional().describe("For the crew."),
@@ -329,7 +329,7 @@ const ENDPOINTS: Endpoint[] = [
   },
   {
     method: "GET", path: "/invoices", group: "Billing", summary: "List invoices", scope: "billing:read",
-    query: z.object({ status: z.enum(["open", "overdue", "paid", "draft", "void"]).default("open").describe("open = sent and not fully paid."), customerId: z.string().uuid().optional(), q: z.string().max(100).optional().describe("Customer, street, invoice number or PO."), ...page }),
+    query: z.object({ status: z.enum(["open", "overdue", "paid", "draft", "void"]).default("open").describe("open = sent and not fully paid."), customerId: z.string().guid().optional(), q: z.string().max(100).optional().describe("Customer, street, invoice number or PO."), ...page }),
     example: { data: [EXAMPLES.invoice], total: 1, dueCents: 4675 },
     run: async (ctx, { query }) => {
       const r = await ctx.call("GET", "/invoices", { query: { status: query.status, customerId: query.customerId, q: query.q, limit: query.limit, offset: query.offset } });
@@ -345,7 +345,7 @@ const ENDPOINTS: Endpoint[] = [
     method: "POST", path: "/invoices", group: "Billing", summary: "Make a draft invoice", scope: "billing:write", status: 201,
     description: "A draft invoice with lines you give. It isn't sent: send it in Crewdesk, or with POST /invoices/{id}/send.",
     body: z.object({
-      customerId: z.string().uuid(), propertyId: z.string().uuid().optional(), poNumber: z.string().max(60).optional(), notes: z.string().max(2000).optional().describe("Shown on the invoice."),
+      customerId: z.string().guid(), propertyId: z.string().guid().optional(), poNumber: z.string().max(60).optional(), notes: z.string().max(2000).optional().describe("Shown on the invoice."),
       issueDate: date.optional(), dueDate: date.optional().describe("Defaults to the customer's terms."),
       lines: z.array(z.object({
         description: z.string().trim().min(1).max(500), quantity: z.number().positive().max(100_000).default(1), unitPriceCents: z.number().int().min(-100_000_000).max(100_000_000),
@@ -361,7 +361,7 @@ const ENDPOINTS: Endpoint[] = [
   {
     method: "POST", path: "/invoices/from-work-orders", group: "Billing", summary: "Invoice finished work", scope: "billing:write", status: 201,
     description: "Draft invoices for completed work orders: one per customer and property, priced as the work was. They aren't sent.",
-    body: z.object({ workOrderIds: z.array(z.string().uuid()).min(1).max(50) }),
+    body: z.object({ workOrderIds: z.array(z.string().guid()).min(1).max(50) }),
     example: { data: [{ ...EXAMPLES.invoice, number: null, status: "draft", subtotalCents: 4675, discountCents: 0, taxCents: 0, paidCents: 0, creditedCents: 0, lines: [{ description: "Fertilizer & weed control", serviceDate: "2026-11-03", quantity: 1, unitPriceCents: 4675, amountCents: 4675 }] }], totalCents: 4675 },
     run: async (ctx, { body }) => {
       const r = await runChange(ctx, "draft_invoices", { work_orders: body.workOrderIds });
@@ -391,7 +391,7 @@ const ENDPOINTS: Endpoint[] = [
   },
   {
     method: "GET", path: "/estimates", group: "Billing", summary: "List estimates", scope: "billing:read",
-    query: z.object({ status: z.enum(["open", "draft", "sent", "accepted", "declined", "changes", "all"]).default("all").describe("open = sent or changes asked, not answered."), customerId: z.string().uuid().optional(), q: z.string().max(100).optional(), ...page }),
+    query: z.object({ status: z.enum(["open", "draft", "sent", "accepted", "declined", "changes", "all"]).default("all").describe("open = sent or changes asked, not answered."), customerId: z.string().guid().optional(), q: z.string().max(100).optional(), ...page }),
     example: { data: [{ id: "a7e2…", number: 318, title: "Spring program", status: "accepted", customer: { id: "3f0c…", name: "Jane Example" }, totalCents: 28050, issueDate: "2026-02-10", validUntil: "2026-03-12", sentAt: "2026-02-10T14:00:00.000Z", respondedAt: "2026-02-12T18:30:00.000Z", expired: false }], total: 1 },
     run: async (ctx, { query }) => {
       const r = await ctx.call("GET", "/estimates", { query: { status: query.status, customerId: query.customerId, q: query.q, limit: Math.min(query.limit, 200), offset: query.offset } });
@@ -474,8 +474,8 @@ export function openApi(site: string, apiPrefix: string) {
       description: [e.description, e.scope ? `Scope: \`${e.scope}\`.` : "Any key."].filter(Boolean).join("\n\n"),
       ...(e.scope ? { "x-scope": e.scope } : {}),
       parameters: [
-        ...Object.entries((e.params?.shape ?? {}) as Record<string, z.ZodTypeAny>).map(([name, s]) => ({ name, in: "path", required: true, schema: jsonSchema(s), description: s.description })),
-        ...Object.entries((e.query?.shape ?? {}) as Record<string, z.ZodTypeAny>).map(([name, s]) => ({ name, in: "query", required: !s.isOptional(), schema: jsonSchema(s), description: s.description })),
+        ...Object.entries((e.params?.shape ?? {}) as Record<string, z.ZodTypeAny>).map(([name, s]) => ({ name, in: "path", required: true, schema: jsonSchema(s), description: describedAs(s) })),
+        ...Object.entries((e.query?.shape ?? {}) as Record<string, z.ZodTypeAny>).map(([name, s]) => ({ name, in: "query", required: !s.isOptional(), schema: jsonSchema(s), description: describedAs(s) })),
       ],
       ...(e.body ? { requestBody: { required: true, content: { "application/json": { schema: jsonSchema(e.body) } } } } : {}),
       responses: {

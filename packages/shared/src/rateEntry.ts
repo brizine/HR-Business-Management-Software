@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { MIX_UNITS, SQFT_PER_ACRE } from "./sprayMix";
 
 /**

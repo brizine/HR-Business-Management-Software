@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { SPRAY_MIX_TEMPLATE, hasRole, mixProductSchema, mixSheetSchema, type Role } from "@crewdesk/shared";
+import { SPRAY_MIX_TEMPLATE, hasRole, mixProductSchema, mixSheetSchema, type Role, partialOf } from "@crewdesk/shared";
 import { z } from "zod";
 import { db } from "../db";
 import { employees, mixChanges, mixEditors, mixProducts, mixSheets } from "../db/schema";
@@ -125,7 +125,7 @@ const routes: FastifyPluginAsync = async (app) => {
   );
 
   app.put("/editors", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const { employeeIds } = parse(z.object({ employeeIds: z.array(z.string().uuid()).max(500) }), req.body);
+    const { employeeIds } = parse(z.object({ employeeIds: z.array(z.string().guid()).max(500) }), req.body);
     const valid = employeeIds.length
       ? await db
           .select({ id: employees.id, f: employees.firstName, l: employees.lastName })
@@ -169,7 +169,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.patch<{ Params: { id: string } }>("/:id", async (req) => {
     await requireEditor(req);
-    const body = parse(mixSheetSchema.partial(), req.body);
+    const body = parse(partialOf(mixSheetSchema), req.body);
     const before = await loadSheet(req, req.params.id);
     const [sheet] = await db.update(mixSheets).set(body).where(eq(mixSheets.id, before.id)).returning();
     await log(req, sheet.id, describeSheet(before, body));
@@ -211,7 +211,7 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Editors: puts a sheet's products in a new order (the list of every product id, top to bottom). */
   app.put<{ Params: { id: string } }>("/:id/order", async (req) => {
     await requireEditor(req);
-    const { productIds } = parse(z.object({ productIds: z.array(z.string().uuid()).max(500) }), req.body);
+    const { productIds } = parse(z.object({ productIds: z.array(z.string().guid()).max(500) }), req.body);
     const sheet = await loadSheet(req, req.params.id);
     const current = await db.select().from(mixProducts).where(eq(mixProducts.sheetId, sheet.id)).orderBy(asc(mixProducts.sortOrder), asc(mixProducts.name));
     const known = new Set(current.map((p) => p.id));
@@ -229,7 +229,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.patch<{ Params: { productId: string } }>("/products/:productId", async (req) => {
     await requireEditor(req);
-    const body = parse(mixProductSchema.partial().extend({ sortOrder: z.number().int().min(0).max(10_000).optional() }), req.body);
+    const body = parse(partialOf(mixProductSchema).extend({ sortOrder: z.number().int().min(0).max(10_000).optional() }), req.body);
     const { product } = await loadProduct(req, req.params.productId);
     const [row] = await db.update(mixProducts).set(body).where(eq(mixProducts.id, product.id)).returning();
     await log(req, product.sheetId, describeProduct(product, body));

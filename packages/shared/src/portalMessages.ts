@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * "Send us a message" in the customer portal: a few words for the office, about one of a short list of things. It's
@@ -21,7 +21,7 @@ export const PORTAL_MESSAGE_MAX = 2000;
 export const PORTAL_MESSAGES_A_DAY = 5;
 
 export const portalMessageSchema = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.string().guid(),
   topic: z.enum(TOPIC_KEYS),
   body: z.string().trim().min(1, "Write your message first").max(PORTAL_MESSAGE_MAX, `Keep it under ${PORTAL_MESSAGE_MAX.toLocaleString("en-US")} characters, or call us`),
 });

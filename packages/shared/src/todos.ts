@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { MONTH_NAMES, WEEKDAY_NAMES } from "./holidays";
 
 /**
@@ -84,7 +84,7 @@ export const todoRuleSchema = z.object({
   until: z.preprocess(blankToNull, isoDate.nullable()).optional(),
   count: z.preprocess(blankToNull, z.coerce.number().int().min(1, "Make at least 1").max(TODO_SERIES_MAX, `Up to ${TODO_SERIES_MAX} at a time`).nullable()).optional(),
   /** Skip the dates that fall in this saved off-season. */
-  offSeasonId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  offSeasonId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
 });
 export type TodoRule = z.infer<typeof todoRuleSchema>;
 type RuleIn = z.input<typeof todoRuleSchema>;
@@ -257,12 +257,12 @@ export function previewSeries(start: string, rule: RuleIn, offSeason?: OffSeason
 const todoFields = z.object({
   title: z.string().trim().min(1, "Give the to-do a title or description").max(300),
   notes: z.preprocess(blankToNull, z.string().trim().max(5000).nullable()).optional(),
-  customerId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
-  propertyId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  customerId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
+  propertyId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   location: z.preprocess(blankToNull, z.string().trim().max(300).nullable()).optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a color").default(DEFAULT_TODO_COLOR),
-  categoryId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
-  crewId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  categoryId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
+  crewId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   date: isoDate,
   /** Multi-day to-dos: the last day (inclusive). */
   endDate: z.preprocess(blankToNull, isoDate.nullable()).optional(),
@@ -270,7 +270,7 @@ const todoFields = z.object({
   endTime: z.preprocess(blankToNull, hhmm.nullable()).optional(),
   budgetedHours: z.preprocess(blankToNull, z.coerce.number().min(0, "Hours can't be negative").max(999).nullable()).optional(),
   /** Who it's for; empty means nobody in particular (it shows to managers). */
-  assigneeIds: z.array(z.string().uuid()).max(50).default([]),
+  assigneeIds: z.array(z.string().guid()).max(50).default([]),
   /** A repeating series; none for a single to-do. */
   rule: todoRuleSchema.nullable().optional(),
 });

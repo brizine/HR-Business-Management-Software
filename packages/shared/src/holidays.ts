@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { EMPLOYMENT_TYPES } from "./schemas";
 
 /**

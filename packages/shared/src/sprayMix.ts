@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Spray Mix Calculator, from ProSpray's "Spray Tank Fill" spreadsheet.

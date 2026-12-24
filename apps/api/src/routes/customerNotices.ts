@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { REVIEW_REQUEST_AUTOMATION_KEY, SERVICE_DONE_AUTOMATION_KEY, VISIT_REMINDER_AUTOMATION_KEY, customerName, reviewSeason, visitMessageOptionsSchema } from "@crewdesk/shared";
+import { REVIEW_REQUEST_AUTOMATION_KEY, SERVICE_DONE_AUTOMATION_KEY, VISIT_REMINDER_AUTOMATION_KEY, customerName, reviewSeason, visitMessageOptionsSchema, partialOf } from "@crewdesk/shared";
 import { db } from "../db";
 import { automations, companies, customers, reviewRequests, serviceTypes, visits } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
@@ -40,7 +40,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.put("/options", admin, async (req) => {
     const { companyId } = req.user;
-    const body = parse(visitMessageOptionsSchema.partial().extend({
+    const body = parse(partialOf(visitMessageOptionsSchema).extend({
       reviewUrl: z.preprocess((v) => (typeof v === "string" && !v.trim() ? null : v), z.string().trim().url("Enter the whole address, starting with https://").max(500).regex(/^https?:\/\//i, "Enter the whole address, starting with https://").nullable()).optional(),
     }), req.body);
     const { reviewUrl, ...options } = body;

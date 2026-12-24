@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Emails to many customers at once (from the Customers list's Send menu): a subject and message

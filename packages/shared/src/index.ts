@@ -1,3 +1,4 @@
+export * from "./zodCompat";
 export * from "./roles";
 export * from "./schemas";
 export * from "./maintenance";

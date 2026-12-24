@@ -306,10 +306,10 @@ export const fieldPaymentRoutes: FastifyPluginAsync = async (app) => {
       method: z.enum(["cash", "check", "onfile", "newcard"]),
       amountCents: z.number().int().positive("Enter the amount").max(50_000_000),
       reference: z.string().trim().max(60).optional(),
-      paymentMethodId: z.string().uuid().nullable().optional(),
+      paymentMethodId: z.string().guid().nullable().optional(),
       /** A card typed into Stripe's card box in the app (version 1.2.0 on): its setup, and whether to keep it for this property. */
       newCard: z.object({ setupIntentId: z.string().min(3).max(200), save: z.boolean().default(false), makeDefault: z.boolean().default(false) }).optional(),
-      invoiceIds: z.array(z.string().uuid()).max(100).default([]),
+      invoiceIds: z.array(z.string().guid()).max(100).default([]),
     }), req.body);
     if (body.method === "newcard" && !body.newCard) throw new HttpError(400, "Type the card first");
     const ctx = await payerContext(req.user.companyId, { customerId: c.id, propertyId: p.id });

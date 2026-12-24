@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, asc, eq } from "drizzle-orm";
-import { jobSiteSchema } from "@crewdesk/shared";
+import { jobSiteSchema, partialOf } from "@crewdesk/shared";
 import { db } from "../db";
 import { jobSites } from "../db/schema";
 import { authenticate, requireRole } from "../lib/auth";
@@ -35,7 +35,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.patch<{ Params: { id: string } }>("/:id", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const body = parse(jobSiteSchema.partial(), req.body);
+    const body = parse(partialOf(jobSiteSchema), req.body);
     const [row] = await db
       .update(jobSites)
       .set(body)

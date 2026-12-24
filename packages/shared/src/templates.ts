@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { designHasContent, emailDesignSchema } from "./emailDesign";
 
 /**
@@ -269,11 +269,11 @@ export const templatePreviewSchema = z.object({
   design: emailDesignSchema.nullable().optional(),
   /** A test email: where to send it (yourself when left out). */
   to: z.preprocess(blankToNull, z.string().trim().email("Invalid email format.").max(200).nullable()).optional(),
-  customerId: z.string().uuid().nullable().optional(),
-  invoiceId: z.string().uuid().nullable().optional(),
-  estimateId: z.string().uuid().nullable().optional(),
-  visitId: z.string().uuid().nullable().optional(),
-  paymentId: z.string().uuid().nullable().optional(),
+  customerId: z.string().guid().nullable().optional(),
+  invoiceId: z.string().guid().nullable().optional(),
+  estimateId: z.string().guid().nullable().optional(),
+  visitId: z.string().guid().nullable().optional(),
+  paymentId: z.string().guid().nullable().optional(),
 });
 
 /** The messages Crewdesk sends that use a chosen template (like Homeworks' default invoice, estimate and receipt templates). */
@@ -282,7 +282,7 @@ export type MessageKind = (typeof MESSAGE_KINDS)[number];
 export const MESSAGE_KIND_LABELS: Record<MessageKind, string> = { invoice: "Invoices", estimate: "Estimates", estimate_reminder: "Estimate reminders", receipt: "Payment receipts" };
 export const MESSAGE_KIND_NEEDS: Record<MessageKind, TagNeeds[]> = { invoice: ["invoice"], estimate: ["estimate"], estimate_reminder: ["estimate"], receipt: ["invoice", "payment"] };
 
-const uuidOrNull = z.preprocess(blankToNull, z.string().uuid().nullable());
+const uuidOrNull = z.preprocess(blankToNull, z.string().guid().nullable());
 const kindDefaults = z.object({ email: uuidOrNull, text: uuidOrNull, attachPdf: z.boolean().default(true) });
 export const templateDefaultsSchema = z.object({
   invoice: kindDefaults, estimate: kindDefaults, receipt: kindDefaults,
@@ -636,7 +636,7 @@ export const visitMessageOptionsSchema = z.object({
   /** The service summary shows the work order's photos labelled Before, After or Proof of service (never Problem ones, or ones with no label). */
   summaryPhotos: z.boolean().default(true),
   /** Review requests go only after these services (none picked: after any service). */
-  reviewServiceIds: z.array(z.string().uuid()).max(300).default([]),
+  reviewServiceIds: z.array(z.string().guid()).max(300).default([]),
 });
 export type VisitMessageOptions = z.infer<typeof visitMessageOptionsSchema>;
 export const DEFAULT_VISIT_MESSAGE_OPTIONS: VisitMessageOptions = { arrivalFromRoute: false, summaryProducts: true, summaryNotes: false, summaryPhotos: true, reviewServiceIds: [] };

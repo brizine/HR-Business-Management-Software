@@ -388,7 +388,7 @@ const routes: FastifyPluginAsync = async (app) => {
    * total), replacing what was there. They can be changed by hand afterwards; the image stays linked.
    */
   app.post<{ Params: { id: string } }>("/:id/measurement", async (req) => {
-    const { measurementId } = parse(z.object({ measurementId: z.string().uuid() }), req.body);
+    const { measurementId } = parse(z.object({ measurementId: z.string().guid() }), req.body);
     const { companyId } = req.user;
     return db.transaction(async (tx) => {
       const p = await propertyInCompany(tx, companyId, req.params.id);

@@ -210,11 +210,11 @@ const depositFields = (b: EstimateInput) => ({
 const listQuery = z.object({
   status: z.enum([...ESTIMATE_STATUSES, "all", "open", "mail"]).default("all"),
   q: z.string().trim().max(100).optional(),
-  customerId: z.string().uuid().optional(),
+  customerId: z.string().guid().optional(),
   /** The estimates for one property (the property page's Estimates box), whoever they were for. */
-  propertyId: z.string().uuid().optional(),
+  propertyId: z.string().guid().optional(),
   /** A tag on the customer or the property; the property's Map Code ("none": no code). */
-  tag: z.string().uuid().optional(),
+  tag: z.string().guid().optional(),
   mapCode: z.string().trim().max(40).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
@@ -468,7 +468,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** After printing: these went in the post today (or on the given date), and leave the To mail pile. */
   app.post("/mark-mailed", async (req) => {
-    const { ids, mailedOn } = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(200), mailedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), req.body);
+    const { ids, mailedOn } = parse(z.object({ ids: z.array(z.string().guid()).min(1).max(200), mailedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }), req.body);
     const at = mailedOn ? new Date(`${mailedOn}T12:00:00Z`) : new Date();
     const done = await db.update(estimates).set({ needsMailing: false, mailedAt: at, updatedAt: new Date() })
       .where(and(eq(estimates.companyId, req.user.companyId), inArray(estimates.id, ids))).returning({ id: estimates.id });

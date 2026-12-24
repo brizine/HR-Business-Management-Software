@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /** Texting customers from the company's own number: what can be sent, and how replies are read. */
 
@@ -52,10 +52,10 @@ export const textGroupSchema = z.object({ name: z.string().trim().min(1, "Give t
 /** Who a text goes to from the Send Text Messages tab: any mix of customers, employees, groups, crews and typed numbers. */
 export const textSendSchema = z.object({
   body: z.string().trim().min(1, "Write the text").max(TEXT_MAX, `Keep it under ${TEXT_MAX} characters`),
-  customerIds: z.array(z.string().uuid()).max(5000).default([]),
-  employeeIds: z.array(z.string().uuid()).max(1000).default([]),
-  groupIds: z.array(z.string().uuid()).max(100).default([]),
-  crewIds: z.array(z.string().uuid()).max(100).default([]),
+  customerIds: z.array(z.string().guid()).max(5000).default([]),
+  employeeIds: z.array(z.string().guid()).max(1000).default([]),
+  groupIds: z.array(z.string().guid()).max(100).default([]),
+  crewIds: z.array(z.string().guid()).max(100).default([]),
   phones: z.array(z.string().trim().min(7).max(30)).max(100).default([]),
   /** To go later rather than now. */
   sendAt: z.string().datetime({ offset: true }).nullish(),
@@ -72,7 +72,7 @@ export const textSendSchema = z.object({
   /** Leave out the customers who haven't agreed to texts (and typed numbers). */
   onlyAgreed: z.boolean().optional(),
   /** The one customer it's to told the sender they agree to texts: recorded before it goes. */
-  agreedCustomerIds: z.array(z.string().uuid()).max(1).optional(),
+  agreedCustomerIds: z.array(z.string().guid()).max(1).optional(),
 });
 export type TextSend = z.infer<typeof textSendSchema>;
 

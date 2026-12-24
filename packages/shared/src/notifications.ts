@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 /**
  * Where a notification leads. Each client maps these to its own routes, so
  * the same notification opens the right screen on web and mobile.
@@ -197,7 +197,7 @@ export const isOfficeNotice = (kind: string): kind is OfficeNoticeKind => kind i
 export const noticeAudienceSchema = z.object({
   kind: z.enum(OFFICE_NOTICE_KINDS as [OfficeNoticeKind, ...OfficeNoticeKind[]]),
   mode: z.enum(["normal", "chosen"]),
-  employeeIds: z.array(z.string().uuid()).max(100).default([]),
+  employeeIds: z.array(z.string().guid()).max(100).default([]),
 }).refine((v) => v.mode === "normal" || v.employeeIds.length > 0, { message: "Pick at least one person, or choose Everyone it normally goes to", path: ["employeeIds"] });
 export type NoticeAudienceInput = z.infer<typeof noticeAudienceSchema>;
 

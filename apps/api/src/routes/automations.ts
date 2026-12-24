@@ -329,7 +329,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   const PAGE = 25;
   const historyQuery = z.object({
-    kind: z.enum(["simple", "sequence"]).optional(), automationId: z.string().uuid().optional(), customerId: z.string().uuid().optional(),
+    kind: z.enum(["simple", "sequence"]).optional(), automationId: z.string().guid().optional(), customerId: z.string().guid().optional(),
     /** "done" (done, skipped, failed: Automation History) or "all" (waiting and stopped too: Sequence History). */
     show: z.enum(["done", "all"]).default("done"), q: z.string().max(100).optional(), page: z.coerce.number().int().min(1).max(10_000).default(1),
   });
@@ -461,7 +461,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { id: string } }>("/:id/properties", async (req) => {
     const b = parse(z.object({
       on: z.boolean(),
-      ids: z.array(z.string().uuid()).min(1, "Pick the properties").max(500, "Pick up to 500, or use Select all matching").optional(),
+      ids: z.array(z.string().guid()).min(1, "Pick the properties").max(500, "Pick up to 500, or use Select all matching").optional(),
       match: z.object({
         q: z.string().max(100).optional(), status: z.string().max(20).optional(), mapCode: z.string().max(20).optional(), tags: z.string().max(2000).optional(), anyTags: z.string().max(2000).optional(),
         notTags: z.string().max(2000).optional(), customerTags: z.string().max(2000).optional(), automationOff: z.string().max(40).optional(), automationOn: z.string().max(40).optional(),

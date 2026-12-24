@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /** Crews (like Homeworks'): a named team (a lead, members and the truck they take) that work orders go to. */
 
@@ -7,14 +7,14 @@ const blankToNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? 
 export const crewSchema = z.object({
   name: z.string().trim().min(1, "Name the truck").max(60),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a color").default("#2563eb"),
-  leadId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
-  memberIds: z.array(z.string().uuid()).max(50).default([]),
+  leadId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
+  memberIds: z.array(z.string().guid()).max(50).default([]),
   /** Hours a day it can work (the waiting list's workload strip). */
   dailyHours: z.coerce.number().min(1).max(24).default(8),
   /** When its day usually starts ("HH:MM"); the dispatch boards can give one day its own. Left out: stays as it is (08:00 for a new crew). */
   startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 08:00").optional(),
   /** The truck or equipment the crew takes. */
-  assetId: z.preprocess(blankToNull, z.string().uuid().nullable()).optional(),
+  assetId: z.preprocess(blankToNull, z.string().guid().nullable()).optional(),
   /** No vehicle picked: make it a Fleet vehicle named after the truck (or take the same-named one). */
   createVehicle: z.boolean().default(false),
   notes: z.preprocess(blankToNull, z.string().trim().max(1000).nullable()).optional(),
@@ -30,7 +30,7 @@ export const crewPeople = (c: { leadId?: string | null; memberIds: string[] }) =
 /* ───────────── Trucks: the truck is the unit work goes to; its vehicle and people can change for a day ───────────── */
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
-const uuid = z.string().uuid();
+const uuid = z.string().guid();
 
 /** The most days one change covers (a truck in the shop for a week or two). */
 export const TRUCK_DAY_MAX_DAYS = 31;

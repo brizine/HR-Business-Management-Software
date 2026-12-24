@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { missingOr, partialOf, z } from "./zodCompat";
 import { normalizePhone } from "./phone";
 
 /**
@@ -113,7 +113,7 @@ const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 08:
 const dayHours = z.object({ open: clock, close: clock }).refine((h) => h.open < h.close, "Closing has to be after opening").nullable();
 const blankToNull = (v: unknown) => (typeof v === "string" && !v.trim() ? null : v);
 
-export const websiteSettingsSchema = z.object({
+export const websiteSettingsSchema = partialOf(z.object({
   enabled: z.boolean(),
   accepting: z.enum(WEBSITE_ACCEPTING),
   hours: z.object({ mon: dayHours, tue: dayHours, wed: dayHours, thu: dayHours, fri: dayHours, sat: dayHours, sun: dayHours }),
@@ -124,9 +124,9 @@ export const websiteSettingsSchema = z.object({
   })).max(40),
   loginUrl: z.preprocess(blankToNull, z.string().trim().url("Enter the whole address, starting with https://").max(500).nullable()),
   ask: z.enum(WEBSITE_ASK),
-  instantTemplateId: z.preprocess(blankToNull, z.string().uuid("Choose an estimate template").nullable()),
-  instantMaxSqFt: z.number({ invalid_type_error: "Type the largest lawn in square feet" }).int("Whole square feet").min(1000, "At least 1,000 sq ft").max(500000, "At most 500,000 sq ft"),
-}).partial();
+  instantTemplateId: z.preprocess(blankToNull, z.string().guid("Choose an estimate template").nullable()),
+  instantMaxSqFt: z.number(missingOr({ invalid: "Type the largest lawn in square feet" })).int("Whole square feet").min(1000, "At least 1,000 sq ft").max(500000, "At most 500,000 sq ft"),
+}));
 export type WebsiteSettingsInput = z.infer<typeof websiteSettingsSchema>;
 
 /** "8 am", "5:30 pm". */
@@ -198,10 +198,10 @@ const KIND_WORDS: Record<WebsiteRequestKind, { badge: string; note: string; noti
  * isn't right since my last visit") says what they're seeing instead.
  */
 export const portalRequestSchema = z.object({
-  customerId: z.string().uuid(),
-  propertyId: z.string().uuid().nullable().optional(),
+  customerId: z.string().guid(),
+  propertyId: z.string().guid().nullable().optional(),
   /** Services the office marked as ones customers can ask for. */
-  serviceTypeIds: z.array(z.string().uuid()).max(12).default([]),
+  serviceTypeIds: z.array(z.string().guid()).max(12).default([]),
   services: z.array(z.string().trim().min(1).max(80)).max(12).default([]),
   message: z.string().trim().max(1000).default(""),
   /** "On or after" this day; blank: as soon as possible. */
@@ -254,7 +254,7 @@ export const websiteKindWords = (kind: string) => KIND_WORDS[(WEBSITE_REQUEST_KI
  */
 export const websiteRequestSchema = z.object({
   /** Which company, where one Crewdesk serves several. */
-  company: z.string().uuid().optional(),
+  company: z.string().guid().optional(),
   kind: z.enum(WEBSITE_FORM_KINDS).default("estimate"),
   name: z.string().trim().min(2, "Enter your name").max(120),
   street: z.string().trim().max(200).optional(),
@@ -304,7 +304,7 @@ export const instantShapeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("cut"), points: z.array(latLng).min(3, "A cut-out needs at least 3 points").max(300) }),
 ]);
 export const instantStartSchema = z.object({
-  company: z.string().uuid().optional(),
+  company: z.string().guid().optional(),
   address: z.string().trim().min(5, "Type your street address").max(200),
   shapes: z.array(instantShapeSchema).min(1, "Shade your lawn on the photo first").max(40, "That's more shapes than a lawn needs: start over and shade it in fewer")
     .refine((l) => l.some((s) => s.kind === "turf"), "Shade your lawn on the photo first"),

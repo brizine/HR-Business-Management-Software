@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { distanceMeters } from "./location";
 
 /**
@@ -85,8 +85,8 @@ const opt = <T extends z.ZodTypeAny>(t: T) => z.preprocess(blank, t.optional());
 /** The cockpit's filters, as they come in a link: a date range (both ends), and one tag, service, Map Code or tech. */
 export const kpiFiltersSchema = z.object({
   from: opt(ymd), to: opt(ymd),
-  tagId: opt(z.string().uuid()), serviceTypeId: opt(z.string().uuid()),
-  mapCode: opt(z.string().trim().max(40)), employeeId: opt(z.string().uuid()),
+  tagId: opt(z.string().guid()), serviceTypeId: opt(z.string().guid()),
+  mapCode: opt(z.string().trim().max(40)), employeeId: opt(z.string().guid()),
 }).superRefine((f, ctx) => {
   if (!!f.from !== !!f.to) ctx.addIssue({ code: "custom", path: ["to"], message: "Pick both dates" });
   if (f.from && f.to && f.from > f.to) ctx.addIssue({ code: "custom", path: ["to"], message: "The end date is before the start date" });

@@ -148,8 +148,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const raw = (req.body ?? {}) as Record<string, unknown>;
     const sel = parseSelection(raw);
     const body = parse(z.object({
-      addTagIds: z.array(z.string().uuid()).max(20).default([]),
-      removeTagIds: z.array(z.string().uuid()).max(20).default([]),
+      addTagIds: z.array(z.string().guid()).max(20).default([]),
+      removeTagIds: z.array(z.string().guid()).max(20).default([]),
       status: z.enum(["active", "lead"]).optional(),
       cancel: cancelSchema.optional(),
     }), raw);

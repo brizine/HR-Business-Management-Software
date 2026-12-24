@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { APPLICANT_STAGES, ASSET_TYPES, EMPLOYEE_STATUSES, EMPLOYMENT_TYPES, PAY_TYPES, WORK_ORDER_STATUSES } from "./schemas";
 import { ROLES } from "./roles";
 import { MIX_UNITS } from "./sprayMix";

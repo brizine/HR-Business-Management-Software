@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { missingOr, z } from "./zodCompat";
 import { htmlToText } from "./templates";
 
 /**
@@ -54,9 +54,9 @@ export type DocInput = z.infer<typeof docSchema>;
 
 /** The customers picked one by one in the Send Email and Print pop-ups. */
 export const docCustomersSchema = z.object({
-  customerIds: z.array(z.string().uuid(), { required_error: "Please select at least one customer" }).min(1, "Please select at least one customer").max(DOC_CUSTOMERS_MAX, `Pick up to ${DOC_CUSTOMERS_MAX} customers at a time`),
+  customerIds: z.array(z.string().guid(), missingOr({ required: "Please select at least one customer" })).min(1, "Please select at least one customer").max(DOC_CUSTOMERS_MAX, `Pick up to ${DOC_CUSTOMERS_MAX} customers at a time`),
 });
-const emailTemplateId = z.preprocess((v) => (v === "" ? null : v), z.string().uuid().nullable()).default(null);
+const emailTemplateId = z.preprocess((v) => (v === "" ? null : v), z.string().guid().nullable()).default(null);
 /** Email a document: as the email itself, or with an email template and the document attached as a PDF. */
 export const docEmailSchema = z.object({
   emailTemplateId,
@@ -67,7 +67,7 @@ export const docEmailSchema = z.object({
 /** Print letters: for everyone picked, or only those an email can't reach. `preview` leaves no history. */
 export const docPrintSchema = z.object({ only: z.enum(["all", "notEmailed"]).default("all"), preview: z.boolean().default(false) });
 /** Before sending: the document as one customer will get it. */
-export const docPreviewSchema = z.object({ customerId: z.string().uuid(), emailTemplateId });
+export const docPreviewSchema = z.object({ customerId: z.string().guid(), emailTemplateId });
 
 export const DOC_HISTORY_ACTIONS = ["created", "updated", "emailed", "printed"] as const;
 export type DocHistoryAction = (typeof DOC_HISTORY_ACTIONS)[number];

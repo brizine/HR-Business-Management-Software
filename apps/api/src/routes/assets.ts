@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { assetPasscodeSchema, assetSchema, fleetSettingsSchema, hasRole, isInactive, maintenanceScheduleSchema, maintenanceScheduleUpdateSchema, meterReadingSchema } from "@crewdesk/shared";
+import { assetPasscodeSchema, assetSchema, fleetSettingsSchema, hasRole, isInactive, maintenanceScheduleSchema, maintenanceScheduleUpdateSchema, meterReadingSchema, partialOf } from "@crewdesk/shared";
 import { db } from "../db";
 import { newRecordCustom, updatedCustom } from "../lib/customFields";
 import { assetPasscodes, assets, companies, employees, fuelEntries, inspections, maintenanceSchedules, meterReadings, newAssetCode, sensitiveAccessLog, workOrders, crews } from "../db/schema";
@@ -264,7 +264,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.patch<{ Params: { id: string } }>("/:id", { preHandler: requireRole("manager", AREA) }, async (req) => {
-    const body = parse(assetSchema.partial(), req.body);
+    const body = parse(partialOf(assetSchema), req.body);
     const sent = (req.body as { custom?: unknown })?.custom;
     const [before] = sent !== undefined ? await db.select({ custom: assets.custom }).from(assets).where(and(eq(assets.id, req.params.id), eq(assets.companyId, req.user.companyId))) : [];
     const custom = before ? await updatedCustom(req.user.companyId, "asset", sent, before.custom) : undefined;

@@ -44,7 +44,7 @@ const routes: FastifyPluginAsync = async (app) => {
    * layout could show on it, so turning a part on shows it straight away.
    */
   app.post("/data", async (req) => {
-    const { invoiceId } = parse(z.object({ invoiceId: z.string().uuid().nullable().optional() }), req.body);
+    const { invoiceId } = parse(z.object({ invoiceId: z.string().guid().nullable().optional() }), req.body);
     const { companyId } = req.user;
     const everything = await everythingLayout(companyId);
     const { layout: _layout, copy: _copy, ...invoice } = invoiceId ? await pdfInvoice(companyId, invoiceId, { layout: everything }) : await sampleInvoice(companyId, everything);
@@ -57,7 +57,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** The invoice as this layout would print it: a real invoice when one is picked, else a made-up one. */
   app.post("/preview", async (req, reply) => {
-    const { layout, invoiceId } = parse(layoutBody.extend({ invoiceId: z.string().uuid().nullable().optional() }), req.body);
+    const { layout, invoiceId } = parse(layoutBody.extend({ invoiceId: z.string().guid().nullable().optional() }), req.body);
     const { companyId } = req.user;
     const data = invoiceId ? await pdfInvoice(companyId, invoiceId, { layout }) : await sampleInvoice(companyId, layout);
     return sendPdf(reply, await invoicePdf(await companyForPdf(companyId), data), "invoice-preview.pdf");

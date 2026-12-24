@@ -83,7 +83,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return row;
   });
   app.put("/methods/order", async (req) => {
-    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).max(100) }), req.body);
+    const { ids } = parse(z.object({ ids: z.array(z.string().guid()).max(100) }), req.body);
     await db.transaction(async (tx) => {
       for (const [i, id] of ids.entries()) await tx.update(applicationMethods).set({ sortOrder: i }).where(and(eq(applicationMethods.id, id), eq(applicationMethods.companyId, req.user.companyId)));
     });
@@ -232,7 +232,7 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Sets the mixes a service applies (the list sent replaces the one before). */
   app.put<{ Params: { id: string } }>("/services/:id/mixes", async (req) => {
     const { mixes } = parse(z.object({ mixes: z.array(z.object({
-      mixId: z.string().uuid(), startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      mixId: z.string().guid(), startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     })).max(20) }), req.body);
     const [svc] = await db.select({ id: serviceTypes.id }).from(serviceTypes).where(and(eq(serviceTypes.id, req.params.id), eq(serviceTypes.companyId, req.user.companyId)));
     if (!svc) throw new HttpError(404, "Service not found");
@@ -299,7 +299,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
   /** Printed notices: mark them printed (or back to print). */
   app.post("/notices/printed", async (req) => {
-    const { ids, printed } = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(500), printed: z.boolean().default(true) }), req.body);
+    const { ids, printed } = parse(z.object({ ids: z.array(z.string().guid()).min(1).max(500), printed: z.boolean().default(true) }), req.body);
     const rows = await db.update(chemicalNotices).set(printed ? { status: "printed", printedAt: new Date() } : { status: "to_print", printedAt: null })
       .where(and(inArray(chemicalNotices.id, ids), eq(chemicalNotices.companyId, req.user.companyId), eq(chemicalNotices.channel, "printed"))).returning({ id: chemicalNotices.id });
     return { updated: rows.length };

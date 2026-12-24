@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Accounting (Bigcapital) connection. Bigcapital runs on its own server; Crewdesk sends it:

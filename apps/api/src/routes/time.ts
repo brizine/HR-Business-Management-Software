@@ -19,7 +19,7 @@ const AREA = "time" as const;
 const timeAdmin = (req: FastifyRequest) => hasRole(roleIn(req, AREA), "admin");
 
 const rangeQuery = z.object({
-  employeeId: z.string().uuid().optional(),
+  employeeId: z.string().guid().optional(),
   from: z.string().optional(),
   to: z.string().optional(),
 });
@@ -377,7 +377,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** A manager adds a punch someone missed (e.g. forgot to clock in), from the timesheet or attendance calendar. */
   app.post("/entries", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const body = parse(timeEntryEditSchema.extend({ employeeId: z.string().uuid() }), req.body);
+    const body = parse(timeEntryEditSchema.extend({ employeeId: z.string().guid() }), req.body);
     if (body.clockOut && new Date(body.clockOut) <= new Date(body.clockIn)) throw new HttpError(400, "Clock-out must be after clock-in");
     const [who] = await db.select({ id: employees.id }).from(employees).where(and(eq(employees.id, body.employeeId), eq(employees.companyId, req.user.companyId)));
     if (!who) notFound("Employee");
@@ -407,7 +407,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.post("/entries/approve", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).min(1) }), req.body);
+    const { ids } = parse(z.object({ ids: z.array(z.string().guid()).min(1) }), req.body);
     const rows = await db
       .update(timeEntries)
       .set({ approvedAt: new Date(), approvedById: req.user.sub })

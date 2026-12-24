@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { designId } from "./emailDesign";
 
 /**
@@ -75,7 +75,7 @@ const key = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 const plain = (max: number) => z.string().trim().max(max).refine((s) => !containsHtml(s), FORM_HTML_MESSAGE);
 const optionSchema = z.object({
   id: key, label: plain(FORM_LABEL_MAX),
-  tagId: z.preprocess((v) => (v === "" ? null : v), z.string().uuid().nullable()).optional(), todo: z.boolean().optional(),
+  tagId: z.preprocess((v) => (v === "" ? null : v), z.string().guid().nullable()).optional(), todo: z.boolean().optional(),
 });
 const fieldSchema = z.object({
   id: key, type: z.enum(FORM_FIELD_TYPES), label: plain(FORM_LABEL_MAX),
@@ -99,7 +99,7 @@ export const visitFormSchema = z.object({
   /** Homeworks' "Automatically attach to New Visit event". */
   autoAttach: z.boolean().default(false),
   /** Price-list services: a new work order with any of them gets this form. */
-  serviceTypeIds: z.array(z.string().uuid()).max(200).default([]),
+  serviceTypeIds: z.array(z.string().guid()).max(200).default([]),
 }).superRefine((f, ctx) => {
   const def = cleanFormDef(f.def);
   if (!def.signature && !def.sections.some((s) => s.fields.length)) ctx.addIssue({ code: "custom", path: ["def"], message: "Add at least one field to the form" });
@@ -171,10 +171,10 @@ export const isSigned = (s: FormSignature | null | undefined): s is FormSignatur
 
 export const formAnswersSchema = z.object({
   /** A list answer holds option ids or photo ids; a photo taken while the phone had no signal is "phone:<its id>" until it arrives. */
-  answers: z.record(key, z.union([z.string().max(10_000), z.array(z.union([key, z.string().regex(/^phone:[\w-]{8,64}$/)])).max(FORM_OPTIONS_MAX)])).default({}),
+  answers: z.record(key, z.union([z.string().max(10_000), z.array(z.union([key, z.string().regex(/^phone:[\w-]{8,64}$/)])).max(FORM_OPTIONS_MAX)])).prefault({}),
   signature: signatureSchema.nullable().optional(),
   /** The signatures on signature questions, by question. */
-  signatures: z.record(key, signatureSchema.nullable()).default({}),
+  signatures: z.record(key, signatureSchema.nullable()).prefault({}),
 });
 export type FormAnswersInput = z.infer<typeof formAnswersSchema>;
 

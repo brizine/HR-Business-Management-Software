@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import * as clipModule from "polygon-clipping";
 /** The package's ES build exports only a default object, although its types declare named functions. */
 const clip = ((clipModule as unknown as { default?: typeof clipModule }).default ?? clipModule) as typeof clipModule;

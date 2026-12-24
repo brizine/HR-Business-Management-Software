@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { serviceTypeSchema } from "@crewdesk/shared";
+import { missingOr, serviceTypeSchema } from "@crewdesk/shared";
 import { db } from "../db";
 import { serviceTypes, visitLines, visits } from "../db/schema";
 import { companyToday, materialSummary, serviceProductLines } from "../lib/productCosts";
@@ -121,7 +121,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.put("/online-pricing", admin, async (req) => {
     const b = parse(z.object({
       mode: z.enum(["same", "percent"]),
-      percent: z.number({ invalid_type_error: "Type the percent" }).min(-50, "At most 50% less").max(200, "At most 200% more").default(0),
+      percent: z.number(missingOr({ invalid: "Type the percent" })).min(-50, "At most 50% less").max(200, "At most 200% more").default(0),
       includeOwn: z.boolean().default(false),
     }), req.body);
     const sized = and(eq(serviceTypes.companyId, req.user.companyId), eq(serviceTypes.kind, "service"), ne(serviceTypes.pricing, "flat"));
@@ -132,7 +132,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.put("/order", admin, async (req) => {
-    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).max(500) }), req.body);
+    const { ids } = parse(z.object({ ids: z.array(z.string().guid()).max(500) }), req.body);
     await db.transaction(async (tx) => {
       for (const [i, id] of ids.entries()) {
         await tx.update(serviceTypes).set({ sortOrder: i }).where(and(eq(serviceTypes.id, id), eq(serviceTypes.companyId, req.user.companyId)));

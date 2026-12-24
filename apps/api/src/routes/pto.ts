@@ -81,8 +81,8 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post("/adjustments", { preHandler: requireRole("admin", AREA) }, async (req) => {
     const body = parse(
       z.object({
-        employeeId: z.string().uuid(),
-        policyId: z.string().uuid(),
+        employeeId: z.string().guid(),
+        policyId: z.string().guid(),
         hours: z.number(),
         reason: z.string().default("adjustment"),
       }),

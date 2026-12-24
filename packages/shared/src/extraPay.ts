@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Extra pay: one-off amounts on top of hours, such as a bonus, commission or reimbursement. Each
@@ -18,7 +18,7 @@ export const WAGE_KINDS: readonly ExtraPayKind[] = ["bonus", "commission", "othe
 
 export const extraPaySchema = z.object({
   /** One person, or several at once (e.g. the same bonus for a whole crew). */
-  employeeIds: z.array(z.string().uuid()).min(1, "Choose who it's for").max(500),
+  employeeIds: z.array(z.string().guid()).min(1, "Choose who it's for").max(500),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the date"),
   kind: z.enum(EXTRA_PAY_KINDS),
   amountCents: z.number().int().positive("Enter an amount").max(100_000_000),

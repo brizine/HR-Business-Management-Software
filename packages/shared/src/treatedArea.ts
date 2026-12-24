@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * What a chemical service treats: the lawn, trees and shrubs (beds), or bare ground (fence lines,

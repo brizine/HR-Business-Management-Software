@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { missingOr, z } from "./zodCompat";
 import { optionalTaxRateSchema, taxFor, taxRateSchema } from "./tax";
 import { DEFAULT_SEND_SCHEDULE, autoSendSettingsSchema, lateFeeSettingsSchema } from "./billingRules";
 import { formatMoney } from "./money";
@@ -142,7 +142,7 @@ export const serviceTypeSchema = z.object({
   /** The instant estimate's price for a lawn the customer shaded (see ONLINE_PRICING). */
   // Optional: a save that doesn't send them leaves them as they are.
   onlinePricing: z.enum(ONLINE_PRICING).optional(),
-  onlinePercent: z.number({ invalid_type_error: "Type the percent" }).min(-50, "At most 50% less").max(200, "At most 200% more").optional(),
+  onlinePercent: z.number(missingOr({ invalid: "Type the percent" })).min(-50, "At most 50% less").max(200, "At most 200% more").optional(),
   onlineMatrix: onlineMatrixSchema.nullable().optional(),
 }).superRefine((s, ctx) => {
   if (s.onlinePricing === "own" && !s.onlineMatrix) ctx.addIssue({ code: "custom", path: ["onlineMatrix"], message: "Fill in its own rate matrix" });
@@ -313,7 +313,7 @@ export const MANUAL_PAYMENT_METHODS = ["cash", "check", "other"] as const;
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 
 export const invoiceLineSchema = z.object({
-  serviceTypeId: z.string().uuid().nullable().optional(),
+  serviceTypeId: z.string().guid().nullable().optional(),
   description: z.string().trim().min(1, "Describe the line").max(500),
   /** Up to 2 decimals (e.g. 1.5 hours). */
   quantity: z.number().positive().max(100_000).multipleOf(0.01),
@@ -333,8 +333,8 @@ export type InvoiceLineInput = z.infer<typeof invoiceLineSchema>;
 export const DISCOUNT_KINDS = ["none", "amount", "percent"] as const;
 
 export const invoiceSchema = z.object({
-  customerId: z.string().uuid({ message: "Choose a customer" }),
-  propertyId: z.string().uuid().nullable().optional(),
+  customerId: z.string().guid({ message: "Choose a customer" }),
+  propertyId: z.string().guid().nullable().optional(),
   issueDate: isoDate.optional(),
   dueDate: isoDate.optional(),
   poNumber: z.string().trim().max(60).optional().transform((v) => v || undefined),
@@ -484,9 +484,9 @@ export const CREDIT_REASON_LABELS: Record<CreditReason, string> = {
 };
 
 export const creditSchema = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.string().guid(),
   /** Only for this property's invoices (empty: any of the customer's invoices). */
-  propertyId: z.string().uuid().nullable().optional(),
+  propertyId: z.string().guid().nullable().optional(),
   amountCents: z.number().int().positive("Enter the credit amount").max(10_000_000),
   reason: z.enum(CREDIT_REASONS),
   /** Shown to the customer on invoices and in the portal, e.g. "Missed back yard on 5/12". */
@@ -494,12 +494,12 @@ export const creditSchema = z.object({
   /** For the office only. */
   note: z.string().trim().max(500).optional().transform((v) => v || undefined),
   /** "open": use it on open invoices now (oldest first); "none": keep it for the next invoice; or one invoice's id. */
-  applyTo: z.union([z.literal("open"), z.literal("none"), z.string().uuid()]).default("open"),
+  applyTo: z.union([z.literal("open"), z.literal("none"), z.string().guid()]).default("open"),
 });
 export type CreditInput = z.infer<typeof creditSchema>;
 
 export const applyCreditSchema = z.object({
-  invoiceId: z.string().uuid(),
+  invoiceId: z.string().guid(),
   /** Defaults to as much as the credit and the invoice allow. */
   amountCents: z.number().int().positive().max(10_000_000).optional(),
 });
@@ -522,16 +522,16 @@ export const PREPAY_HOW_LABELS: Record<PrepayHow, string> = { cash: "Cash (recei
 export const PREPAYMENT_STATUS_LABELS: Record<string, string> = { requested: "Waiting for payment", pending: "Bank payment clearing", open: "Paid", closed: "Closed", void: "Void" };
 
 export const prepaymentLineSchema = z.object({
-  serviceTypeId: z.string().uuid().nullable().optional(),
+  serviceTypeId: z.string().guid().nullable().optional(),
   description: z.string().trim().min(1).max(200),
   quantity: z.number().positive().max(1000),
   unitPriceCents: z.number().int().min(0).max(10_000_000),
 });
 
 export const prepaymentSchema = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.string().guid(),
   /** Only for this property's invoices (empty: any of the customer's invoices). */
-  propertyId: z.string().uuid().nullable().optional(),
+  propertyId: z.string().guid().nullable().optional(),
   /** What it covers, as the customer sees it ("2027 season: rounds 1-7"). */
   description: z.string().trim().min(1, "Say what the prepayment covers").max(200),
   /** The services it covers (to work out the amount); empty: the amount is entered directly. */

@@ -147,7 +147,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.put<{ Params: { id: string } }>("/property/:id", async (req) => {
-    const b = parse(z.object({ notifyBefore: z.enum(NOTIFY_BEFORE).nullable(), preferredCrewId: z.string().uuid().nullable() }), req.body);
+    const b = parse(z.object({ notifyBefore: z.enum(NOTIFY_BEFORE).nullable(), preferredCrewId: z.string().guid().nullable() }), req.body);
     const [p] = await db.select({ id: properties.id }).from(properties).where(and(eq(properties.id, req.params.id), eq(properties.companyId, req.user.companyId)));
     if (!p) throw new HttpError(404, "Property not found");
     if (b.preferredCrewId) {
@@ -160,7 +160,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** Turn the card-on-file requirement off (with why) or back on, for a customer or one property. */
   app.put("/card-exempt", async (req) => {
-    const b = parse(z.object({ customerId: z.string().uuid().optional(), propertyId: z.string().uuid().optional(), exempt: z.boolean(), reason: z.string().trim().max(300).optional() })
+    const b = parse(z.object({ customerId: z.string().guid().optional(), propertyId: z.string().guid().optional(), exempt: z.boolean(), reason: z.string().trim().max(300).optional() })
       .refine((v) => !!v.customerId !== !!v.propertyId, "Pick a customer or a property").refine((v) => !v.exempt || !!v.reason, { message: "Say why (e.g. net 30, pays by check)", path: ["reason"] }), req.body);
     const set = b.exempt ? { cardExemptReason: b.reason!, cardExemptById: req.user.sub, cardExemptAt: new Date() } : { cardExemptReason: null, cardExemptById: null, cardExemptAt: null };
     if (b.customerId) {

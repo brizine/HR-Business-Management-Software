@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { missingOr, z } from "./zodCompat";
 import { PAYMENT_ON_FILE_OPTIONS } from "./paymentMethods";
 import { ESTIMATE_FILTER_OPTIONS } from "./estimates";
 import { CONTACT_LABELS, CONTACT_METHODS, CUSTOMER_KINDS, CUSTOMER_KIND_LABELS, DELIVERY_GAP_LABELS, DELIVERY_LABELS, DELIVERY_METHODS, LEAD_SOURCES } from "./customers";
@@ -231,7 +231,7 @@ export const customerMatchSchema = z.object({
   filters: customerFiltersSchema.default([]),
 });
 export type CustomerMatch = z.infer<typeof customerMatchSchema>;
-export const customerIdsSchema = z.object({ ids: z.array(z.string().uuid(), { required_error: "Pick the customers" }).min(1, "Pick the customers").max(500, "Pick up to 500, or use Select all matching") });
+export const customerIdsSchema = z.object({ ids: z.array(z.string().guid(), missingOr({ required: "Pick the customers" })).min(1, "Pick the customers").max(500, "Pick up to 500, or use Select all matching") });
 export const customerSelectionSchema = z.union([customerIdsSchema, z.object({ match: customerMatchSchema })]);
 export type CustomerSelection = z.infer<typeof customerSelectionSchema>;
 /** The most customers one bulk action can touch. */

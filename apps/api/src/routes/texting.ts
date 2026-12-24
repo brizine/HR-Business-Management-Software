@@ -118,7 +118,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** Quiet hours for incoming-text notifications: your own, or (admins) someone else's. */
   app.put("/settings/quiet", async (req) => {
-    const b = parse(z.object({ employeeId: z.string().uuid().optional(), quiet: textQuietSchema }), req.body);
+    const b = parse(z.object({ employeeId: z.string().guid().optional(), quiet: textQuietSchema }), req.body);
     const { companyId, sub } = req.user;
     const id = b.employeeId ?? sub;
     if (id !== sub && !isAdmin(req)) throw new HttpError(403, "You do not have permission to do that");
@@ -137,7 +137,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post("/settings/contacts", admin, async (req) => startContactsCopy(req.user.companyId));
 
   app.put("/settings/notify", admin, async (req) => trackDefaults(req.user, "Integrations", ["textsNotify"], async () => {
-    const { employeeIds } = parse(z.object({ employeeIds: z.array(z.string().uuid()).max(200) }), req.body);
+    const { employeeIds } = parse(z.object({ employeeIds: z.array(z.string().guid()).max(200) }), req.body);
     const { companyId } = req.user;
     const ok = employeeIds.length ? await db.select({ id: employees.id }).from(employees).where(and(eq(employees.companyId, companyId), inArray(employees.id, employeeIds))) : [];
     await db.update(companies).set({ textingNotifyIds: ok.map((r) => r.id) }).where(eq(companies.id, companyId));
@@ -288,14 +288,14 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** Gives the conversation to one person to answer (or back to everyone, with employeeId null). */
   app.post<{ Params: { id: string } }>("/threads/:id/assign", async (req) => {
-    const { employeeId } = parse(z.object({ employeeId: z.string().uuid().nullable() }), req.body);
+    const { employeeId } = parse(z.object({ employeeId: z.string().guid().nullable() }), req.body);
     await assignThread(req.user.companyId, req.params.id, employeeId, req.user.sub);
     return { ok: true };
   });
 
   /** Makes a to-do out of the conversation (its latest text, or the one picked), for you, due today. */
   app.post<{ Params: { id: string } }>("/threads/:id/todo", async (req) => {
-    const { textId } = parse(z.object({ textId: z.string().uuid().nullish() }), req.body ?? {});
+    const { textId } = parse(z.object({ textId: z.string().guid().nullish() }), req.body ?? {});
     const t = await todoFromThread(req.user.companyId, req.params.id, req.user.sub, textId);
     return { id: t.id, title: t.title };
   });
@@ -424,7 +424,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** Starts (or finds) the conversation with a customer, someone on the team, or a typed number. */
   app.post("/threads/open", async (req) => {
-    const b = parse(z.object({ customerId: z.string().uuid().optional(), employeeId: z.string().uuid().optional(), phone: z.string().trim().max(30).optional() }), req.body);
+    const b = parse(z.object({ customerId: z.string().guid().optional(), employeeId: z.string().guid().optional(), phone: z.string().trim().max(30).optional() }), req.body);
     const { companyId } = req.user;
     // One of a customer's contacts (a spouse, a tenant): their number, filed under the customer.
     if (b.customerId && b.phone) {
@@ -535,7 +535,7 @@ const routes: FastifyPluginAsync = async (app) => {
    * calls go to them, and with `saveNumber` the number goes on their record, so the next one finds them by itself.
    */
   app.post("/assign", manager, async (req) => {
-    const body = parse(z.object({ phone: z.string().max(30), customerId: z.string().uuid(), saveNumber: z.boolean().default(false) }), req.body);
+    const body = parse(z.object({ phone: z.string().max(30), customerId: z.string().guid(), saveNumber: z.boolean().default(false) }), req.body);
     const { companyId, sub } = req.user;
     const phone = toE164(body.phone) ?? body.phone;
     const r = await fileNumber(companyId, phone, body.customerId, { saveNumber: body.saveNumber, by: { source: "office", employeeId: sub } });
@@ -666,8 +666,8 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** A group's name, and (from the Add Group Text box) everyone in it: the lists sent replace who's in it. */
   const groupBody = textGroupSchema.extend({
-    customerIds: z.array(z.string().uuid()).max(PICK_ALL).optional(),
-    employeeIds: z.array(z.string().uuid()).max(PICK_ALL).optional(),
+    customerIds: z.array(z.string().guid()).max(PICK_ALL).optional(),
+    employeeIds: z.array(z.string().guid()).max(PICK_ALL).optional(),
   });
   /** Sets who's in a group to these customers and/or employees (only this company's; others are ignored). */
   const setMembers = async (tx: Tx, companyId: string, groupId: string, b: { customerIds?: string[]; employeeIds?: string[] }) => {
@@ -728,7 +728,7 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
   app.post<{ Params: { id: string } }>("/groups/:id/members", async (req) => {
-    const b = parse(z.object({ customerId: z.string().uuid().optional(), employeeId: z.string().uuid().optional() }).refine((x) => !!x.customerId !== !!x.employeeId, "Pick a customer or an employee"), req.body);
+    const b = parse(z.object({ customerId: z.string().guid().optional(), employeeId: z.string().guid().optional() }).refine((x) => !!x.customerId !== !!x.employeeId, "Pick a customer or an employee"), req.body);
     const { companyId } = req.user;
     const g = await groupIn(companyId, req.params.id);
     if (b.customerId) await customerInCompany(db, companyId, b.customerId);

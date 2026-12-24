@@ -140,7 +140,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { id: string } }>("/:id/stats", async (req) => {
     const { companyId } = req.user;
     const c = await customerInCompany(db, companyId, req.params.id);
-    const { propertyId } = parse(z.object({ propertyId: z.string().uuid().optional() }), req.query);
+    const { propertyId } = parse(z.object({ propertyId: z.string().guid().optional() }), req.query);
     const today = await companyToday(companyId);
     const dow = new Date(`${today}T12:00:00Z`).getUTCDay();
     const weekEnd = addDays(today, 6 - dow);

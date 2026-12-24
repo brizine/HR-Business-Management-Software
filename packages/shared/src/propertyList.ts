@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { PROPERTY_TYPES } from "./customers";
 import { PROPERTY_TREAT, PROPERTY_TREAT_LABELS } from "./lawnArea";
 import { customerFilterSchema, fieldFor, type CustomFieldLike, type FilterField } from "./customerList";

@@ -1001,7 +1001,7 @@ const routes: FastifyPluginAsync = async (app) => {
   /** The tech tapped "Got it": kept, so the office can see who read which note on which work order. */
   app.post<{ Params: { id: string } }>("/:id/tech-notes/seen", async (req) => {
     const v = await crewAction(req, req.params.id);
-    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).max(50) }), req.body ?? {});
+    const { ids } = parse(z.object({ ids: z.array(z.string().guid()).max(50) }), req.body ?? {});
     const mine = new Set(((await notesForVisits([v])).get(v.id) ?? []).map((n) => n.id));
     const rows = [...new Set(ids)].filter((id) => mine.has(id)).map((noteId) => ({ noteId, visitId: v.id, employeeId: req.user.sub }));
     if (rows.length) await db.insert(techNoteViews).values(rows).onConflictDoNothing();
@@ -1121,7 +1121,7 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Draft invoices for several work orders at once: one per customer and property. */
   app.post("/invoice", async (req) => {
     requireManager(req);
-    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).min(1, "Pick the work orders to invoice").max(200) }), req.body);
+    const { ids } = parse(z.object({ ids: z.array(z.string().guid()).min(1, "Pick the work orders to invoice").max(200) }), req.body);
     const made = await invoiceVisits(req, [...new Set(ids)]);
     // Said back when an invoice went to someone other than the work order's customer (the bill-to on the service date).
     const moved = made.filter((i) => i.billedTo);

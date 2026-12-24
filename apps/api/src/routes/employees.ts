@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import bcrypt from "bcryptjs";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { EMPLOYEE_PRIVATE_CONTACT_FIELDS, employeeNoteSchema, payRateSchema, rateOn, employeeContactSchema, employeeMenusSchema, employeeSchema, hasRole, isInactive, menuRenameSchema, pageLayoutsUpdateSchema, MENU_LISTS, STORED_LISTS, defaultLabel, defaultList, menuLabelsSchema, menuListRenameSchema, menuListSchema, type Role, type StoredList, formatMoney } from "@crewdesk/shared";
+import { EMPLOYEE_PRIVATE_CONTACT_FIELDS, employeeNoteSchema, payRateSchema, rateOn, employeeContactSchema, employeeMenusSchema, employeeSchema, hasRole, isInactive, menuRenameSchema, pageLayoutsUpdateSchema, MENU_LISTS, STORED_LISTS, defaultLabel, defaultList, menuLabelsSchema, menuListRenameSchema, menuListSchema, type Role, type StoredList, formatMoney, partialOf } from "@crewdesk/shared";
 import { z } from "zod";
 import { db, type DB } from "../db";
 import { assets, companies, customers, documents, employeeNotes, employees, jobs, mixProducts, mixSheets, payPeriods, payRates, properties, propertyContacts, recoveryCodes } from "../db/schema";
@@ -275,7 +275,7 @@ const routes: FastifyPluginAsync = async (app) => {
   }
 
   app.patch<{ Params: { id: string } }>("/:id", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const body = parse(employeeSchema.partial(), req.body);
+    const body = parse(partialOf(employeeSchema), req.body);
     const target = await manageable(req, req.params.id);
     if (body.role && body.role !== target.role) {
       if (target.id === req.user.sub) throw new HttpError(403, "You can't change your own role");

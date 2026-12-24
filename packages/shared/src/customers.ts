@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { missingOr, partialOf, z } from "./zodCompat";
 import { PROPERTY_TREAT } from "./lawnArea";
 import { optionalTaxRateSchema } from "./tax";
 import { normalizePhone } from "./phone";
@@ -96,7 +96,7 @@ const sqFt = z.number().nonnegative().max(50_000_000).nullable().optional();
 
 export const customerContactSchema = z.object({
   /** Kept when the contact is saved again (their text agreement stays with them). Left out: a new contact. */
-  id: z.string().uuid().optional(),
+  id: z.string().guid().optional(),
   name: z.string().trim().min(1, "Enter the contact's name").max(120),
   /** e.g. "Spouse", "Property manager", "Accounts payable". */
   relation: optText(60),
@@ -147,7 +147,7 @@ const customerFields = z.object({
   /** Days to pay (blank: the company's usual terms). */
   termsDays: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.coerce.number().int().min(0).max(365).nullable()).optional(),
   status: z.enum(["lead", "active"]).default("active"),
-  tagIds: z.array(z.string().uuid()).max(50).default([]),
+  tagIds: z.array(z.string().guid()).max(50).default([]),
   contacts: z.array(customerContactSchema).max(20).default([]),
 });
 
@@ -271,12 +271,12 @@ const propertyFields = z.object({
   otherSqFt: sqFt,
   /** Total lawn size: as entered, or front + back + other when left blank. */
   lawnSqFt: sqFt,
-  measurementId: z.string().uuid().nullable().optional(),
+  measurementId: z.string().guid().nullable().optional(),
   gateCode: optText(60),
   pets: optText(200),
   accessNotes: optText(2000),
   notes: optText(5000),
-  tagIds: z.array(z.string().uuid()).max(50).default([]),
+  tagIds: z.array(z.string().guid()).max(50).default([]),
   /** Sales tax rate where the property is (blank: the customer's, else the company default). */
   taxRate: optionalTaxRateSchema,
   /** Where to treat (the master for every whole-lawn service here): one of PROPERTY_TREAT; blank or "whole" = the entire lawn. */
@@ -290,11 +290,11 @@ export const propertySchema = propertyFields;
  */
 export const PROPERTY_CHANGE_KEYS = ["street", "city", "state", "zip", "name", "propertyType", "taxRate"] as const;
 export type PropertyChangeKey = (typeof PROPERTY_CHANGE_KEYS)[number];
-export const propertyChangeSchema = propertyFields.pick({ street: true, city: true, zip: true, name: true, propertyType: true, taxRate: true })
-  .partial().extend({ state: stateOrBlank }).strict().refine((v) => Object.keys(v).length > 0, { message: "Nothing was changed" });
+export const propertyChangeSchema = partialOf(propertyFields.pick({ street: true, city: true, zip: true, name: true, propertyType: true, taxRate: true }))
+  .extend({ state: stateOrBlank }).strict().refine((v) => Object.keys(v).length > 0, { message: "Nothing was changed" });
 export const propertyQuickSchema = z.object({
   change: propertyChangeSchema.optional(),
-  tag: z.object({ id: z.string().uuid(), on: z.boolean() }).optional(),
+  tag: z.object({ id: z.string().guid(), on: z.boolean() }).optional(),
 }).refine((v) => [v.change, v.tag].filter((x) => x !== undefined).length === 1, { message: "Send one change at a time" });
 export type PropertyQuickInput = z.infer<typeof propertyQuickSchema>;
 /** What a customer can change about a property from their portal: how the technician gets in, and what's in the yard. */
@@ -326,11 +326,11 @@ export const CUSTOMER_CHANGE_KEYS = [
   "taxRate", "discountPercent", "termsDays", "invoiceNotes", "status",
 ] as const;
 export type CustomerChangeKey = (typeof CUSTOMER_CHANGE_KEYS)[number];
-export const customerChangeSchema = customerFields.pick({
+export const customerChangeSchema = partialOf(customerFields.pick({
   kind: true, title: true, firstName: true, lastName: true, companyName: true, email: true, billingEmail: true, phone: true, altPhone: true,
   billingStreet: true, billingCity: true, billingZip: true, source: true, county: true, poRequired: true, taxExempt: true, taxExemptNumber: true,
   taxRate: true, discountPercent: true, termsDays: true, invoiceNotes: true, status: true,
-}).partial().extend({ billingState: stateOrBlank }).strict()
+})).extend({ billingState: stateOrBlank }).strict()
   .refine((v) => Object.keys(v).length > 0, { message: "Nothing was changed" });
 export type CustomerChangeInput = z.infer<typeof customerChangeSchema>;
 
@@ -343,7 +343,7 @@ export const customerQuickSchema = z.object({
   delivery: z.object({ method: z.enum(DELIVERY_METHODS), on: z.boolean() }).optional(),
   preferredContact: z.object({ method: z.enum(CONTACT_METHODS), on: z.boolean() }).optional(),
   notes: z.string().trim().max(5000, "Keep the note under 5,000 characters").nullable().optional(),
-  tag: z.object({ id: z.string().uuid(), on: z.boolean() }).optional(),
+  tag: z.object({ id: z.string().guid(), on: z.boolean() }).optional(),
   change: customerChangeSchema.optional(),
 }).refine((v) => [v.delivery, v.preferredContact, v.notes, v.tag, v.change].filter((x) => x !== undefined).length === 1, { message: "Send one change at a time" });
 export type CustomerQuickInput = z.infer<typeof customerQuickSchema>;
@@ -375,20 +375,20 @@ export function contactNeeds(method: ContactMethod, c: HasWays): string | null {
 
 /** A new property, optionally assigned straight away to a bill-to customer and residents. */
 export const propertyCreateSchema = propertyFields.extend({
-  billToCustomerId: z.string().uuid().optional(),
-  residentIds: z.array(z.string().uuid()).max(20).default([]),
+  billToCustomerId: z.string().guid().optional(),
+  residentIds: z.array(z.string().guid()).max(20).default([]),
 });
 
 /** Moving a property to another customer: a correction (it was on the wrong customer: everything goes) or a handover (who pays from now on). */
 export const propertyMoveSchema = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.string().guid(),
   mode: z.enum(["correction", "handover"]),
 });
 export type PropertyCreateInput = z.infer<typeof propertyCreateSchema>;
 
 /** Puts a customer on a property. A new bill-to ends the current one the day before it starts. */
 export const assignmentSchema = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.string().guid(),
   role: z.enum(PROPERTY_ROLES),
   startDate: isoDate.optional(),
 });
@@ -458,7 +458,7 @@ export function contactChannel(c: ContactReach): FormOfContact | null {
 }
 
 export const cancelSchema = z.object({
-  reasonId: z.string({ required_error: "Choose a reason", invalid_type_error: "Choose a reason" }).uuid({ message: "Choose a reason" }),
+  reasonId: z.string(missingOr({ required: "Choose a reason", invalid: "Choose a reason" })).guid({ message: "Choose a reason" }),
   effectiveDate: isoDate.optional(),
   comment: optText(2000),
 });
@@ -537,10 +537,10 @@ export type TagInput = z.infer<typeof tagSchema>;
 
 /** Adds or removes one tag on many customers and/or properties at once. */
 export const bulkTagSchema = z.object({
-  tagId: z.string().uuid(),
+  tagId: z.string().guid(),
   action: z.enum(["add", "remove"]),
-  customerIds: z.array(z.string().uuid()).max(1000).default([]),
-  propertyIds: z.array(z.string().uuid()).max(1000).default([]),
+  customerIds: z.array(z.string().guid()).max(1000).default([]),
+  propertyIds: z.array(z.string().guid()).max(1000).default([]),
   /** Instead of ids: every property the Properties list's search and filters match (the list's own query). */
   propertyMatch: z.record(z.string().max(40), z.string().max(4000)).optional(),
 });
@@ -581,7 +581,7 @@ export function dayBefore(iso: string): string {
 export const customerNoteSchema = z.object({
   kind: z.enum(["call", "note"]).default("call"),
   body: z.string().trim().min(1, "Write the note").max(5000),
-  notifyIds: z.array(z.string().uuid()).max(20).default([]),
-  todoId: z.string().uuid().optional(),
+  notifyIds: z.array(z.string().guid()).max(20).default([]),
+  todoId: z.string().guid().optional(),
 });
 export type CustomerNoteInput = z.infer<typeof customerNoteSchema>;

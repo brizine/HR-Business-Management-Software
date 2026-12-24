@@ -46,7 +46,7 @@ export function codeMatches(code: string, connectionId: string, tool: string, ar
 
 /* ───────────── Helpers ───────────── */
 
-export const id = z.string().uuid();
+export const id = z.string().guid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const confirm = z.string().max(40).optional().describe("Leave this out the first time: you get a preview and a code, and nothing changes. Show the preview to the person; only if they say yes, call again with the same details and this code.");
 export const money = (cents: number) => formatMoney(cents);
@@ -123,12 +123,12 @@ const woText = (v: any) => `WO-${v.number} (${v.title}${v.customer?.name ? `, ${
  * address it goes to); the confirmation code covers it, so if that changes before the yes, it has to be shown again.
  */
 export type Planned = { preview: string; apply: () => Promise<{ data: unknown; summary: string }>; stamp?: string };
-export interface WriteTool<S extends z.AnyZodObject = z.AnyZodObject> extends Omit<Tool<S>, "run"> {
+export interface WriteTool<S extends z.ZodObject = z.ZodObject> extends Omit<Tool<S>, "run"> {
   plan: (ctx: Ctx, args: Omit<z.infer<S>, "confirm">) => Promise<Planned>;
   /** Sends something to a customer: only for people (and connections) allowed to send. */
   sends?: boolean;
 }
-export const write = <S extends z.AnyZodObject>(t: WriteTool<S>) => t as unknown as WriteTool;
+export const write = <S extends z.ZodObject>(t: WriteTool<S>) => t as unknown as WriteTool;
 export const manager = { min: "manager" as Role, area: "customers" as const };
 
 /* ───────────── The tools ───────────── */

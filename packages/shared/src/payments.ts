@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Taking payments (Billing → Payments, and the Add Payment box on the customer, property and invoice pages): one
@@ -64,7 +64,7 @@ export function takeMethodFor(preferred: PreferredPayment, o: { cards: number; b
   return o.cards + o.banks ? "onfile" : "newcard";
 }
 
-const uuid = z.string().uuid();
+const uuid = z.string().guid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 const cents = (msg: string) => z.number().int().min(0, msg).max(50_000_000, "That's more than Crewdesk can take at once");
 

@@ -61,14 +61,14 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ...(await inboxThread(req.user.companyId, req.query.key ?? "", { filter: filterOf(req.query.filter), before, peek: req.query.peek === "1" })), canDelete: await canDelete(req) };
   });
   app.post("/inbox/assign", async (req) => {
-    const { key, customerId } = parse(z.object({ key: z.string().min(3).max(330), customerId: z.string().uuid() }), req.body);
+    const { key, customerId } = parse(z.object({ key: z.string().min(3).max(330), customerId: z.string().guid() }), req.body);
     return assignConversation(req.user.companyId, key, customerId);
   });
   /**
    * The Trash for a whole conversation: what the list it's in shows goes in (it stays on the customer's timeline),
    * comes back out, or (admins, from the Trash) is deleted for good.
    */
-  const conversation = z.object({ key: z.string().min(3).max(330), filter: z.string().max(20).optional(), ids: z.array(z.string().uuid()).max(2000).optional() });
+  const conversation = z.object({ key: z.string().min(3).max(330), filter: z.string().max(20).optional(), ids: z.array(z.string().guid()).max(2000).optional() });
   app.post("/inbox/trash", async (req) => {
     const { key, filter } = parse(conversation, req.body);
     return trashConversation(req.user.companyId, key, filterOf(filter), req.user.sub);
@@ -89,11 +89,11 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** A new email to a customer: what it starts from (who it can go to, the signature), and sending it. */
   app.get<{ Querystring: { customerId?: string } }>("/new", async (req) => {
-    const { customerId } = parse(z.object({ customerId: z.string().uuid() }), req.query);
+    const { customerId } = parse(z.object({ customerId: z.string().guid() }), req.query);
     return newEmailFor(req.user.companyId, customerId, req.user.sub);
   });
   app.post("/new", sending, async (req) => {
-    const body = parse(z.object({ customerId: z.string().uuid(), to: z.string().trim().min(3).max(320), subject: z.string().max(1000), body: z.string().max(40_000), files: sentFiles }), req.body);
+    const body = parse(z.object({ customerId: z.string().guid(), to: z.string().trim().min(3).max(320), subject: z.string().max(1000), body: z.string().max(40_000), files: sentFiles }), req.body);
     return sendNewEmail(req.user.companyId, req.user.sub, { customerId: body.customerId, to: body.to, subject: body.subject, body: body.body, files: filesOf(body.files) });
   });
 
@@ -115,7 +115,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return reply.send(f.data);
   });
   app.post<{ Params: { id: string } }>("/:id/assign", async (req) => {
-    const { customerId } = parse(z.object({ customerId: z.string().uuid() }), req.body);
+    const { customerId } = parse(z.object({ customerId: z.string().guid() }), req.body);
     return assignEmail(req.user.companyId, req.params.id, customerId);
   });
   app.post<{ Params: { id: string } }>("/:id/unread", async (req) => markUnread(req.user.companyId, req.params.id));

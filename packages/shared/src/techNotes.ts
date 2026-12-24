@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 
 /**
  * Notes for the tech: shown when they tap Arrived on a work order (and on it while they're there).
@@ -18,9 +18,9 @@ export const techNoteSchema = z.object({
   body: z.string().trim().min(1, "Type the note").max(2000),
   scope: z.enum(TECH_NOTE_SCOPES).default("visit"),
   /** By service: which of the package's services it's for. */
-  serviceTypeIds: z.array(z.string().uuid()).max(50).default([]),
+  serviceTypeIds: z.array(z.string().guid()).max(50).default([]),
   /** Some of its services (rounds): which of the package's rounds it's for. */
-  roundIds: z.array(z.string().uuid()).max(60).default([]),
+  roundIds: z.array(z.string().guid()).max(60).default([]),
   startDate: z.preprocess(blankToNull, isoDate.nullable()).optional(),
   endDate: z.preprocess(blankToNull, isoDate.nullable()).optional(),
 }).superRefine((n, ctx) => {

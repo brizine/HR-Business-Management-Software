@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import {
   COLUMN_DEFAULTS, DESIGN_DEFAULTS, PAGE_HIDDEN_BLOCKS, blocksOnBothScreens, designTexts, emailDesignSchema, htmlToDesign, newRow, pageHref,
   type Block, type BlockType, type EmailDesign, type Props,
@@ -114,7 +114,7 @@ export const tipSchema = z.object({
 }).refine((t) => !!t.design || !!t.body, { path: ["body"], message: "Write the tip" });
 export type TipInput = z.infer<typeof tipSchema>;
 /** The tips dragged into a new order: their ids, top first. Any left out keep their places after these. */
-export const tipOrderSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(TIPS_MAX) });
+export const tipOrderSchema = z.object({ ids: z.array(z.string().guid()).min(1).max(TIPS_MAX) });
 
 /** A tip as the office's list shows it. */
 export interface WebsiteTip {

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import { hasRole, type Role } from "./roles";
 
 /**
@@ -20,7 +20,7 @@ export const wikiPageSchema = z
   .object({
     title: z.string().trim().min(1, "Give the page a title").max(200),
     body: z.string().max(200_000).default(""),
-    parentId: z.string().uuid().nullable().optional(),
+    parentId: z.string().guid().nullable().optional(),
     viewMin: z.enum(WIKI_LEVELS).default("employee"),
     editMin: z.enum(WIKI_LEVELS).default("admin"),
     pinned: z.boolean().default(false),
@@ -37,7 +37,7 @@ export const wikiPageSchema = z
 export const wikiPageUpdateSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   body: z.string().max(200_000).optional(),
-  parentId: z.string().uuid().nullable().optional(),
+  parentId: z.string().guid().nullable().optional(),
   viewMin: z.enum(WIKI_LEVELS).optional(),
   editMin: z.enum(WIKI_LEVELS).optional(),
   pinned: z.boolean().optional(),

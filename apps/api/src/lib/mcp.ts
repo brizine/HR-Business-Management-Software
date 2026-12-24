@@ -39,17 +39,17 @@ export interface Ctx {
   /** Who's doing it, for notes ("via Claude" unless said otherwise: the open API says which key). */
   via?: string;
 }
-export interface Tool<S extends z.AnyZodObject = z.AnyZodObject> {
+export interface Tool<S extends z.ZodObject = z.ZodObject> {
   name: string; title: string; description: string; input: S;
   /** Who can use it: at least this role, in this area (as on the Permissions page). */
   min: Role; area?: PermissionArea;
   run: (ctx: Ctx, args: z.infer<S>) => Promise<{ data: unknown; summary: string }>;
 }
-const tool = <S extends z.AnyZodObject>(t: Tool<S>) => t as unknown as Tool;
+const tool = <S extends z.ZodObject>(t: Tool<S>) => t as unknown as Tool;
 
 export class ToolError extends Error {}
 const dollars = (cents: number | null | undefined) => (cents == null ? null : (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" }));
-const id = z.string().uuid();
+const id = z.string().guid();
 const limit = (n: number, max = 100) => z.number().int().min(1).max(max).default(n).describe(`How many to return (at most ${max}).`);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000);

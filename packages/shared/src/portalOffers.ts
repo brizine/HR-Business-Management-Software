@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zodCompat";
 import type { PortalRequestState } from "./website";
 
 /**
@@ -23,7 +23,7 @@ export const portalOfferSchema = z.object({
   title: z.string().trim().min(3, "Give the offer a headline").max(80),
   /** A sentence under it. */
   blurb: z.string().trim().max(300).nullable().optional().transform((v) => v || null),
-  serviceTypeId: z.string().uuid("Pick the service it offers"),
+  serviceTypeId: z.string().guid("Pick the service it offers"),
   /** The first and last day it shows. */
   startsOn: day,
   endsOn: day,
@@ -34,9 +34,9 @@ export const portalOfferSchema = z.object({
   /** The discount's own last day (blank: as long as the offer shows). */
   discountUntil: day.nullable().optional().transform((v) => v || null),
   /** Who sees it, narrowed: properties with any of these tags, in any of these Map Codes, on any of these packages. Empty: no narrowing. */
-  tagIds: z.array(z.string().uuid()).max(100).default([]),
+  tagIds: z.array(z.string().guid()).max(100).default([]),
   mapCodes: z.array(z.string().trim().min(1).max(20)).max(200).default([]),
-  packageIds: z.array(z.string().uuid()).max(100).default([]),
+  packageIds: z.array(z.string().guid()).max(100).default([]),
 }).superRefine((o, ctx) => {
   if (o.endsOn < o.startsOn) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["endsOn"], message: "The last day has to be on or after the first day" });
   if (o.discountKind === "percent" && (o.discountValue < 1 || o.discountValue > 100)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["discountValue"], message: "A percent off is between 1 and 100" });

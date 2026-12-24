@@ -233,7 +233,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   /** Every template that still shows Homeworks' pictures gets the saved header instead (admins). */
   app.post("/replace-homeworks-pictures", { preHandler: requireRole("admin", AREA) }, async (req) => {
-    const b = parse(z.object({ rowId: z.string().uuid() }), req.body);
+    const b = parse(z.object({ rowId: z.string().guid() }), req.body);
     const { companyId, sub } = req.user;
     const r = await findRow(companyId, b.rowId);
     const header = { id: r.id, name: r.name, row: r.row };
@@ -363,7 +363,7 @@ export const trackRoutes: FastifyPluginAsync = async (app) => {
   const GIF = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
   app.get<{ Params: { file: string } }>("/o/:file", async (req, reply) => {
     const id = req.params.file.replace(/\.gif$/, "");
-    if (z.string().uuid().safeParse(id).success) {
+    if (z.string().guid().safeParse(id).success) {
       await db.update(emailLog).set({ openCount: sql`${emailLog.openCount} + 1`, openedAt: sql`coalesce(${emailLog.openedAt}, now())`, lastOpenedAt: new Date() })
         .where(eq(emailLog.id, id)).catch(() => {});
     }

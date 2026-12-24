@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { missingOr, z } from "./zodCompat";
 
 /**
  * Sales tax, like Homeworks': off until the company turns it on (Settings → Company Defaults → Billing).
@@ -14,7 +14,7 @@ const blankToNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? 
 const threeDecimals = (v: number) => Math.abs(Math.round(v * 1000) - v * 1000) < 1e-6;
 
 /** A rate in percent: 0 to 30, up to 3 decimals (8.625). */
-export const taxRateSchema = z.coerce.number({ invalid_type_error: "Enter the tax rate as a number" })
+export const taxRateSchema = z.coerce.number(missingOr({ invalid: "Enter the tax rate as a number" }))
   .min(0, "A tax rate can't be negative").max(TAX_RATE_MAX, `That's over ${TAX_RATE_MAX}%`).refine(threeDecimals, "Use up to 3 decimals (8.625)");
 /** A rate that can be left blank (use the next one in line). */
 export const optionalTaxRateSchema = z.preprocess(blankToNull, taxRateSchema.nullable()).optional();

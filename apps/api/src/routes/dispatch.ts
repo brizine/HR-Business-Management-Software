@@ -3,7 +3,9 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import {
   MAP_AREAS_MAX, capacitySchema, crewStartSchema, dispatchAssignSchema, dispatchKeysSchema, dispatchNoteSchema, dispatchRescheduleSchema, dispatchSettingsSchema, dispatchToWaitlistSchema,
-  TRAFFIC_PROVIDERS, dispatchEditPreviewSchema, dispatchEditSchema, dispatchLockSchema, hasRole, laneOrderSchema, mapAreaSchema, rainDaySchema, routePreviewSchema, routeSketchSchema, routeSaveSchema, type DispatchSettings, dispatchConfirmSchema } from "@crewdesk/shared";
+  TRAFFIC_PROVIDERS, dispatchEditPreviewSchema, dispatchEditSchema, dispatchLockSchema, hasRole, laneOrderSchema, mapAreaSchema, rainDaySchema, routePreviewSchema, routeSketchSchema, routeSaveSchema, type DispatchSettings, dispatchConfirmSchema,
+  partialOf,
+} from "@crewdesk/shared";
 import { trackDefaults } from "../lib/companyDefaults";
 import { db } from "../db";
 import { dispatchRoutes, dispatchStops, employees, mapAreas } from "../db/schema";
@@ -167,7 +169,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
   /** Measures a day's saved routes again: real roads for ones copied from another week on estimates, and traffic for the hours they're now planned at. */
   app.post("/retime", async (req) => {
-    const b = parse(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), crewId: z.string().uuid().optional() }), req.body);
+    const b = parse(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), crewId: z.string().guid().optional() }), req.body);
     return retimeRoutes(req.user.companyId, { from: b.date, to: b.date, crewId: b.crewId });
   });
   app.post("/lock", async (req) => lockStop(req.user.companyId, parse(dispatchLockSchema, req.body)));
@@ -205,7 +207,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return { id: a.id, name: a.name, color: a.color, points: a.points };
   });
   app.put<{ Params: { id: string } }>("/areas/:id", async (req) => {
-    const b = parse(mapAreaSchema.partial(), req.body);
+    const b = parse(partialOf(mapAreaSchema), req.body);
     const [a] = await db.update(mapAreas).set({ ...(b.name !== undefined ? { name: b.name } : {}), ...(b.color !== undefined ? { color: b.color } : {}), ...(b.points !== undefined ? { points: b.points } : {}) })
       .where(and(eq(mapAreas.id, uuidParam(req.params.id)), eq(mapAreas.companyId, req.user.companyId))).returning();
     if (!a) notFound("Area");
@@ -219,7 +221,7 @@ const routes: FastifyPluginAsync = async (app) => {
   });
   /** The order areas are listed in, for everyone. */
   app.put("/areas", async (req) => {
-    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).max(MAP_AREAS_MAX) }), req.body);
+    const { ids } = parse(z.object({ ids: z.array(z.string().guid()).max(MAP_AREAS_MAX) }), req.body);
     await db.transaction(async (tx) => {
       for (const [i, id] of ids.entries()) await tx.update(mapAreas).set({ sortOrder: i }).where(and(eq(mapAreas.id, id), eq(mapAreas.companyId, req.user.companyId)));
     });
