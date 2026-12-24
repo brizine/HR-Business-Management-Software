@@ -1,8 +1,8 @@
 "use client";
 import { DeleteWithHistory, useCanDelete } from "@/components/delete-with-history";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { use, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, use, useState } from "react";
 import { PROPERTY_ROLE_LABELS, cancelEffectsText, formatAddress, formatPhone, statusWord, type CancelEffects, type PropertyRole } from "@crewdesk/shared";
 import { api, fmtDate } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -15,6 +15,7 @@ import { Badge, ErrorBox, PageHead } from "@/components/ui";
 import { CancelEffectsList, CancelForm, ReactivateForm, CustomerPicker, useTags } from "@/components/customers";
 import { CreditForm } from "@/components/credits";
 import { PropertyBox } from "@/components/property-box";
+import { MoveProperty } from "@/components/property-move";
 import { AccountPanel, PowerButton, ReachButtons } from "@/components/customer-page";
 import { PaymentsList } from "@/components/payments-box";
 import { Popover } from "@/components/customer-list";
@@ -29,6 +30,10 @@ import { TextsAgreed } from "@/components/contact-texting";
 import { BoxTools } from "@/components/box-tools";
 
 export default function PropertyDetail({ params }: { params: Promise<{ id: string }> }) {
+  return <Suspense><PropertyDetailInner params={params} /></Suspense>;
+}
+
+function PropertyDetailInner({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { can } = useAuth();
   const router = useRouter();
@@ -44,6 +49,10 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
   // The power button on an inactive property: Reactivate is asked first.
   const [askReactivate, setAskReactivate] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  // ?move=<customerId>&moveName=…: "Move it here" from a refused duplicate address opens the move with that customer picked.
+  const search = useSearchParams();
+  const [moving, setMoving] = useState<boolean>(!!search.get("move"));
+  const movePreset = search.get("move") ? { id: search.get("move")!, name: search.get("moveName") ?? "that customer" } : null;
   const [addingContact, setAddingContact] = useState(false);
   const [showPast, setShowPast] = useState(false);
   const [crediting, setCrediting] = useState(false);
@@ -171,13 +180,16 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
               {active && (
                 <div className="row">
                   <button className="btn" title="Add a tenant, or anyone else to reach about this address, without making them a customer. They can be ticked to get this property's service notifications." onClick={() => { setAddingContact(true); setAssigning(false); }}>Add contact</button>
-                  <button className="btn" title="Put an existing customer on this property: as the bill-to who gets the invoices, or as a resident" onClick={() => { setAssigning(!assigning); setAddingContact(false); }}>Add a customer</button>
+                  <button className="btn" title="Put an existing customer on this property: as the bill-to who gets the invoices, or as a resident" onClick={() => { setAssigning(!assigning); setAddingContact(false); setMoving(false); }}>Add a customer</button>
+                  {billTo && can("admin", "customers") && <button className="btn" title="This property belongs to a different customer: move it, with what's on it, to them" onClick={() => { setMoving(!moving); setAssigning(false); setAddingContact(false); }}>Move to another customer</button>}
                 </div>
               )}
               <BoxTools name="People" />
             </div>
             {!billTo && <p className="warn-text">No bill-to yet: nobody gets invoices for this property.</p>}
+            <p className="muted" style={{ margin: "6px 0 0", fontSize: 12 }}><strong>Bill-to</strong> gets the invoices; <strong>Resident</strong> is a customer who lives here. If this property should belong to someone else entirely, use Move to another customer rather than adding them.</p>
             {addingContact && <ContactForm propertyId={id} onDone={(saved) => { setAddingContact(false); if (saved) property.reload(); }} />}
+            {moving && billTo && <MoveProperty propertyId={id} fromName={billTo.name} preset={movePreset} onDone={(said) => { setMoving(false); if (said) { setCreditNote(said); property.reload(); setAcctVersion((v) => v + 1); } }} />}
             {assigning && <AssignPerson propertyId={id} hasBillTo={!!billTo} own={[p.billingEmail ? `bill to email (${p.billingEmail})` : null, p.paymentMethodId ? "card" : null, p.preferredPayment ? "preferred payment" : null, p.cardExemptAt ? "“don’t require a card on file” switch" : null].filter((x): x is string => !!x)} autosOff={(p.automationsOff ?? []).map((a: { name: string }) => a.name)} current={current.map((a: any) => ({ customerId: a.customerId, role: a.role }))} onDone={() => { setAssigning(false); property.reload(); }} />}
             <ul className="plain-list" style={{ marginTop: 12 }}>
               {/* The bill-to who also lives here is one row saying both, not two. */}
@@ -194,16 +206,16 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
                     {a.role === "resident" && (
                       <button className="btn" style={{ marginTop: 4 }} disabled={action.busy} onClick={() => confirm(`${a.name} no longer lives here?`) && action.run(async () => {
                         await api(`/properties/${id}/assignments/${a.assignmentId}/end`, { body: {} }); property.reload();
-                      })}>Moved out</button>
+                      })}>Moved out (keep as history)</button>
                     )}
                     {a.role === "bill_to" && active && (livesHere ? (
-                      <button className="btn" style={{ marginTop: 4 }} disabled={action.busy} title="They still pay for this property; they just aren't listed as living in it" onClick={() => confirm(`${a.name} no longer lives here? They stay its bill-to.`) && action.run(async () => {
+                      <button className="btn" style={{ marginTop: 4 }} disabled={action.busy} title="Untick: they pay for this property but don't live at it (a landlord, an HOA). They stay its bill-to either way." onClick={() => confirm(`Mark ${a.name} as not living at this address? They stay its bill-to; nothing else changes.`) && action.run(async () => {
                         await api(`/properties/${id}/assignments/${livesHere.assignmentId}/end`, { body: {} }); property.reload();
-                      })}>Doesn&apos;t live here</button>
+                      })}>☑ Lives at this address</button>
                     ) : (
-                      <button className="btn" style={{ marginTop: 4 }} disabled={action.busy} title="They pay for this property and live in it: lists them as its resident too" onClick={() => action.run(async () => {
+                      <button className="btn" style={{ marginTop: 4 }} disabled={action.busy} title="Tick: they pay for this property and live at it. Just a label for the office; it doesn't change billing." onClick={() => action.run(async () => {
                         await api(`/properties/${id}/assign`, { body: { customerId: a.customerId, role: "resident" } }); property.reload();
-                      })}>Also lives here</button>
+                      })}>☐ Lives at this address</button>
                     ))}
                   </li>
                 );
@@ -218,6 +230,9 @@ export default function PropertyDetail({ params }: { params: Promise<{ id: strin
                     {past.map((a: any) => (
                       <li key={a.assignmentId} className="muted">
                         {PROPERTY_ROLE_LABELS[a.role as PropertyRole]}: <Link href={`/customers/${a.customerId}`}>{a.name}</Link> · {fmtDate(a.startDate)} – {fmtDate(a.endDate)}
+                        {can("admin", "customers") && <> · <button type="button" className="linkbtn" disabled={action.busy} title="Take this line out of the history (added by mistake, say). The customer and property aren't changed." onClick={() => confirm(`Remove “${PROPERTY_ROLE_LABELS[a.role as PropertyRole]}: ${a.name}, ${fmtDate(a.startDate)} – ${fmtDate(a.endDate)}” from this property's history?`) && action.run(async () => {
+                          await api(`/properties/${id}/assignments/${a.assignmentId}`, { method: "DELETE" }); property.reload();
+                        })}>Remove</button></>}
                       </li>
                     ))}
                     {pastContacts.map((c) => <PastContact key={c.id} propertyId={id} contact={c} canEdit={active} onChanged={property.reload} />)}

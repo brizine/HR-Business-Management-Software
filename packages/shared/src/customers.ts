@@ -378,6 +378,12 @@ export const propertyCreateSchema = propertyFields.extend({
   billToCustomerId: z.string().uuid().optional(),
   residentIds: z.array(z.string().uuid()).max(20).default([]),
 });
+
+/** Moving a property to another customer: a correction (it was on the wrong customer: everything goes) or a handover (who pays from now on). */
+export const propertyMoveSchema = z.object({
+  customerId: z.string().uuid(),
+  mode: z.enum(["correction", "handover"]),
+});
 export type PropertyCreateInput = z.infer<typeof propertyCreateSchema>;
 
 /** Puts a customer on a property. A new bill-to ends the current one the day before it starts. */

@@ -13,7 +13,7 @@ try {
 } catch {}
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, /** The error's code and extras from the API (e.g. the existing record a duplicate was refused for). */ public data: Record<string, unknown> = {}) {
     super(message);
   }
 }
@@ -44,7 +44,7 @@ export async function api<T = any>(path: string, init: { method?: string; body?:
       window.location.href = `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     }
     const detail = data.issues?.map((i: { path: string[]; message: string }) => `${i.path.join(".")}: ${i.message}`).join("; ");
-    throw new ApiError(res.status, detail || data.error || res.statusText);
+    throw new ApiError(res.status, detail || data.error || res.statusText, data);
   }
   const type = res.headers.get("content-type") ?? "";
   return (type.includes("json") ? res.json() : res.text()) as Promise<T>;
